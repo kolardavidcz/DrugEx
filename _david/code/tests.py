@@ -48,6 +48,9 @@ from drugex.training.rewards import ParetoCrowdingDistance, WeightedSum
 from drugex.training.scorers.modifiers import ClippedScore
 from drugex.training.scorers.properties import FAILURE_VALUES, Property
 
+# PyTorch/OpenMP threads make os.fork() deadlock-prone inside the unittest process.
+os.environ.setdefault("DRUGEX_MP_CONTEXT", "spawn")
+
 
 def small(**changes) -> Config:
     cheap = {
@@ -746,8 +749,8 @@ class _WedgedPool:
 class StartMethod(unittest.TestCase):
 
     def test_a_working_context_is_reported_by_its_name(self):
-        with patch.dict("os.environ", {"DRUGEX_MP_CONTEXT": "fork"}):
-            self.assertEqual(scorer_utils.check_pool(timeout=30.0), "fork")
+        with patch.dict("os.environ", {"DRUGEX_MP_CONTEXT": "spawn"}):
+            self.assertEqual(scorer_utils.check_pool(timeout=90.0), "spawn")
 
     def test_a_pool_that_cannot_be_created_is_reported_not_raised(self):
         class _Dead:
@@ -2403,7 +2406,13 @@ class HealthAndCacheTests(unittest.TestCase):
 
 class PriorCacheTests(unittest.TestCase):
     def test_key_depends_only_on_prior_affecting_axes(self):
-        base = small(scheme="PRCD", epsilon=0.05, include_qed=False, threshold_percentile=85.0)
+        base = small(
+            scheme="PRCD",
+            epsilon=0.05,
+            include_qed=False,
+            threshold_percentile=85.0,
+            color_ff="default",
+        )
         other_rl = small(
             scheme="WS",
             epsilon=0.2,
@@ -2415,23 +2424,24 @@ class PriorCacheTests(unittest.TestCase):
             epochs=20,
             min_epochs=20,
             n_samples=200,
+            color_ff="default",
         )
         self.assertEqual(prior_cache.prior_cache_key(base), prior_cache.prior_cache_key(other_rl))
         self.assertNotEqual(
             prior_cache.prior_cache_key(base),
-            prior_cache.prior_cache_key(small(minimize=False)),
+            prior_cache.prior_cache_key(replace(base, minimize=False)),
         )
         self.assertNotEqual(
             prior_cache.prior_cache_key(base),
-            prior_cache.prior_cache_key(small(color_ff="fdef")),
+            prior_cache.prior_cache_key(replace(base, color_ff="fdef")),
         )
         self.assertNotEqual(
             prior_cache.prior_cache_key(base),
-            prior_cache.prior_cache_key(small(max_conformers=4)),
+            prior_cache.prior_cache_key(replace(base, max_conformers=4)),
         )
         self.assertNotEqual(
             prior_cache.prior_cache_key(base),
-            prior_cache.prior_cache_key(small(alignment_shape_weight=0.2)),
+            prior_cache.prior_cache_key(replace(base, alignment_shape_weight=0.2)),
         )
         with patch.object(Config, "pretrained", return_value=("missing.pkg", "missing.vocab")):
             self.assertIsNone(prior_cache.prior_cache_axes(base))
@@ -3092,10 +3102,18 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertTrue(fl_q["pains_ab"])
 
         floppy = Chem.MolFromSmiles("CCCCCC(=O)NC1CCCCC1")
-        self.assertGreater(scorecard.max_consecutive_rotatable_bonds(floppy), 3)
+        self.assertEqual(scorecard.max_consecutive_rotatable_bonds(floppy), 4)
 
         rigid = Chem.MolFromSmiles("c1ccc2ccccc2c1")
         self.assertEqual(scorecard.max_consecutive_rotatable_bonds(rigid), 0)
+
+        # Star-branched carbon has max simple atom path of 2 (never 4 from line-graph clique bug).
+        star = Chem.MolFromSmiles("CCC(CC)(CC)CC")
+        self.assertEqual(scorecard.max_consecutive_rotatable_bonds(star), 2)
+
+        # Planar amide bond C(=O)-N is excluded under strict rotatable bonds -> max chain is 2.
+        benzylbenzamide = Chem.MolFromSmiles("O=C(NCc1ccccc1)c1ccccc1")
+        self.assertEqual(scorecard.max_consecutive_rotatable_bonds(benzylbenzamide), 2)
 
     def test_evaluate_arm_gates_clean_series(self):
         frame = pd.DataFrame(
@@ -3121,6 +3139,315 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertEqual(summary["clean_hit_series"], 2)
         self.assertEqual(len(leads), 2)
         self.assertGreater(summary["rocs_med"], 1.0)
+        self.assertGreater(summary["hv_3d_clean"], 0.0)
+
+    def test_fast_pareto_3d_matches_exact_dominance_and_handles_ties_and_nonfinite(self):
+        rng = np.random.default_rng(12345)
+        pts = np.round(rng.uniform(0.0, 1.0, size=(120, 3)), 2)
+        # Inject exact duplicate rows and non-finite rows to test edge cases.
+        pts_all = np.vstack([pts, pts[:10], [[math.nan, 0.5, 0.5], [1.0, 1.0, math.inf]]])
+        finite = np.all(np.isfinite(pts_all), axis=1)
+
+        expected_fin = analysis_helpers.pareto_mask(pts_all[finite])
+        actual_all = scorecard.fast_pareto_mask_3d(pts_all)
+        np.testing.assert_array_equal(actual_all[finite], expected_fin)
+        self.assertFalse(actual_all[~finite].any())
+        self.assertEqual(scorecard.fast_pareto_mask_3d(np.empty((0, 3))).size, 0)
+
+        ranks = scorecard.fast_pareto_ranks_3d(pts_all)
+        np.testing.assert_array_equal(ranks[finite] == 1, expected_fin)
+        self.assertTrue((ranks[~finite] == 0).all())
+        # Removing rank 1 (and non-finite rank 0) must make rank 2 match pareto_mask on remainder.
+        rem_mask = ranks > 1
+        np.testing.assert_array_equal(
+            ranks[rem_mask] == 2,
+            analysis_helpers.pareto_mask(pts_all[rem_mask]),
+        )
+
+        # Exact 3D hypervolume edge cases: empty, non-finite, utopian cube, and two-point union.
+        self.assertEqual(scorecard.exact_hv_3d(np.empty((0, 3))), 0.0)
+        self.assertEqual(scorecard.exact_hv_3d(np.array([[math.nan, 0.5, 0.5]])), 0.0)
+        self.assertAlmostEqual(scorecard.exact_hv_3d(np.array([[1.0, 1.0, 1.0]])), 1.0)
+        # Union of [0,0.5]x[0,1]x[0,1] (vol=0.5) and [0,1]x[0,0.5]x[0,1] (vol=0.5), overlap=0.25 -> 0.75.
+        self.assertAlmostEqual(
+            scorecard.exact_hv_3d(np.array([[0.5, 1.0, 1.0], [1.0, 0.5, 1.0], [0.4, 0.4, 0.9]])),
+            0.75,
+        )
+
+    def test_floppy_silly_gates_pooled_pareto_and_bootstrap_wins(self):
+        rigid_clean = "O=C(Nc1ccccc1)c1ccc(F)cc1"
+        floppy_clean = "c1ccc(CCOc2ccccc2)cc1"  # BRENK-clean, 4 strict consecutive rotb -> purged by floppy_gate=3
+        silly_clean = "Cc1ccc(-c2ccc3[nH]ncc3c2)cc1"  # BRENK-clean & rigid, alien keys absent from ref_keys
+        ref_keys = frozenset(
+            scorecard.sparse_morgan_keys(Chem.MolFromSmiles(rigid_clean))
+            | scorecard.sparse_morgan_keys(Chem.MolFromSmiles(floppy_clean))
+        )
+        frame_a = pd.DataFrame(
+            {
+                "SMILES": [rigid_clean, floppy_clean, silly_clean],
+                "Valid": [1, 1, 1],
+                "RDKit_Aggregate_4refs_TanimotoCombo": [1.50, 1.60, 1.45],
+                "Desired": [1, 1, 1],
+                "ShapeTanimoto": [0.90, 0.95, 0.85],
+                "ColorTanimoto": [0.60, 0.65, 0.60],
+                "SA_raw": [2.2, 2.4, 2.3],
+                "QED": [0.82, 0.72, 0.80],
+            }
+        )
+        sum_a, _, tbl_a = scorecard.evaluate_arm(
+            "arm_a",
+            frame_a,
+            floppy_gate=3,
+            silly_gate=0.10,
+            known_ecfp4_keys=ref_keys,
+            return_clean_table=True,
+        )
+        self.assertEqual(sum_a["clean_hits_no_floppy"], 3)
+        self.assertEqual(sum_a["clean_hits"], 1)
+        self.assertEqual(sum_a["clean_hit_series"], 1)
+        self.assertGreater(sum_a["hv_3d_clean"], 0.0)
+        self.assertGreater(sum_a["silly_walks_pct"], 0.0)
+
+        # Inferior arm dominated in all 3 objectives by rigid_clean, plus empty-clean arm:
+        frame_b = pd.DataFrame(
+            {
+                "SMILES": ["c1ccc(-c2ccncc2)cc1"],
+                "Valid": [1],
+                "RDKit_Aggregate_4refs_TanimotoCombo": [1.10],
+                "Desired": [1],
+                "ShapeTanimoto": [0.70],
+                "ColorTanimoto": [0.40],
+                "SA_raw": [3.2],
+                "QED": [0.65],
+            }
+        )
+        sum_b, _, tbl_b = scorecard.evaluate_arm("arm_b", frame_b, return_clean_table=True)
+        empty_sum = {"arm": "empty"}
+        summaries = [sum_a, sum_b, empty_sum]
+        scorecard.attach_pooled_pareto_metrics(summaries, [tbl_a, tbl_b, pd.DataFrame()], prefix="pooled")
+        self.assertEqual(sum_a["pooled_rank1_hits"], 1)
+        self.assertEqual(sum_a["pooled_rank1_share_pct"], 100.0)
+        self.assertEqual(sum_b["pooled_rank1_hits"], 0)
+        self.assertEqual(sum_b["pooled_mean_rank"], 2.0)
+        self.assertEqual(empty_sum["pooled_rank1_hits"], 0)
+        self.assertIsNone(empty_sum["pooled_mean_rank"])
+
+        # Multiply draw counts to simulate a 100-draw arm where arm_a has 4 series vs arm_b 1 series.
+        tbl_a4 = pd.concat(
+            [tbl_a.assign(series_id=i, draw_count=15) for i in range(4)],
+            ignore_index=True,
+        )
+        tbl_b1 = tbl_b.assign(series_id=0, draw_count=15)
+        ci_df, win_df = scorecard.bootstrap_finalist_wins(
+            ["arm_a", "arm_b"], [100, 100], [tbl_a4, tbl_b1], n_boot=1000, seed=7
+        )
+        self.assertGreater(float(ci_df.loc[0, "mean_boot_win_pct"]), 95.0)
+        self.assertEqual(float(win_df.loc[0, "vs_arm_a"]), 50.0)
+        self.assertAlmostEqual(float(ci_df.loc[0, "boot_draw_yield_mean"]), 0.60, delta=0.05)
+
+    def test_uncensored_3d_nds_bicyclic_leads_non_chromane_and_edge_cases(self):
+        # 1. Uncensored O(N log^2 N) 3D NDS ranks > 50 without censoring & matches iterative peeling on plateaus/ties.
+        chain = np.column_stack([np.linspace(1.0, 0.01, 100)] * 3)
+        chain_ranks = scorecard.fast_pareto_ranks_3d(chain)
+        np.testing.assert_array_equal(chain_ranks, np.arange(1, 101))
+
+        # Plateau at sa_norm=1.0 + tied x + exact duplicates + non-finite rows
+        rng = np.random.default_rng(999)
+        pts = np.round(rng.uniform(0.0, 1.0, size=(150, 3)), 2)
+        pts[rng.random(len(pts)) < 0.5, 1] = 1.0
+        pts[rng.random(len(pts)) < 0.2, 0] = 0.5
+        pts = np.vstack([pts, pts[:10], [[math.nan, 0.5, 0.5], [1.0, math.inf, 0.2]]])
+        ranks_all = scorecard.fast_pareto_ranks_3d(pts)
+        # Iteratively verify every rank layer k equals pareto_mask on points with rank >= k.
+        for k in range(1, int(ranks_all.max()) + 1):
+            rem = ranks_all >= k
+            np.testing.assert_array_equal(
+                ranks_all[rem] == k,
+                analysis_helpers.pareto_mask(pts[rem]),
+            )
+        # max_rank truncation matches uncensored clipped at max_rank + 1
+        ranks_cap = scorecard.fast_pareto_ranks_3d(pts, max_rank=4)
+        expected_cap = np.where(ranks_all > 4, 5, ranks_all)
+        np.testing.assert_array_equal(ranks_cap, expected_cap)
+
+        # attach_pooled_pareto_metrics must not censor mean rank at 51 and must ignore rank-0 non-finite rows.
+        chain_tbl = pd.DataFrame(
+            {
+                "rocs_norm": np.append(chain[:, 0], math.nan),
+                "sa_norm": np.append(chain[:, 1], 0.5),
+                "qed_norm": np.append(chain[:, 2], 0.5),
+            }
+        )
+        pooled_sum = [{"arm": "chain"}]
+        scorecard.attach_pooled_pareto_metrics(pooled_sum, [chain_tbl], prefix="pooled")
+        self.assertEqual(pooled_sum[0]["pooled_rank1_hits"], 1)
+        self.assertAlmostEqual(pooled_sum[0]["pooled_mean_rank"], 50.5, places=2)
+
+        # 2. leads top_fused_core reports >=8-atom fused cores only (never single benzene) & non-chromane HV excludes chromane.
+        chromane_hit = "COc1ccc(C2Oc3ccccc3CC2)cc1"
+        single_ring_hit = "O=C(Nc1ccccc1)c1ccc(F)cc1"
+        indazole_hit = "Cc1ccc(-c2ccc3[nH]ncc3c2)cc1"
+        frame_nc = pd.DataFrame(
+            {
+                "SMILES": [chromane_hit, single_ring_hit, indazole_hit],
+                "Valid": [1, 1, 1],
+                "Desired": [1, 1, 1],
+                "RDKit_Aggregate_4refs_TanimotoCombo": [1.70, 1.30, 1.25],
+                "ShapeTanimoto": [0.95, 0.80, 0.78],
+                "ColorTanimoto": [0.75, 0.50, 0.47],
+                "SA_raw": [2.2, 2.0, 2.3],
+                "QED": [0.85, 0.82, 0.80],
+            }
+        )
+        sum_nc, leads_nc, _ = scorecard.evaluate_arm("nc_arm", frame_nc, return_clean_table=True)
+        self.assertEqual(sum_nc["clean_hits"], 3)
+        self.assertEqual(sum_nc["clean_hits_non_chromane"], 2)
+        self.assertGreater(sum_nc["hv_3d_clean"], sum_nc["hv_3d_clean_non_chromane"])
+        leads_by_smi = dict(zip(leads_nc["Canonical"], leads_nc["top_fused_core"], strict=True))
+        self.assertEqual(leads_by_smi[Chem.MolToSmiles(Chem.MolFromSmiles(single_ring_hit))], "")
+        self.assertNotEqual(leads_by_smi[Chem.MolToSmiles(Chem.MolFromSmiles(indazole_hit))], "")
+
+        # 3. Degenerate arms: 0 valid rows, and 0 desired rows with PAINS_C + missing QED/SA_raw.
+        f_zero_valid = pd.DataFrame({"SMILES": ["BAD1", "BAD2"], "Valid": [0, 0], "Desired": [0, 0]})
+        s_zv, l_zv, t_zv = scorecard.evaluate_arm("zero_valid", f_zero_valid, return_clean_table=True)
+        self.assertEqual(s_zv["n_unique"], 0)
+        self.assertEqual(s_zv["hv_3d_clean"], 0.0)
+        self.assertTrue(l_zv.empty and t_zv.empty)
+
+        f_zero_des = pd.DataFrame({"SMILES": ["c1ccccc1", "CCO"], "Valid": [1, 1], "Desired": [0, 0]})
+        s_zd, _, _ = scorecard.evaluate_arm("zero_des", f_zero_des, include_pains_c=True, return_clean_table=True)
+        self.assertEqual(s_zd["clean_hits"], 0)
+        self.assertIsNotNone(s_zd["pains_any_pct"])
+        self.assertIsNotNone(s_zd["qed_med"])
+
+        # 4. Bootstrap edge cases: n_boot=1, full draw_count == n_total, invalid n_boot / draw_count > n_total.
+        tbl_full = pd.DataFrame({"draw_count": [1] * 25, "series_id": list(range(25))})
+        ci1, win1 = scorecard.bootstrap_finalist_wins(["full"], [25], [tbl_full], n_boot=1, seed=1)
+        self.assertEqual(len(ci1), 1)
+        self.assertEqual(float(win1.loc[0, "mean_win_pct"]), 50.0)
+        with self.assertRaises(ValueError):
+            scorecard.bootstrap_finalist_wins(["full"], [25], [tbl_full], n_boot=0)
+        with self.assertRaises(ValueError):
+            scorecard.bootstrap_finalist_wins(
+                ["over"], [10], [pd.DataFrame({"draw_count": [12], "series_id": [0]})], n_boot=5
+            )
+
+        # 5. Dynamic silly_walks provenance helper & valid MetaCentrum submit.py follow-up commands.
+        with tempfile.TemporaryDirectory() as tmp:
+            custom_ref = Path(tmp) / "custom_ref.json"
+            custom_ref.write_text(
+                json.dumps({"source": "custom_test.tsv", "n_valid": 42, "known_keys": [1, 2, 3]}),
+                encoding="utf-8",
+            )
+            desc = scorecard._silly_ref_description(custom_ref)
+            self.assertIn("custom_test.tsv", desc)
+            self.assertIn("42 mols", desc)
+            self.assertIn("3 unfolded ECFP4 keys", desc)
+
+        for _, prefix, seeds, deltas in scorecard.recommended_followup_specs():
+            for s in seeds:
+                submit_module.validate_deltas([*deltas, f"seed={s}"])
+                job = Job(
+                    name=f"{prefix}_s{s}",
+                    args=tuple(part for d in (*deltas, f"seed={s}") for part in ("--set", d)),
+                )
+                self.assertEqual(job.name, f"{prefix}_s{s}")
+        bash_text = "\n".join(scorecard._format_followup_bash())
+        self.assertNotIn("--args", bash_text)
+        self.assertIn("scheme=PRTD", bash_text)
+
+    def test_class_a_b_topology_hop_partition_and_stage1_selection(self):
+        # 1. Strict tetralin SMARTS matches saturated tetralin, NOT flat aromatic naphthalene.
+        tet_flags = scorecard.medchem_flags(Chem.MolFromSmiles("c1ccc2c(c1)CCCC2"), include_pains_c=False)
+        naph_flags = scorecard.medchem_flags(Chem.MolFromSmiles("c1ccc2ccccc2c1"), include_pains_c=False)
+        self.assertTrue(tet_flags["tetralin"])
+        self.assertFalse(naph_flags["tetralin"])
+
+        # 2. Class A (EGCG-lineage bioisosteres) vs Class B (True Topological Hops) partition.
+        chromane_clone = "COc1ccc(C2(O)Oc3ccccc3CC2OC(=O)c2ccccc2)cc1"  # GenMurk = 1.00, chromane
+        tetralin_clone = "COc1ccc(C2(NC(=O)C3CC(O)C(O)C3)CCc3ccccc3C2)cc1"  # tetralin
+        urea_hop = "COc1cccc(CN(C(=O)Nc2ccccc2)c2ccc(F)cc2)c1"  # Class B
+        urea_hop_analog = "COc1cccc(CN(C(=O)Nc2ccc(C)cc2)c2ccc(F)cc2)c1"  # Class B neighbor (ECFP4 >= 0.40)
+        morph_hop = "COc1ccc(C(=O)NC(Cc2ccc(F)cc2)C(=O)N2CCOCC2)cc1"  # Class B distinct series
+
+        frame = pd.DataFrame(
+            {
+                "SMILES": [chromane_clone, tetralin_clone, urea_hop, urea_hop_analog, morph_hop],
+                "Valid": [1, 1, 1, 1, 1],
+                "Desired": [1, 1, 1, 1, 1],
+                "RDKit_Aggregate_4refs_TanimotoCombo": [1.32, 1.18, 1.12, 1.05, 1.10],
+                "SA_raw": [3.05, 3.52, 1.81, 1.95, 2.33],
+                "QED": [0.70, 0.76, 0.70, 0.68, 0.83],
+            }
+        )
+        summary, leads, clean_tbl = scorecard.evaluate_arm("hop_arm", frame, return_clean_table=True)
+        self.assertEqual(summary["clean_hits"], 5)
+        self.assertEqual(summary["bioisostere_hits"], 2)
+        self.assertEqual(summary["true_hop_hits"], 3)
+        self.assertEqual(summary["clean_hits"], summary["true_hop_hits"] + summary["bioisostere_hits"])
+        self.assertLessEqual(summary["hv_3d_true_hop"], summary["hv_3d_clean"])
+        self.assertEqual(summary["true_hop_series"], 2)  # urea_hop + urea_hop_analog collapse into 1 series
+
+        cls_by_smi = dict(zip(clean_tbl["Canonical"], clean_tbl["hop_class"], strict=True))
+        self.assertEqual(cls_by_smi[Chem.MolToSmiles(Chem.MolFromSmiles(chromane_clone))], "Class_A_Bioisostere")
+        self.assertEqual(cls_by_smi[Chem.MolToSmiles(Chem.MolFromSmiles(tetralin_clone))], "Class_A_Bioisostere")
+        self.assertEqual(cls_by_smi[Chem.MolToSmiles(Chem.MolFromSmiles(urea_hop))], "Class_B_True_Hop")
+        self.assertEqual(cls_by_smi[Chem.MolToSmiles(Chem.MolFromSmiles(morph_hop))], "Class_B_True_Hop")
+        self.assertIn("MACCS_EGCG", leads.columns)
+        self.assertIn("GenMurk_EGCG", leads.columns)
+
+        # 3. Stage-1 Pareto-first #Circles selection preserves all backup cluster members & enforces ECFP4 < 0.40.
+        cents, clustered = scorecard.select_stage1_series(clean_tbl, cluster_sim=0.40)
+        self.assertEqual(len(clustered), 5)
+        b_cents = cents[cents["hop_class"] == "Class_B_True_Hop"].reset_index(drop=True)
+        self.assertEqual(len(b_cents), 2)
+        self.assertTrue((b_cents["pareto_rank"].diff().dropna() >= 0).all())
+        self.assertEqual(int(clustered[clustered["hop_class"] == "Class_B_True_Hop"]["cluster_id"].nunique()), 2)
+        # Verify the analog cluster retains size == 2 with member ranks 1 and 2.
+        urea_cid = clustered.loc[
+            clustered["Canonical"] == Chem.MolToSmiles(Chem.MolFromSmiles(urea_hop)), "cluster_id"
+        ].iloc[0]
+        urea_grp = clustered[clustered["cluster_id"] == urea_cid]
+        self.assertEqual(len(urea_grp), 2)
+        self.assertEqual(sorted(urea_grp["cluster_member_rank"].tolist()), [1, 2])
+        self.assertEqual(int(urea_grp["is_centroid"].sum()), 1)
+        # Pairwise centroid similarity inside Class B must be strictly < 0.40.
+        fp0 = analysis_helpers.morgan_fp(Chem.MolFromSmiles(b_cents.loc[0, "Canonical"]))
+        fp1 = analysis_helpers.morgan_fp(Chem.MolFromSmiles(b_cents.loc[1, "Canonical"]))
+        self.assertLess(DataStructs.TanimotoSimilarity(fp0, fp1), 0.40)
+
+    def test_diversity_audit_shadowing_and_provenance(self):
+        from _david.code.analysis import diversity_audit
+
+        # 1. Shadowing math: dirty high-ROCS analog shadows clean sibling when clustered first.
+        dirty_top = analysis_helpers.morgan_fp(Chem.MolFromSmiles("COc1ccc(C(=O)Nc2ccccc2)cc1O"))
+        clean_sib = analysis_helpers.morgan_fp(Chem.MolFromSmiles("COc1ccc(C(=O)Nc2ccc(F)cc2)cc1"))
+        clean_other = analysis_helpers.morgan_fp(Chem.MolFromSmiles("O=C(N1CCOCC1)c1cccs1"))
+        res = diversity_audit.compute_shadowing_ablation(
+            [dirty_top, clean_sib, clean_other],
+            [False, True, True],
+            sim_threshold=0.40,
+        )
+        self.assertEqual(res["desired_unique"], 3)
+        self.assertEqual(res["unfilt_centers"], 2)  # dirty_top swallows clean_sib
+        self.assertEqual(res["dirty_centers_rejected"], 1)
+        self.assertEqual(res["dirty_centers_shadowing_clean"], 1)
+        self.assertEqual(res["surviving_clean_centers"], 1)
+        self.assertEqual(res["filter_first_series"], 2)
+        self.assertEqual(res["net_series_lost"], 1)
+
+        # 2. SHA-256 and FAIR provenance.json integrity.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            sample = tmp_dir / "sample.txt"
+            sample.write_text("fair-test\n", encoding="utf-8")
+            self.assertEqual(len(diversity_audit.sha256_file(sample)), 64)
+            prov = diversity_audit.write_provenance(PROJECT_ROOT / "_david" / "output", tmp_dir)
+            payload = json.loads(prov.read_text(encoding="utf-8"))
+            self.assertFalse(payload["human_verified"])
+            self.assertIn("NOT INDEPENDENTLY VERIFIED BY A HUMAN", payload["ai_authorship_disclosure"])
+            self.assertIn("_david/code/analysis/diversity_audit/audit.py", payload["sha256_scripts"])
+            self.assertTrue(payload["git"]["commit_sha"])
 
 
 if __name__ == "__main__":

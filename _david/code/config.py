@@ -39,19 +39,19 @@ class Config:
     reference_smiles: str = EGCG  # query molecule; its 3D conformer bank is built from this
 
     # Reinforcement learning
-    epochs: int = 70  # hard cap; patience normally stops earlier
+    epochs: int = 100  # hard cap; patience normally stops earlier
     patience: int = 20  # epochs without improvement before early stopping
     min_epochs: int = 40  # earliest epoch early stopping may trigger
     n_samples: int = 1000  # molecules scored per epoch for the policy gradient
-    n_eval: int = 100  # held-out eval size (retained for manifest/legacy compatibility)
+    n_eval: int = 500  # held-out eval size (retained for manifest/legacy compatibility)
     batch_size: int = 128  # molecules per policy-gradient step
-    epsilon: float = 0.0  # per-token probability of mutating from the frozen prior
-    scheme: str = "WS"  # PRCD | PRTD | WS
+    epsilon: float = 0.1  # per-token probability of mutating from the frozen prior
+    scheme: str = "PRCD"  # PRCD | PRTD | WS
     beta: float = 0.0  # reward baseline subtracted in the policy gradient
 
     # Objectives & thresholds
     alignment_shape_weight: float = 0.5  # rdShapeAlign pose-optimizer weight [0, 1]
-    color_ff: str = "default"  # default | fdef | oe_mills_dean
+    color_ff: str = "fdef"  # default | fdef | oe_mills_dean
     include_qed: bool = False  # add QED as a third objective alongside ROCS and SA
     sa_reward_zero: float = 5.0  # raw SA >= this maps to desirability 0.0
     sa_reward_one: float = 3.0  # raw SA <= this maps to desirability 1.0

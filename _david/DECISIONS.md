@@ -266,3 +266,14 @@ the rate is visible per run rather than silent.
 **What would overturn it:** a run where `stereo_changed` is a material fraction of the batch
 rather than a handful of conformers. The tally is the number to look at; if it is large, the fix
 is upstream in embedding or in the force-field settings, not in keeping the inverted poses.
+
+---
+
+## 2026-12-04 — Controlled 5-arm conformer ablation (`CONFORGE` / `RTOR` / `NoEstat` vs `RDKit MMFF94s D=78.4`) closes conformer tuning
+
+**Status:** CLOSED (keep `RDKit ETKDGv3 + MMFF94s`, `dielectric = 78.4`, `dielectric_model = 1`) · **Confidence:** high · **Evidence:** `_david/output/conformer/20261204_0212_conforge_ablation_v1/` (`n = 2,688` unique molecules: 1 EGCG + 276 ChEMBL1993 DNMT1 + 1,411 RL cross-sample + 1,000 Papyrus prior; PBS job `26264947`).
+
+1. **`MMFF94s (D=78.4)` vs `MMFF94s (NoEstat)` in RDKit is an empirical null:** On RL (`n = 1,411`), Spearman `ρ = 0.99854`, `MAD = 0.00159`, Wilcoxon `p = 0.249`, Top-250 Jaccard `0.9685`; on ChEMBL1993 DNMT1 (`n = 277`), `ρ = 0.99507`, `MAD = 0.00192`, `p = 0.257`, Top-250 Jaccard `0.9920`. EGCG reference-bank mean heavy-atom RMSD is `0.0057 Å` (`cross_combo = 1.99993`). Uniform `ε = 78.4` screening already suppresses gas-phase electrostatic collapse without needing `SetMMFFEleTerm(False)`.
+2. **`RTOR` vs stock `MMFF94s` inside CDPKit CONFORGE is also negligible:** `conforge_d78.4` vs `conforge_stock_d78.4` gives `ρ = 0.99638` (`MAD = 0.00112`, `p = 0.337`) on RL and `ρ = 0.99913` (`MAD = 0.00015`, Top-250 Jaccard `1.000`) on ChEMBL DNMT1.
+3. **Switching search engine from RDKit `ETKDGv3 + MMFF94s` to CDPKit `CONFORGE` speeds up generation `4.5–7.2×` (`0.47–0.75 s` vs `3.36 s` CPU/mol) but degrades ChEMBL1993 DNMT1 enrichment below random:** Non-EGCG DNMT1 ROC-AUC drops from `0.5625` (`≤ 10 µM`) / `0.5458` (`≤ 1 µM`, `EF5% = 0.586`) under RDKit `current` to `0.4162–0.4304` / `0.4131–0.4355` (`EF5% = 0.000–0.195`) across all three CONFORGE arms, accompanied by flattened $N$-aryl amides (`0.29–0.41°` vs `2.39°`), `100%` intramolecular catechol *ortho* $\text{O–H}\cdots\text{O}$ H-bonding (`1.000` vs `0.678`), and low Top-50 Jaccard agreement (`0.43–0.45` RL, `0.30–0.33` ChEMBL).
+4. **Rule-B vs farthest-point EGCG `K = 4` bank provenance note:** Comparing Rule-B `egcg_current.sdf` against the Nov 11–16 RL runs' farthest-point `reference.sdf` confirms 3 of 4 EGCG poses match within numerical tolerance (`0.019–0.030 Å` heavy-atom `GetBestRMS`) and the 4th sits `0.584 Å` away (`97.61` vs `98.49 kcal/mol`), preserving historical comparability across all `265` completed RL runs.
