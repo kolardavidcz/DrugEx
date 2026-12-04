@@ -156,12 +156,13 @@ def plot_fig01_heatmap_and_inversion(tables_dir: Path, out_png: Path) -> Path:
         ys = [float(ranks_by_stage[col].iloc[r_idx]) for col, _ in stages]
         ax_s.plot(x_pos, ys, color=color, marker=marker, linewidth=lw, markersize=7.2, label=short_name, zorder=4)
         for xi, yi in zip(x_pos, ys, strict=True):
+            below = short_name == "★ Flagship (fdef M1 K4 +Q)" and xi == 3
             ax_s.text(
                 xi,
-                yi - 0.42,
+                yi + 0.45 if below else yi - 0.42,
                 f"#{int(yi)}",
                 ha="center",
-                va="bottom",
+                va="top" if below else "bottom",
                 fontsize=7.0,
                 color=color,
                 fontweight="bold",
@@ -307,7 +308,7 @@ def plot_fig02_radius_and_speed(tables_dir: Path, out_png: Path) -> Path:
     ax_b.plot(xs_line, slope * xs_line + intercept, color="#94a3b8", linestyle="--", linewidth=1.1, zorder=2)
 
     annotate_map = {
-        "★ Flagship (fdef M1 K4 +Q)": (-12, -16, "right"),
+        "★ Flagship (fdef M1 K4 +Q)": (-48, 18, "right"),
         "OE_Mills_Dean (catechol)": (12, 14, "left"),
         "fdef M1 K4 noQ": (10, -14, "left"),
         "Prior (fdef, M1)": (10, -10, "left"),
@@ -332,6 +333,7 @@ def plot_fig02_radius_and_speed(tables_dir: Path, out_png: Path) -> Path:
             fontweight="bold" if "OE_" in short_lbl or "Flagship" in short_lbl else "normal",
             arrowprops={"arrowstyle": "-", "color": "#94a3b8", "lw": 0.7},
         )
+    ax_b.set_ylim(1800, 8650)
     ax_b.set_xlabel("#Circles Distinct Clean Series (d = 0.60)")
     ax_b.set_ylabel("#Substructures on Clean Hits (Unfolded ECFP4)")
     ax_b.set_title("B2. Sidechain Spam Outlier: OE_Mills_Dean Inflates #Substructures", pad=7)
@@ -432,7 +434,7 @@ def plot_fig03_shadowing_and_gate0(tables_dir: Path, out_png: Path) -> Path:
     ax_br.set_yticklabels(g_ord["short_arm"], fontsize=7.4)
     ax_br.set_xlabel("Prevalence in Unique Valid Molecules (%)")
     ax_br.set_title("C. Gate-0 Liabilities vs. Wet-Lab ChEMBL DNMT1 Calibration", pad=7)
-    ax_br.legend(loc="lower right", fontsize=7.2, framealpha=0.92)
+    ax_br.legend(loc="upper right", fontsize=7.2, framealpha=0.92)
     ax_br.grid(True, axis="x", linestyle="--", alpha=0.35)
     _clean_spines(ax_br)
 
@@ -496,12 +498,23 @@ def plot_fig04_ecfp4_blindspot(tables_dir: Path, out_png: Path) -> Path:
     ax_sc.add_patch(
         mpatches.Rectangle((0.04, 0.05), 0.26, 0.45, facecolor="#ccfbf1", alpha=0.18, edgecolor="none", zorder=1)
     )
-    ax_sc.text(0.055, 0.08, "Class B True Hops\n(1,953 hits → 596 series)\n¬lineage ∧ MACCS<0.50 ∧ GenM<0.55", fontsize=7.6, color="#0f766e", fontweight="bold")
-    ax_sc.text(0.055, 0.77, "BLIND SPOT: Passes ECFP4 < 0.30\nbut retains EGCG skeleton!", fontsize=7.7, color="#991b1b", fontweight="bold")
+    ax_sc.text(
+        0.295,
+        0.072,
+        "Class B True Hops\n(1,953 hits → 596 series)\n¬lineage ∧ MACCS<0.50 ∧ GenM<0.55",
+        fontsize=7.3,
+        color="#0f766e",
+        fontweight="bold",
+        ha="right",
+        va="bottom",
+        bbox={"boxstyle": "round,pad=0.35", "facecolor": "#f0fdfa", "edgecolor": "#5eead4", "alpha": 0.94},
+        zorder=6,
+    )
+    ax_sc.text(0.048, 0.805, "BLIND SPOT: Passes ECFP4 < 0.30\nbut retains EGCG skeleton!", fontsize=7.6, color="#991b1b", fontweight="bold")
 
     # Call out Flagship Rank 1, Rank 2, Rank 3
     overall = top_df[top_df["table_group"] == "Flagship_Top10_Overall_ECFP4_lt_0.30"]
-    for rk, dx, dy in ((1, -18, 6), (2, 10, 12), (3, 12, 10)):
+    for rk, dx, dy in ((1, -18, 6), (2, 10, 12), (3, 14, 14)):
         row = overall[overall["rank"] == rk]
         if row.empty:
             continue
@@ -511,10 +524,11 @@ def plot_fig04_ecfp4_blindspot(tables_dir: Path, out_png: Path) -> Path:
             (xv, yv),
             xytext=(dx, dy),
             textcoords="offset points",
-            fontsize=7.3,
+            fontsize=7.2,
             fontweight="bold",
             color="#991b1b",
             ha="right" if dx < 0 else "left",
+            bbox={"boxstyle": "round,pad=0.18", "facecolor": "white", "edgecolor": "none", "alpha": 0.82},
             arrowprops={"arrowstyle": "->", "color": "#dc2626", "lw": 0.9},
             zorder=6,
         )
@@ -526,7 +540,7 @@ def plot_fig04_ecfp4_blindspot(tables_dir: Path, out_png: Path) -> Path:
     ax_sc.set_xlabel("ECFP4 Tanimoto to EGCG (All Clean Hits Already < 0.30)")
     ax_sc.set_ylabel("MACCS Key Tanimoto to EGCG")
     ax_sc.set_title("A. Flagship Clean Hits (n = 2,199): ECFP4 vs. MACCS & GenMurk", pad=8)
-    ax_sc.legend(loc="upper left", bbox_to_anchor=(0.0, 0.72), fontsize=7.0, framealpha=0.92)
+    ax_sc.legend(loc="upper left", bbox_to_anchor=(0.0, 0.90), fontsize=6.9, framealpha=0.92)
     ax_sc.grid(True, linestyle="--", alpha=0.30)
     _clean_spines(ax_sc)
 
@@ -662,7 +676,7 @@ def plot_fig05_campaign_265_class_b(tables_dir: Path, out_png: Path, *, all_runs
     for xi, v in zip(x_e + 0.14, eps_df["med_top_fused_core_pct"], strict=True):
         ax_r2.text(xi + 0.08, v + 1.4, f"{v:.1f}%", ha="left", va="bottom", fontsize=8.0, fontweight="bold", color="#b91c1c")
     ax_r2.axhline(20.0, color="#dc2626", linestyle=":", linewidth=1.1, alpha=0.75)
-    ax_r2.text(3.38, 20.8, "20% lock-in bound", ha="right", va="bottom", fontsize=7.4, color="#b91c1c")
+    ax_r2.text(-0.34, 20.6, "20% lock-in bound", ha="left", va="bottom", fontsize=7.5, fontweight="bold", color="#b91c1c")
 
     ax_r.set_xticks(x_e)
     ax_r.set_xticklabels(eps_labels, fontsize=8.5)
