@@ -25,7 +25,7 @@ from rdkit.Chem import AllChem
 
 from _david.code import run as runner
 from _david.code.analysis import _helpers as analysis_helpers
-from _david.code.analysis import atlas_v2, basin_study, collapse, diversity, figures
+from _david.code.analysis import atlas_v2, basin_study, collapse, diversity, figures, scorecard
 from _david.code.analysis import report as analysis
 from _david.code.config import PROJECT_ROOT, SCHEMES, Config
 from _david.code.metacentrum import campaign, memreport, monitor, queues
@@ -3047,6 +3047,80 @@ class RefactorRegressionTests(unittest.TestCase):
         with redirect_stdout(buf):
             monitor.print_table([job], [])
         self.assertIn("job_a", buf.getvalue())
+
+
+class Tier1Scorecard(unittest.TestCase):
+    def test_f50_sse_and_acyclic_tracking(self):
+        # 5 benzenes, 3 pyridines, 1 naphthalene, 1 acyclic hexane -> 9 cyclic across 3 scaffolds.
+        smis = ["c1ccccc1"] * 5 + ["c1ccncc1"] * 3 + ["c1ccc2ccccc2c1", "CCCCCC"]
+        stats = scorecard.scaffold_entropy_metrics(smis)
+        self.assertEqual(stats["scaffolds"], 3)
+        self.assertAlmostEqual(stats["acyclic_pct"], 10.0)
+        # First scaffold has 5 / 9 >= 0.5 -> k50 = 1 -> F50 = 1/3
+        self.assertAlmostEqual(stats["f50"], round(1 / 3, 4))
+        self.assertGreater(stats["sse_all"], 0.0)
+        self.assertEqual(stats["sse_all"], stats["sse_10"])
+
+    def test_sphere_exclusion_catches_sidechain_spam(self):
+        # Three trivial halogen/methyl swaps on one biphenyl-amide vs an unrelated steroid-like scaffold.
+        analogs = [
+            "O=C(Nc1ccccc1)c1ccc(C)cc1",
+            "O=C(Nc1ccccc1)c1ccc(F)cc1",
+            "O=C(Nc1ccccc1)c1ccc(Cl)cc1",
+            "CC(=O)OC1CCC2C3CCC4=CC(=O)CCC4(C)C3CCC12C",
+        ]
+        mols = [Chem.MolFromSmiles(s) for s in analogs]
+        fps = [analysis_helpers.morgan_fp(m) for m in mols]
+        clusters = scorecard.sphere_exclusion_clusters(fps, sim_threshold=0.40)
+        self.assertEqual(len(clusters), 2)
+        self.assertGreater(scorecard.unfolded_substructure_count(mols), 10)
+        sediv = scorecard.sediv_at_k(fps, k=100, sim_threshold=0.40)
+        self.assertAlmostEqual(sediv, 0.5)
+
+    def test_split_medchem_flags_and_consecutive_rotb(self):
+        catechol_ester = Chem.MolFromSmiles("Oc1ccc(C(=O)OCC)cc1O")
+        fl_cat = scorecard.medchem_flags(catechol_ester)
+        # RDKit places catechol_A(92) in PAINS_B (55 mid-pop filters); A+B flags it credibly.
+        self.assertTrue(fl_cat["pains_b"])
+        self.assertTrue(fl_cat["pains_ab"])
+        self.assertTrue(fl_cat["catechol"])
+        self.assertTrue(fl_cat["ester"])
+
+        quinone = Chem.MolFromSmiles("O=C1C=CC(=O)C=C1")
+        fl_q = scorecard.medchem_flags(quinone)
+        self.assertTrue(fl_q["pains_a"])
+        self.assertTrue(fl_q["pains_ab"])
+
+        floppy = Chem.MolFromSmiles("CCCCCC(=O)NC1CCCCC1")
+        self.assertGreater(scorecard.max_consecutive_rotatable_bonds(floppy), 3)
+
+        rigid = Chem.MolFromSmiles("c1ccc2ccccc2c1")
+        self.assertEqual(scorecard.max_consecutive_rotatable_bonds(rigid), 0)
+
+    def test_evaluate_arm_gates_clean_series(self):
+        frame = pd.DataFrame(
+            {
+                "SMILES": [
+                    "O=C(Nc1ccccc1)c1ccc(F)cc1",  # clean, desired, hop
+                    "O=C(Nc1ccccc1)c1ccc(Cl)cc1",  # same series as row 0 -> 1 cluster
+                    "Oc1ccc(C(=O)OCC)cc1O",  # catechol PAINS_B -> rejected from clean_hits
+                    "Cc1ccc(-c2ccc3[nH]ncc3c2)cc1",  # clean & desired indazole -> 2nd cluster
+                    "INVALID_SMILES",
+                ],
+                "Valid": [1, 1, 1, 1, 0],
+                "RDKit_Aggregate_4refs_TanimotoCombo": [0.55, 0.52, 0.65, 0.50, 0.0],
+                "Desired": [1, 1, 1, 1, 0],
+                "ShapeTanimoto": [0.80, 0.78, 0.90, 0.74, 0.0],
+                "ColorTanimoto": [0.30, 0.26, 0.40, 0.26, 0.0],
+            }
+        )
+        summary, leads = scorecard.evaluate_arm("unit_arm", frame)
+        self.assertEqual(summary["n_total"], 5)
+        self.assertEqual(summary["n_unique"], 4)
+        self.assertEqual(summary["clean_hits"], 3)
+        self.assertEqual(summary["clean_hit_series"], 2)
+        self.assertEqual(len(leads), 2)
+        self.assertGreater(summary["rocs_med"], 1.0)
 
 
 if __name__ == "__main__":

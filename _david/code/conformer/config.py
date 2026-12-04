@@ -30,6 +30,7 @@ class Method:
     force_field: str | None  # ^[None, UFF, MMFF94, MMFF94s]
     dielectric: float = 1.0  # ignored by UFF, which has no dielectric term
     dielectric_model: int = 1  # ^[1, 2] 1 = constant, 2 = distance-dependent
+    no_estat: bool = False  # True -> SetMMFFEleTerm(False) (zero intramolecular Coulomb)
 
     @property
     def label(self) -> str:
@@ -38,6 +39,8 @@ class Method:
             return "ETKDG"
         if self.force_field == "UFF":
             return "UFF"
+        if self.no_estat:
+            return f"{self.force_field} NoEstat"
         return f"{self.force_field} e{self.dielectric:g}" + (
             "r" if self.dielectric_model == 2 else ""
         )
@@ -55,6 +58,7 @@ METHODS: dict[str, Method] = {
     "MMFF94s_e1": Method(force_field="MMFF94s", dielectric=1.0),
     "MMFF94s_e78.4": Method(force_field="MMFF94s", dielectric=78.4),
     "MMFF94s_e78.4r": Method(force_field="MMFF94s", dielectric=78.4, dielectric_model=2),
+    "MMFF94s_noestat": Method(force_field="MMFF94s", dielectric=78.4, no_estat=True),
 }
 
 

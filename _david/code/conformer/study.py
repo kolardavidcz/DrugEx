@@ -113,6 +113,8 @@ def force_field(mol: Chem.Mol, method: Method, cfg: StudyConfig) -> Any:
         return None
     props.SetMMFFDielectricConstant(method.dielectric)
     props.SetMMFFDielectricModel(method.dielectric_model)
+    if method.no_estat:
+        props.SetMMFFEleTerm(False)
     return AllChem.MMFFGetMoleculeForceField(mol, props)
 
 

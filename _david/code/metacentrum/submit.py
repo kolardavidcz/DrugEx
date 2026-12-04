@@ -73,8 +73,8 @@ _NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 #: a path separator. Named apart from ``_NAME_RE`` because a job name cannot start with one.
 _RUN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
-#: What a job body does: start a run, or complete arms a killed run never wrote.
-MODES = ("train", "rebuild")
+#: What a job body does: start a run, complete killed arms, or run a conformer ablation.
+MODES = ("train", "rebuild", "ablation")
 
 #: Files the job body imports. A release missing one of these fails only after the queue
 #: wait, so `head_revision` checks them before anything is staged.
@@ -257,6 +257,26 @@ def validate_deltas(deltas: list[str]) -> None:
         )
     try:
         reward_scheme(config_from_args(list(deltas)).scheme)  # a string field: parsing is not enough
+    except SystemExit as error:
+        raise SystemExit(f"delta rejected locally, nothing submitted: {error}") from None
+    except (ValueError, TypeError) as error:
+        raise SystemExit(
+            f"delta rejected locally, nothing submitted: {type(error).__name__}: {error}"
+        ) from None
+
+
+def validate_ablation_deltas(deltas: list[str]) -> None:
+    """Validate ``AblationConfig`` overrides locally before staging or submitting."""
+    from _david.code.conformer.protocol_ablation import config_from_args
+
+    malformed = [delta for delta in deltas if delta.startswith("-") or "=" not in delta]
+    if malformed:
+        raise SystemExit(
+            "deltas are bare NAME=VALUE pairs; the --set is added here. Offending: "
+            + " ".join(malformed)
+        )
+    try:
+        config_from_args(list(deltas))
     except SystemExit as error:
         raise SystemExit(f"delta rejected locally, nothing submitted: {error}") from None
     except (ValueError, TypeError) as error:
@@ -840,6 +860,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Config overrides, each forwarded as `--set NAME=VALUE`",
     )
 
+    abl = sub.add_parser(
+        "ablation",
+        help="stage a release and queue a conformer-protocol ablation job",
+    )
+    abl.add_argument("--name", required=True, help="PBS job name and output directory tag")
+    _resource_flags(abl)
+    abl.add_argument(
+        "deltas",
+        nargs="*",
+        metavar="NAME=VALUE",
+        help="AblationConfig overrides, each forwarded as `--set NAME=VALUE`",
+    )
+
     rebuild = sub.add_parser(
         "rebuild",
         help="complete the arms of runs a walltime kill left unfinished",
@@ -909,6 +942,25 @@ def main(argv: list[str] | None = None) -> int:
         submit(
             Job(
                 name=args.name,
+                args=tuple(part for delta in args.deltas for part in ("--set", delta)),
+                ncpus=args.ncpus,
+                mem_gb=args.mem,
+                scratch_gb=args.scratch,
+                walltime=args.walltime,
+                queue=args.queue,
+            ),
+            revision=args.revision,
+            no_sync=args.no_sync,
+        )
+    elif args.command == "ablation":
+        validate_ablation_deltas(args.deltas)
+        validate_resources(
+            args.ncpus, args.mem, args.scratch, args.walltime, args.queue
+        )
+        submit(
+            Job(
+                name=args.name,
+                mode="ablation",
                 args=tuple(part for delta in args.deltas for part in ("--set", delta)),
                 ncpus=args.ncpus,
                 mem_gb=args.mem,

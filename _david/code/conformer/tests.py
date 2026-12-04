@@ -451,5 +451,105 @@ class CrossStudyTests(unittest.TestCase):
         self.assertEqual(cfg.n_jobs, 2)
 
 
+class ProtocolAblationTests(unittest.TestCase):
+    """Fast invariants for MMFF94s NoEstat, protocol_ablation, and MetaCentrum ablation mode."""
+
+    def test_noestat_zeroes_coulomb_term_on_polar_molecule(self):
+        cfg = small()
+        from rdkit.Chem import AllChem
+
+        from _david.code.config import EGCG
+
+        mol = Chem.AddHs(Chem.MolFromSmiles(EGCG))
+        params = AllChem.ETKDGv3()
+        params.randomSeed = 7
+        AllChem.EmbedMolecule(mol, params=params)
+
+        e_d78 = study._energy(mol, METHODS["MMFF94s_e78.4"], cfg)
+        e_no = study._energy(mol, METHODS["MMFF94s_noestat"], cfg)
+        self.assertTrue(math.isfinite(e_d78) and math.isfinite(e_no))
+        self.assertNotAlmostEqual(e_d78, e_no, places=3)
+
+    def test_ablation_rocs_matches_pipeline_pair_components(self):
+        from _david.code.conformer import protocol_ablation as pa
+        from _david.code.scorers.rocs import pair_components
+
+        cfg = pa.AblationConfig(arms=("current",), max_conformers=2, max_isomers=1, n_jobs=1)
+        ref_mols, _, _, _ = pa.generate_conformers(
+            IBUPROFEN, "current", cfg, max_confs=2, seed=42, strict_stereo=False
+        )
+        cand_mols, _, _, _ = pa.generate_conformers(
+            "Cc1ccccc1NC(=O)C", "current", cfg, max_confs=2, seed=101, strict_stereo=False
+        )
+        banks = {"matched": pa._prepare_ref_shapes(ref_mols, "default")}
+        got_scores, _ = pa.score_against_banks(
+            cand_mols, banks, opt_param=0.5, color_ff="default"
+        )
+        got = got_scores["matched"]
+
+        best = (0.0, 0.0)
+        for cm in cand_mols:
+            for rm in ref_mols:
+                sc = pair_components(cm, rm, opt_param=0.5, use_colors=True, color_ff="default")
+                if sum(sc) > sum(best):
+                    best = sc
+        self.assertAlmostEqual(sum(got), sum(best), places=5)
+
+    def test_geometry_auc_and_ablation_config_guards(self):
+        from _david.code.conformer import protocol_ablation as pa
+
+        cfg = pa.AblationConfig(arms=("current", "noestat"), max_conformers=2, max_isomers=1)
+        amide_mols, _, _, _ = pa.generate_conformers(
+            "Cc1ccccc1NC(=O)C", "current", cfg, max_confs=2, seed=17
+        )
+        g_amide = pa._measure_geometry(amide_mols)
+        self.assertTrue(0.0 <= g_amide["n_aryl_amide_twist_deg"] <= 90.0)
+        self.assertTrue(g_amide["rgyr_mean_A"] > 1.0)
+
+        cat_mols, _, _, _ = pa.generate_conformers(
+            "Oc1ccccc1O", "current", cfg, max_confs=2, seed=19
+        )
+        g_cat = pa._measure_geometry(cat_mols)
+        self.assertTrue(0.0 <= g_cat["catechol_hbond_frac"] <= 1.0)
+
+        y = np.array([1, 1, 0, 0])
+        self.assertAlmostEqual(pa._roc_auc(y, np.array([0.9, 0.8, 0.2, 0.1])), 1.0)
+        self.assertAlmostEqual(pa._roc_auc(y, np.array([0.1, 0.2, 0.8, 0.9])), 0.0)
+        self.assertAlmostEqual(pa._roc_auc(y, np.array([0.5, 0.5, 0.5, 0.5])), 0.5)
+        self.assertAlmostEqual(pa._enrichment_factor(y, np.array([0.9, 0.8, 0.2, 0.1]), 0.5), 2.0)
+
+        with self.assertRaises(ValueError):
+            pa.AblationConfig(arms=("noestat",))
+        with self.assertRaises(ValueError):
+            pa.AblationConfig(arms=("current", "bogus"))
+
+    def test_metacentrum_ablation_mode_command_and_pythonpath(self):
+        from _david.code.metacentrum import job as meta_job
+
+        spec = {
+            "name": "conf_abl",
+            "mode": "ablation",
+            "args": ["--set", "limit=10"],
+            "mem_gb": 32,
+            "source": "/tmp/rel",
+            "revision": "abc123",
+        }
+        cmds = meta_job.commands_for(
+            Path("/venv/bin/python"), Path("/scratch/out"), Path("/storage/out"), 16, spec
+        )
+        self.assertEqual(len(cmds), 1)
+        self.assertIn("_david.code.conformer.protocol_ablation", cmds[0])
+        self.assertIn("--tag", cmds[0])
+        self.assertIn("conf_abl", cmds[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            extra = Path(directory) / "cdpkit_py311"
+            extra.mkdir()
+            env = meta_job.job_environment(
+                {}, Path("/scratch/DrugEx"), Path("/scratch/tmp"), "abc", extra_pythonpath=(extra,)
+            )
+            self.assertIn(str(extra), env["PYTHONPATH"].split(":"))
+
+
 if __name__ == "__main__":
     unittest.main()

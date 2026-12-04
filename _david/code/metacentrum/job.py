@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import traceback
+from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ REQUIRED_ENV = ("PBS_JOBID", "SCRATCHDIR", "STORAGE_DIR", "RUN_SPEC")
 
 #: What a spec may ask the job to run. ``train`` is the default so a spec written before
 #: this key existed still means what it meant.
-MODES = ("train", "rebuild")
+MODES = ("train", "rebuild", "ablation")
 
 #: Memory a scoring worker keeps alive scales with the conformers it embeds per molecule.
 #: Fitted from the PBS peaks of finished jobs (``memreport``): 10 conformers needed
@@ -123,7 +124,11 @@ def allocated_cpus(env: dict[str, str]) -> int:
 
 
 def job_environment(
-    env: dict[str, str], release_copy: Path, temp_root: Path, revision: str | None = None
+    env: dict[str, str],
+    release_copy: Path,
+    temp_root: Path,
+    revision: str | None = None,
+    extra_pythonpath: Sequence[Path] | tuple[Path, ...] = (),
 ) -> dict[str, str]:
     """Build the child-process environment with thread pinning, temp dir, and ``PYTHONPATH``."""
     merged = dict(env) | THREAD_ENV
@@ -131,8 +136,11 @@ def job_environment(
         merged["DRUGEX_SOURCE_REVISION"] = revision
     for key in TEMP_ENV_KEYS:
         merged[key] = str(temp_root)
+    parts = [str(release_copy), *(str(p) for p in extra_pythonpath if p.is_dir())]
     existing = merged.get("PYTHONPATH", "")
-    merged["PYTHONPATH"] = f"{release_copy}:{existing}" if existing else str(release_copy)
+    if existing:
+        parts.append(existing)
+    merged["PYTHONPATH"] = ":".join(parts)
     return merged
 
 
@@ -220,6 +228,23 @@ def commands_for(
                 ]
             )
         return commands
+    if spec.get("mode") == "ablation":
+        workers = workers_for(spec, cpus)
+        return [
+            [
+                str(python),
+                "-u",
+                "-m",
+                "_david.code.conformer.protocol_ablation",
+                "--tag",
+                spec["name"],
+                "--set",
+                f"output_root={output_root}",
+                "--set",
+                f"n_jobs={workers}",
+                *spec["args"],
+            ]
+        ]
     workers = workers_for(spec, cpus)
     return [
         [
@@ -374,7 +399,10 @@ def main(argv: list[str] | None = None) -> int:
         commands = commands_for(
             venv_python(storage), output_root, storage_output, cpus, spec
         )
-        env_for_job = job_environment(env, release_copy, temp_root, spec.get("revision"))
+        extra_paths = (storage / "cdpkit_py311",) if spec.get("mode") == "ablation" else ()
+        env_for_job = job_environment(
+            env, release_copy, temp_root, spec.get("revision"), extra_pythonpath=extra_paths
+        )
         status, failed = 0, []
         active: subprocess.Popen | None = None
         try:
