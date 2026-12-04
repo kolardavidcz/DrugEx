@@ -9,7 +9,7 @@ matrices:
     $HOME/.local/share/venvs/global/bin/python -m _david.code.analysis.scorecard --preset flagship
     $HOME/.local/share/venvs/global/bin/python -m _david.code.analysis.scorecard --preset all --workers 4
 
-Outputs land in ``_david/output/svk_validation/scorecard/`` (TSV, Markdown, PNG).
+Outputs land in ``_david/results/scorecard/`` or ``_david/results/stage1_candidates/`` (TSV, Markdown, PNG).
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ _MOTIF_SMARTS: dict[str, Chem.Mol] = {
     "benzodioxane": Chem.MolFromSmarts("c1ccc2c(c1)OCCO2"),
 }
 
-DEFAULT_SILLY_REF_PATH = PROJECT_ROOT / "_david" / "output" / "svk_validation" / "papyrus_sillywalks_ref.json"
+DEFAULT_SILLY_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "papyrus_sillywalks_ref.json"
 
 #: Curated 15-arm evaluation benchmark covering flagship winner, ablations, traps, and priors.
 FLAGSHIP_PRESET: tuple[tuple[str, str, str, str], ...] = (
@@ -2666,7 +2666,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--out-dir",
         type=Path,
         default=None,
-        help="Destination directory for outputs (defaults to svk_validation/scorecard or svk_validation/stage1_candidates).",
+        help="Destination directory for outputs (defaults to _david/results/scorecard or _david/results/stage1_candidates).",
     )
     parser.add_argument(
         "--workers",
@@ -2681,9 +2681,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
     default_dir = (
-        PROJECT_ROOT / "_david" / "output" / "svk_validation" / "stage1_candidates"
+        PROJECT_ROOT / "_david" / "results" / "stage1_candidates"
         if args.preset == "stage1"
-        else PROJECT_ROOT / "_david" / "output" / "svk_validation" / "scorecard"
+        else PROJECT_ROOT / "_david" / "results" / "scorecard"
     )
     out_dir = args.out_dir if args.out_dir is not None else default_dir
     if args.preset == "all":

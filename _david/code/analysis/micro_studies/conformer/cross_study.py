@@ -1,7 +1,7 @@
 """Large-sample 3D cross-molecule & self-recovery ROCS evaluation on prior molecules.
 
-    python -m _david.code.conformer.cross_study
-    python -m _david.code.conformer.cross_study --set methods='ETKDG,MMFF94s_e78.4,UFF'
+    python -m _david.code.analysis.micro_studies.conformer.cross_study
+    python -m _david.code.analysis.micro_studies.conformer.cross_study --set methods='ETKDG,MMFF94s_e78.4,UFF'
 
 Samples 1,000 unique valid pipeline-eligible molecules from the pretrained DrugEx prior
 (``Papyrus05.5_smiles_rnn_PT``), draws 50 random reference molecules, and evaluates all
@@ -17,10 +17,10 @@ alignment sweep without approximation:
 2. RDKit ``EmbedMultipleConfs(..., numConfs=max_C)`` with fixed ``randomSeed`` produces
    per-isomer conformer indices ``0 .. max_C - 1`` as exact prefixes of smaller ``C`` calls.
 
-Results are written to one self-contained directory under ``_david/output/conformer/``:
+Results are written to one self-contained directory under ``_david/studies/conformer/``:
 ``config.json``, ``sampling_summary.json``, ``molecules.tsv``, ``cross_grid_summary.tsv``,
 ``timing_summary.tsv``, ``self_recovery.tsv``, ``default_cell_pairs.tsv``, ``pair_scores.npz``,
-and the five diagnostic figures rendered by :mod:`_david.code.conformer.cross_figures`.
+and the five diagnostic figures rendered by :mod:`_david.code.analysis.micro_studies.conformer.cross_figures`.
 """
 
 from __future__ import annotations
@@ -48,16 +48,16 @@ from rdkit import Chem, DataStructs
 from rdkit.Chem import QED, AllChem, rdFingerprintGenerator, rdMolDescriptors, rdShapeAlign
 from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
-from _david.code.config import PROJECT_ROOT, parse_dataclass_overrides
-from _david.code.config import Config as PipelineConfig
-from _david.code.conformer.config import METHODS, Method, StudyConfig
-from _david.code.conformer.study import (
+from _david.code.analysis.micro_studies.conformer.config import METHODS, Method, StudyConfig
+from _david.code.analysis.micro_studies.conformer.study import (
     CANDIDATE_OFFSET,
     _energy,
     _relax,
     force_field,
     select_bank_ordered,
 )
+from _david.code.config import PROJECT_ROOT, parse_dataclass_overrides
+from _david.code.config import Config as PipelineConfig
 from _david.code.reconstruct.provenance import atomic_write_text
 from _david.code.scorers.rocs import _annotate_color_features
 from _david.code.scorers.utils import resolve_workers
@@ -116,7 +116,7 @@ class CrossStudyConfig:
 
     # execution
     n_jobs: int = -1
-    output_root: Path = PROJECT_ROOT / "_david" / "output" / "conformer"
+    output_root: Path = PROJECT_ROOT / "_david" / "studies" / "conformer"
 
     def method(self, key: str) -> Method:
         """Look up a method definition in :data:`METHODS`."""
@@ -1398,7 +1398,7 @@ def main(argv: list[str] | None = None) -> int:
     logger.info("Cross study finished in %.1f s", time.perf_counter() - started)
 
     if not args.no_figures:
-        from _david.code.conformer import cross_figures
+        from _david.code.analysis.micro_studies.conformer import cross_figures
 
         cross_figures.render_all(out_dir, cfg=cfg)
     print(out_dir)

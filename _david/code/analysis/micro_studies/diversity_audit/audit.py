@@ -12,7 +12,7 @@ Executes all 6 pre-research calibration experiments across the 15 Tier-1 benchma
   6. Full 265-run campaign Class B True-Hop landscape (``PRCD`` vs. ``WS`` & ``epsilon`` phase transition).
 
 All tables, figures, and SHA-256 + Git commit provenance are written under
-``_david/code/analysis/diversity_audit/results/``.
+``_david/studies/diversity_audit/``.
 """
 
 from __future__ import annotations
@@ -44,9 +44,9 @@ from _david.code.analysis import _helpers, scorecard
 from _david.code.config import EGCG, PROJECT_ROOT
 from _david.code.reconstruct.provenance import atomic_write_text
 
-DEFAULT_RESULTS_DIR = Path(__file__).resolve().parent / "results"
-DEFAULT_CHEMBL_PATH = PROJECT_ROOT / "_david" / "output" / "svk_validation" / "chembl1993_dnmt1_curated.tsv"
-DEFAULT_ALL_RUNS_TSV = PROJECT_ROOT / "_david" / "output" / "svk_validation" / "scorecard" / "all_runs_scorecard.tsv"
+DEFAULT_RESULTS_DIR = PROJECT_ROOT / "_david" / "studies" / "diversity_audit"
+DEFAULT_CHEMBL_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "chembl1993_dnmt1_curated.tsv"
+DEFAULT_ALL_RUNS_TSV = PROJECT_ROOT / "_david" / "results" / "scorecard" / "all_runs_scorecard.tsv"
 
 AI_AUTHORSHIP_DISCLOSURE = (
     "PRE-RESEARCH INTERNAL CALIBRATION NOTE — FULLY AI-EXECUTED, NOT INDEPENDENTLY VERIFIED BY A HUMAN. "
@@ -313,7 +313,7 @@ def write_provenance(
         "human_verified": False,
         "ai_authorship_disclosure": AI_AUTHORSHIP_DISCLOSURE,
         "reproduce_command": (
-            "$HOME/.local/share/venvs/global/bin/python -m _david.code.analysis.diversity_audit"
+            "$HOME/.local/share/venvs/global/bin/python -m _david.code.analysis.micro_studies.diversity_audit"
         ),
         "git": _git_metadata(),
         "environment": {
@@ -742,7 +742,7 @@ def run_full_audit(
         summary_meta["n_campaign_runs"] = len(all_df)
 
     # Render all 5 publication figures directly from the written TSVs
-    from _david.code.analysis.diversity_audit.figures import render_all_figures
+    from _david.code.analysis.micro_studies.diversity_audit.figures import render_all_figures
 
     render_all_figures(results_dir, all_runs_tsv=all_runs_tsv)
     return write_provenance(output_root, results_dir, extra_metadata=summary_meta)

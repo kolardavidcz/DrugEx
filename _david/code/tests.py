@@ -25,8 +25,9 @@ from rdkit.Chem import AllChem
 
 from _david.code import run as runner
 from _david.code.analysis import _helpers as analysis_helpers
-from _david.code.analysis import atlas_v2, basin_study, collapse, diversity, figures, scorecard
+from _david.code.analysis import atlas_v2, collapse, diversity, figures, scorecard
 from _david.code.analysis import report as analysis
+from _david.code.analysis.micro_studies.basin import study as basin_study
 from _david.code.config import PROJECT_ROOT, SCHEMES, Config
 from _david.code.metacentrum import campaign, memreport, monitor, queues
 from _david.code.metacentrum import job as job_module
@@ -519,8 +520,8 @@ class Provenance(unittest.TestCase):
             "analysis/report.py",
             "analysis/figures.py",
             "analysis/health.py",
-            "conformer/cross_study.py",
-            "conformer/cross_figures.py",
+            "analysis/micro_studies/conformer/cross_study.py",
+            "analysis/micro_studies/conformer/cross_figures.py",
             "metacentrum/job.py",
             "metacentrum/submit.py",
             "metacentrum/monitor.py",
@@ -2149,6 +2150,54 @@ class NestedLayoutAndPullTests(unittest.TestCase):
             skipped = submit_module._organized_complete_runs(root, new_runs)
             self.assertEqual(skipped, ["20261114_0100_dp_done"])
 
+    def test_pull_prunes_empty_dirs_and_respects_studies_and_pull_ignore(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            out_root = base / "_david" / "output"
+            studies_root = base / "_david" / "studies"
+            new_runs = out_root / "new_runs"
+            done_rl = out_root / "QED" / "PRCD" / "20261114_0100_dp_done"
+            self._make_run(done_rl, state="complete", with_stop=True)
+            study_done = studies_root / "conformer" / "20261204_0212_conforge_ablation_v1"
+            study_done.mkdir(parents=True)
+            (study_done / "summary.json").write_text("{}")
+            (out_root / ".pull_ignore").write_text(
+                "# deleted pilots\n20261111_0358_probe_fix\n\n20261112_0139_smoke_ws_opt # inline\n"
+            )
+
+            skipped = submit_module._organized_complete_runs(
+                out_root, new_runs, studies_root=studies_root
+            )
+            self.assertEqual(
+                skipped,
+                [
+                    "20261111_0358_probe_fix",
+                    "20261112_0139_smoke_ws_opt",
+                    "20261114_0100_dp_done",
+                    "20261204_0212_conforge_ablation_v1",
+                ],
+            )
+
+            captured: list[list[str]] = []
+
+            def _fake_run(cmd, check=False):
+                captured.append(list(cmd))
+
+            with (
+                patch.object(submit_module, "PROJECT_ROOT", base),
+                patch.object(submit_module, "remote", return_value="ok"),
+                patch.object(submit_module.subprocess, "run", side_effect=_fake_run),
+            ):
+                submit_module.pull("conforge_ablation_v1")
+                submit_module.pull(None)
+
+            self.assertEqual(len(captured), 2)
+            # Both --name and bare pull must pass -m (--prune-empty-dirs) to rsync.
+            self.assertIn("-azm", captured[0])
+            self.assertIn("-azm", captured[1])
+            self.assertIn("--exclude=/20261111_0358_probe_fix/", captured[1])
+            self.assertIn("--exclude=/20261204_0212_conforge_ablation_v1/", captured[1])
+
     def test_collapse_atlas_handles_nested_single_arm_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -3417,7 +3466,7 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertLess(DataStructs.TanimotoSimilarity(fp0, fp1), 0.40)
 
     def test_diversity_audit_shadowing_and_provenance(self):
-        from _david.code.analysis import diversity_audit
+        from _david.code.analysis.micro_studies import diversity_audit
 
         # 1. Shadowing math: dirty high-ROCS analog shadows clean sibling when clustered first.
         dirty_top = analysis_helpers.morgan_fp(Chem.MolFromSmiles("COc1ccc(C(=O)Nc2ccccc2)cc1O"))
@@ -3446,7 +3495,10 @@ class Tier1Scorecard(unittest.TestCase):
             payload = json.loads(prov.read_text(encoding="utf-8"))
             self.assertFalse(payload["human_verified"])
             self.assertIn("NOT INDEPENDENTLY VERIFIED BY A HUMAN", payload["ai_authorship_disclosure"])
-            self.assertIn("_david/code/analysis/diversity_audit/audit.py", payload["sha256_scripts"])
+            self.assertIn(
+                "_david/code/analysis/micro_studies/diversity_audit/audit.py",
+                payload["sha256_scripts"],
+            )
             self.assertTrue(payload["git"]["commit_sha"])
 
 

@@ -898,6 +898,12 @@ def main(argv: list[str] | None = None) -> int:
         help=f"count only runs from this date onwards (default: {SINCE})",
     )
     parser.add_argument(
+        "--out",
+        type=Path,
+        default=PROJECT_ROOT / "_david" / "results" / "run_audit",
+        help="directory for collapse_scan.{json,tsv} (default: _david/results/run_audit)",
+    )
+    parser.add_argument(
         "--no-cache",
         action="store_true",
         help="bypass per-run cache_stats/collapse_run.json and recompute from tables",
@@ -906,7 +912,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     roots = args.roots or [PROJECT_ROOT / "_david" / "output"]
-    scan_path = build(roots, since=args.since, use_cache=not args.no_cache)
+    scan_path = build(roots, out=args.out, since=args.since, use_cache=not args.no_cache)
     print(f"scan data: {scan_path}")
     print(f"scan table: {scan_path.with_suffix('.tsv')}")
     print("atlas: python -m _david.code.analysis.atlas_v2")

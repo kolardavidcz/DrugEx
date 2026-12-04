@@ -283,12 +283,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-    scan_path = args.scan or OUTPUT_ROOT / "collapse_scan.json"
+    run_audit_dir = PROJECT_ROOT / "_david" / "results" / "run_audit"
+    scan_path = args.scan or run_audit_dir / "collapse_scan.json"
     if args.rescan or not scan_path.is_file():
-        scan_build([OUTPUT_ROOT])
+        scan_build([OUTPUT_ROOT], out=scan_path.parent)
     scan = json.loads(scan_path.read_text(encoding="utf-8"))
 
-    out = args.out or OUTPUT_ROOT / "collapse_tree_atlas.html"
+    out = args.out or run_audit_dir / "collapse_tree_atlas.html"
     render(tree_payload(scan), out)
     print(f"tree atlas: {out}")
     return 0

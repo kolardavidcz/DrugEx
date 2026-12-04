@@ -1,7 +1,7 @@
 """How well a molecule's conformer ensemble recovers its own shape, and at what cost.
 
-    python -m _david.code.conformer --set smiles='CCO' --set name=ethanol
-    python -m _david.code.conformer --set repeats=3 --set methods='ETKDG,MMFF94s_e78.4'
+    python -m _david.code.analysis.micro_studies.conformer --set smiles='CCO' --set name=ethanol
+    python -m _david.code.analysis.micro_studies.conformer --set repeats=3 --set methods='ETKDG,MMFF94s_e78.4'
 
 A cell is (method, K, C, seed): a bank of at most K conformers against C candidate
 attempts, same method both sides, scored as the best shape+colour Tanimoto over all
@@ -36,8 +36,13 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolAlign
 from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
+from _david.code.analysis.micro_studies.conformer.config import (
+    METHODS,
+    RANKING_FALLBACK,
+    Method,
+    StudyConfig,
+)
 from _david.code.config import parse_dataclass_overrides
-from _david.code.conformer.config import METHODS, RANKING_FALLBACK, Method, StudyConfig
 from _david.code.reconstruct.provenance import atomic_write_text
 
 # The scoring seam the pipeline itself uses: best (shape, colour) over every
@@ -413,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     logger.info("grid finished in %.1f s", time.perf_counter() - started)
 
     if not args.no_figures:
-        from _david.code.conformer import figures
+        from _david.code.analysis.micro_studies.conformer import figures
 
         figures.render_all(measurements, cfg, out_dir)
     print(out_dir)

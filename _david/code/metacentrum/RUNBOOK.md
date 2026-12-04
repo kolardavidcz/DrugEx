@@ -350,7 +350,10 @@ python -m _david.code.metacentrum.submit pull --name egcg_probe  # one run tag
 
 A job copies its run directory back on success, failure, `SIGTERM` (walltime) and `SIGINT`,
 so partial results survive a kill. `pull` rsyncs `$STORAGE/_david/output/` into
-`_david/output/new_runs/`, skipping runs already organized and complete outside `new_runs/`. It refuses to pretend when nothing is there yet: a run directory appears on
+`_david/output/new_runs/` with `-m` (`--prune-empty-dirs`, so excluded runs never leave
+empty skeleton folders), skipping complete runs already organized outside `new_runs/`,
+archived study runs under `_david/studies/`, and any run IDs listed in
+`_david/output/.pull_ignore`. It refuses to pretend when nothing is there yet: a run directory appears on
 storage only once the job has copied something back.
 
 Result artifacts worth checking first:

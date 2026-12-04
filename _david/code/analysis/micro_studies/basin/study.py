@@ -6,9 +6,9 @@ prefixes ``C in {20, 30}`` x ``K in {1, 4}`` from the shared conformer pool, ene
 heavy-atom RMSD matrix, and ROCS pair scores.
 
 CLI::
-    python -m _david.code.analysis.basin_study sample --out-dir ... --per-run 10
-    python -m _david.code.analysis.basin_study evaluate --out-dir ... --minimize true
-    python -m _david.code.analysis.basin_study plot --out-dir ...
+    python -m _david.code.analysis.micro_studies.basin.study sample --out-dir ... --per-run 10
+    python -m _david.code.analysis.micro_studies.basin.study evaluate --out-dir ... --minimize true
+    python -m _david.code.analysis.micro_studies.basin.study plot --out-dir ...
 """
 
 from __future__ import annotations

@@ -1,2 +1,5 @@
-# Run outputs are data, not code: they are pulled from the cluster, not committed.
+# Run outputs, results, study artifacts, and caches are data, not code.
 output/
+data/
+results/
+studies/

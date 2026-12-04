@@ -30,8 +30,11 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.patches import Patch
 
-from _david.code.conformer.cross_study import FLEXIBILITY_ORDER, CrossStudyConfig
-from _david.code.conformer.figures import nondominated
+from _david.code.analysis.micro_studies.conformer.cross_study import (
+    FLEXIBILITY_ORDER,
+    CrossStudyConfig,
+)
+from _david.code.analysis.micro_studies.conformer.figures import nondominated
 
 logger = logging.getLogger(__name__)
 

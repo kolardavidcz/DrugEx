@@ -1,4 +1,4 @@
-"""Tests for the self-similarity study: ``python -m unittest _david.code.conformer.tests``.
+"""Tests for the self-similarity study: ``python -m unittest _david.code.analysis.micro_studies.conformer.tests``.
 
 Two of these exist to stop specific, previously-made mistakes rather than to raise
 coverage: that the study's force field is still the pipeline's force field, and that the
@@ -17,9 +17,9 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 
+from _david.code.analysis.micro_studies.conformer import figures, study
+from _david.code.analysis.micro_studies.conformer.config import METHODS, StudyConfig
 from _david.code.config import Config
-from _david.code.conformer import figures, study
-from _david.code.conformer.config import METHODS, StudyConfig
 from _david.code.scorers.conformers import single_point_energy
 
 ETHANOL = "CCO"
@@ -271,7 +271,7 @@ class CrossStudyTests(unittest.TestCase):
             self.assertEqual(e_ord, e_dir)
 
     def test_classify_flexibility_bounds(self):
-        from _david.code.conformer.cross_study import CrossStudyConfig, classify_flexibility
+        from _david.code.analysis.micro_studies.conformer.cross_study import CrossStudyConfig, classify_flexibility
 
         cfg = CrossStudyConfig()
         self.assertEqual(classify_flexibility(0, cfg), "rigid")
@@ -282,7 +282,7 @@ class CrossStudyTests(unittest.TestCase):
         self.assertEqual(classify_flexibility(15, cfg), "flexible")
 
     def test_incremental_grid_matches_brute_force_pair_components_and_renders(self):
-        from _david.code.conformer import cross_figures, cross_study
+        from _david.code.analysis.micro_studies.conformer import cross_figures, cross_study
         from _david.code.scorers.rocs import pair_components
 
         sample_smiles = [
@@ -382,7 +382,7 @@ class CrossStudyTests(unittest.TestCase):
                 self.assertGreater(p.stat().st_size, 0)
 
     def test_non_default_color_ff_matches_pair_components(self):
-        from _david.code.conformer import cross_study
+        from _david.code.analysis.micro_studies.conformer import cross_study
         from _david.code.scorers.rocs import pair_components
 
         smi_ref = "c1ccccc1OCC(=O)O"
@@ -431,7 +431,7 @@ class CrossStudyTests(unittest.TestCase):
             self.assertAlmostEqual(got_combo, sum(best_sc), places=5)
 
     def test_cross_study_config_from_args_coerces_types(self):
-        from _david.code.conformer import cross_study
+        from _david.code.analysis.micro_studies.conformer import cross_study
 
         cfg = cross_study.config_from_args(
             [
@@ -471,7 +471,7 @@ class ProtocolAblationTests(unittest.TestCase):
         self.assertNotAlmostEqual(e_d78, e_no, places=3)
 
     def test_ablation_rocs_matches_pipeline_pair_components(self):
-        from _david.code.conformer import protocol_ablation as pa
+        from _david.code.analysis.micro_studies.conformer import protocol_ablation as pa
         from _david.code.scorers.rocs import pair_components
 
         cfg = pa.AblationConfig(arms=("current",), max_conformers=2, max_isomers=1, n_jobs=1)
@@ -496,7 +496,7 @@ class ProtocolAblationTests(unittest.TestCase):
         self.assertAlmostEqual(sum(got), sum(best), places=5)
 
     def test_geometry_auc_and_ablation_config_guards(self):
-        from _david.code.conformer import protocol_ablation as pa
+        from _david.code.analysis.micro_studies.conformer import protocol_ablation as pa
 
         cfg = pa.AblationConfig(arms=("current", "noestat"), max_conformers=2, max_isomers=1)
         amide_mols, _, _, _ = pa.generate_conformers(
@@ -538,7 +538,7 @@ class ProtocolAblationTests(unittest.TestCase):
             Path("/venv/bin/python"), Path("/scratch/out"), Path("/storage/out"), 16, spec
         )
         self.assertEqual(len(cmds), 1)
-        self.assertIn("_david.code.conformer.protocol_ablation", cmds[0])
+        self.assertIn("_david.code.analysis.micro_studies.conformer.protocol_ablation", cmds[0])
         self.assertIn("--tag", cmds[0])
         self.assertIn("conf_abl", cmds[0])
 

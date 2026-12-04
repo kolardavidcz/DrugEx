@@ -739,7 +739,12 @@ def _write_markdown(payload: dict[str, Any], path: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT / "_david" / "output")
-    parser.add_argument("--out", type=Path, default=None, help="directory for health_report.{md,tsv}")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=PROJECT_ROOT / "_david" / "results" / "run_audit",
+        help="directory for health_report.{md,tsv} (default: _david/results/run_audit)",
+    )
     parser.add_argument("--since", default=None, metavar="YYYYMMDD")
     parser.add_argument("--remote", action="store_true", help="cross-check MetaCentrum queue and storage")
     parser.add_argument(

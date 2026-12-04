@@ -171,11 +171,11 @@ cython_debug/
 
 
 # --- Thesis workspace (_david) ---
-# Run outputs and conformer caches are large, regenerable artifacts.
+# Run outputs, micro-study artifacts, active results, and caches are large/regenerable data.
 /_david/output/
 /_david/data/
+/_david/results/
+/_david/studies/
 /_david/prior_cache/
 /_david/bakalarska_prace/
 /bakalarska_prace/
-/_david/code/analysis/diversity_audit/results/figures/*.png
-/_david/code/analysis/diversity_audit/results/*.pdf

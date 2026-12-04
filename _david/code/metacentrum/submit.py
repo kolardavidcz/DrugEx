@@ -100,7 +100,7 @@ REQUIRED = (
     "analysis/_helpers.py",
     "analysis/report.py",
     "analysis/figures.py",
-    "analysis/basin_study.py",
+    "analysis/micro_studies/basin/study.py",
     "metacentrum/__init__.py",
     "metacentrum/job.py",
     "metacentrum/monitor.py",
@@ -267,7 +267,7 @@ def validate_deltas(deltas: list[str]) -> None:
 
 def validate_ablation_deltas(deltas: list[str]) -> None:
     """Validate ``AblationConfig`` overrides locally before staging or submitting."""
-    from _david.code.conformer.protocol_ablation import config_from_args
+    from _david.code.analysis.micro_studies.conformer.protocol_ablation import config_from_args
 
     malformed = [delta for delta in deltas if delta.startswith("-") or "=" not in delta]
     if malformed:
@@ -581,11 +581,32 @@ def cancel(targets: list[str]) -> list[str]:
     return resolved
 
 
-def _organized_complete_runs(output_root: Path, new_runs_dir: Path) -> list[str]:
-    """Run names already organized outside ``new_runs`` that do not need re-downloading."""
+_STUDY_COMPLETE_MARKERS = ("summary.json", "report.md", "REPORT.md", "config.json")
+
+
+def _pull_ignore_runs(output_root: Path) -> set[str]:
+    """Run directory names explicitly excluded from bare ``pull`` via ``.pull_ignore``."""
+    ignore_file = output_root / ".pull_ignore"
+    if not ignore_file.is_file():
+        return set()
+    ignored: set[str] = set()
+    for raw in ignore_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line and _RUN_RE.fullmatch(line):
+            ignored.add(line)
+    return ignored
+
+
+def _organized_complete_runs(
+    output_root: Path,
+    new_runs_dir: Path,
+    *,
+    studies_root: Path | None = None,
+) -> list[str]:
+    """Run names already organized locally (or listed in ``.pull_ignore``) to skip on ``pull``."""
     from _david.code.analysis._helpers import iter_run_dirs
 
-    skip: list[str] = []
+    skip: set[str] = _pull_ignore_runs(output_root)
     for run_dir in iter_run_dirs(output_root):
         if new_runs_dir == run_dir or new_runs_dir in run_dir.parents:
             continue
@@ -596,15 +617,28 @@ def _organized_complete_runs(output_root: Path, new_runs_dir: Path) -> list[str]
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
         if manifest.get("state") == "complete":
-            skip.append(run_dir.name)
-    return sorted(set(skip))
+            skip.add(run_dir.name)
+
+    if studies_root is not None and studies_root.is_dir():
+        for category in studies_root.iterdir():
+            if not category.is_dir():
+                continue
+            for study_dir in category.iterdir():
+                if not study_dir.is_dir() or not _RUN_RE.fullmatch(study_dir.name):
+                    continue
+                if any((study_dir / marker).is_file() for marker in _STUDY_COMPLETE_MARKERS):
+                    skip.add(study_dir.name)
+
+    return sorted(skip)
 
 
 def pull(name: str | None) -> None:
     """MetaCentrum to here only; nothing is pushed the other way.
 
-    New runs land in ``_david/output/new_runs``; already-organized complete runs outside
-    ``new_runs`` are skipped unless ``--name`` names one explicitly.
+    New runs land in ``_david/output/new_runs``; ``--prune-empty-dirs`` prevents rsync from
+    creating empty skeleton trees for excluded runs. Already-organized complete RL runs,
+    archived study runs under ``_david/studies/``, and entries in ``_david/output/.pull_ignore``
+    are skipped unless ``--name`` names a tag explicitly.
     """
     remote_root = f"{STORAGE}/_david/output"
     if name is not None and not _NAME_RE.fullmatch(name):
@@ -624,15 +658,19 @@ def pull(name: str | None) -> None:
         )
 
     output_root = PROJECT_ROOT / "_david" / "output"
+    studies_root = PROJECT_ROOT / "_david" / "studies"
     destination = output_root / "new_runs"
     destination.mkdir(parents=True, exist_ok=True)
-    command = ["rsync", "-az", "--info=progress2"]
+    # -m (--prune-empty-dirs) stops rsync from materialising empty skeletons for excluded dirs.
+    command = ["rsync", "-azm", "--info=progress2"]
     if name:
         # A run directory is `<YYYYmmdd_HHMM>_<tag>`: the job name is only a suffix.
         command += ["--include=*/", f"--include=*_{name}/***", "--exclude=*"]
     else:
         command += ["--exclude=/rebuild_logs/", "--exclude=/conformer/"]
-        for run_name in _organized_complete_runs(output_root, destination):
+        for run_name in _organized_complete_runs(
+            output_root, destination, studies_root=studies_root
+        ):
             command.append(f"--exclude=/{run_name}/")
     command += [f"{HOST}:{remote_root}/", f"{destination}/"]
     subprocess.run(command, check=True)

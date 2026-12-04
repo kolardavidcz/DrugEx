@@ -18,7 +18,7 @@ from rdkit import Chem
 from rdkit.Chem import rdDepictor
 from rdkit.Chem.Draw import rdMolDraw2D
 
-from _david.code.analysis.diversity_audit.audit import DEFAULT_ALL_RUNS_TSV, METRIC_COLUMNS
+from _david.code.analysis.micro_studies.diversity_audit.audit import DEFAULT_ALL_RUNS_TSV, METRIC_COLUMNS
 from _david.code.config import EGCG
 
 _PALETTE = {

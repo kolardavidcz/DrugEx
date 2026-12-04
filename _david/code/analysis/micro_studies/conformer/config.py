@@ -103,7 +103,7 @@ class StudyConfig:
     # documented list of primes in `study.SEEDS`, chosen so the streams cannot collide.
     # A knob recorded in config.json that changed nothing is worse than no knob.
     n_jobs: int = -1  # -1 = all cores; one cell per worker, RDKit single-threaded inside
-    output_root: Path = PROJECT_ROOT / "_david" / "output" / "conformer"
+    output_root: Path = PROJECT_ROOT / "_david" / "studies" / "conformer"
 
     def method(self, key: str) -> Method:
         """Resolve a method key from :data:`METHODS`, raising ``ValueError`` if unknown."""

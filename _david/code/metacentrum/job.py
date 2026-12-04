@@ -235,7 +235,7 @@ def commands_for(
                 str(python),
                 "-u",
                 "-m",
-                "_david.code.conformer.protocol_ablation",
+                "_david.code.analysis.micro_studies.conformer.protocol_ablation",
                 "--tag",
                 spec["name"],
                 "--set",

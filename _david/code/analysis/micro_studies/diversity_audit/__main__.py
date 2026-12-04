@@ -6,7 +6,7 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from _david.code.analysis.diversity_audit.audit import (
+from _david.code.analysis.micro_studies.diversity_audit.audit import (
     DEFAULT_RESULTS_DIR,
     refresh_provenance,
     run_full_audit,
@@ -48,7 +48,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.figures_only:
-        from _david.code.analysis.diversity_audit.figures import render_all_figures
+        from _david.code.analysis.micro_studies.diversity_audit.figures import render_all_figures
 
         figs = render_all_figures(args.results_dir)
         prov_path = refresh_provenance(args.output_root, args.results_dir)

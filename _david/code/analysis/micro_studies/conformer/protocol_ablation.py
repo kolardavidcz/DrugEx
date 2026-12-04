@@ -17,9 +17,9 @@ and score identical ``rdShapeAlign`` TanimotoCombo overlays (``opt_param=0.5``,
 
 Usage::
 
-    python -m _david.code.conformer.protocol_ablation --build-cohort _david/code/conformer/ablation_cohort.tsv
-    python -m _david.code.conformer.protocol_ablation --cohort _david/code/conformer/ablation_cohort.tsv --tag smoke --set limit=15
-    python -m _david.code.conformer.protocol_ablation --analyze-only _david/output/conformer/<run_dir>
+    python -m _david.code.analysis.micro_studies.conformer.protocol_ablation --build-cohort _david/code/analysis/micro_studies/conformer/ablation_cohort.tsv
+    python -m _david.code.analysis.micro_studies.conformer.protocol_ablation --cohort _david/code/analysis/micro_studies/conformer/ablation_cohort.tsv --tag smoke --set limit=15
+    python -m _david.code.analysis.micro_studies.conformer.protocol_ablation --analyze-only _david/studies/conformer/<run_dir>
 """
 
 from __future__ import annotations
@@ -42,9 +42,9 @@ import pandas as pd
 from rdkit import Chem, DataStructs
 from rdkit.Chem import AllChem, rdFingerprintGenerator, rdMolAlign, rdMolDescriptors, rdMolTransforms, rdShapeAlign
 
+from _david.code.analysis.micro_studies.conformer.cross_study import _cross_isomers, _embed_ids
+from _david.code.analysis.micro_studies.conformer.study import CANDIDATE_OFFSET, SEEDS
 from _david.code.config import EGCG, PROJECT_ROOT, parse_dataclass_overrides
-from _david.code.conformer.cross_study import _cross_isomers, _embed_ids
-from _david.code.conformer.study import CANDIDATE_OFFSET, SEEDS
 from _david.code.reconstruct.provenance import atomic_write_text
 from _david.code.scorers.conformers import _stereo_key
 from _david.code.scorers.utils import resolve_workers
@@ -161,7 +161,7 @@ class AblationConfig:
     # Execution
     limit: int = 0  # >0 keeps a stratified subset for fast local smoke verification
     n_jobs: int = -1
-    output_root: Path = PROJECT_ROOT / "_david" / "output" / "conformer"
+    output_root: Path = PROJECT_ROOT / "_david" / "studies" / "conformer"
 
     def __post_init__(self) -> None:
         if not self.arms:
@@ -190,11 +190,11 @@ def _canonical_smiles(smi: str) -> str | None:
 def build_cohort_manifest(
     out_path: Path,
     *,
-    chembl_path: Path = PROJECT_ROOT / "_david" / "output" / "svk_validation" / "chembl1993_dnmt1_curated.tsv",
-    rl_path: Path = PROJECT_ROOT / "_david" / "output" / "svk_validation" / "rl_cross_sample_input.tsv",
+    chembl_path: Path = PROJECT_ROOT / "_david" / "data" / "references" / "chembl1993_dnmt1_curated.tsv",
+    rl_path: Path = PROJECT_ROOT / "_david" / "data" / "references" / "rl_cross_sample_input.tsv",
     prior_path: Path = PROJECT_ROOT
     / "_david"
-    / "output"
+    / "studies"
     / "conformer"
     / "20261117_2219_prior1000_cross_rule_b"
     / "molecules.tsv",
