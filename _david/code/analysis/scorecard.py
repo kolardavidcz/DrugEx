@@ -15,14 +15,12 @@ Outputs land in ``_david/results/scorecard/`` or ``_david/results/stage1_candida
 from __future__ import annotations
 
 import argparse
-import bisect
 import json
 import math
 import os
-from collections import Counter, defaultdict, deque
+from collections import defaultdict
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -33,40 +31,74 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
-from rdkit.Chem import QED, FilterCatalog, MACCSkeys, rdFingerprintGenerator
-from rdkit.Chem.Scaffolds import MurckoScaffold
+from rdkit.Chem import QED, MACCSkeys
 
 from _david.code.analysis import _helpers
-from _david.code.analysis.collapse import PILOT_MAX_N, SINCE, _read_table
-from _david.code.config import EGCG, PROJECT_ROOT, Config
-from _david.code.reconstruct.provenance import atomic_write_text
-from drugex.training.scorers.sascorer import calculateScore as calculate_sa_score
+from _david.code.analysis._helpers import read_table as _read_table
+from _david.code.analysis.collapse import PILOT_MAX_N, SINCE
+from _david.code.analysis.metrics import (
+    _FLAG_BIT,
+    _FLAG_KEYS,
+    _HOP_FP_CACHE,
+    _MOL_INTRINSIC_CACHE,
+    _MOTIF_SMARTS,
+    _ROTB_SMARTS,
+    _SPARSE_MORGAN_GEN,
+    DEFAULT_SILLY_REF_PATH,
+    _clean_sa_raw,
+    _filter_catalogs,
+    _flags_to_mask,
+    _fused_bicyclic_cores,
+    _generic_murcko_fp,
+    _hop_fps,
+    _intrinsic_mol_entry,
+    _scaled_shannon_entropy,
+    _silly_ref_description,
+    _top_fused_core_from_sets,
+    alien_ecfp4_bit_ratio,
+    attach_pooled_pareto_metrics,
+    exact_hv_3d,
+    fast_pareto_mask_3d,
+    fast_pareto_ranks_3d,
+    load_silly_walks_keys,
+    max_consecutive_rotatable_bonds,
+    medchem_flags,
+    normalized_objectives_3d,
+    scaffold_entropy_metrics,
+    sediv_at_k,
+    sparse_morgan_keys,
+    sphere_exclusion_clusters,
+    top_fused_core_metrics,
+    unfolded_substructure_count,
+)
+from _david.code.rl.config import EGCG, PROJECT_ROOT, Config
+from _david.code.rl.provenance import atomic_write_text
 
 RDLogger.DisableLog("rdApp.*")
 
-_SPARSE_MORGAN_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2)
-# Exact RDKit CalcNumRotatableBonds(..., Strict) SMARTS: excludes rigid planar
-# amide/ester/thioamide/amidine bonds and symmetric terminal CX3/t-Bu groups.
-_ROTB_SMARTS = Chem.MolFromSmarts(
-    "[!$(*#*)&!D1&!$(C(F)(F)F)&!$(C(Cl)(Cl)Cl)&!$(C(Br)(Br)Br)"
-    "&!$(C([CH3])([CH3])[CH3])&!$([CD3](=[N,O,S])-!@[#7,O,S!D1])"
-    "&!$([#7,O,S!D1]-!@[CD3]=[N,O,S])&!$([CD3](=[N+])-!@[#7!D1])"
-    "&!$([#7!D1]-!@[CD3]=[N+])]-!@"
-    "[!$(*#*)&!D1&!$(C(F)(F)F)&!$(C(Cl)(Cl)Cl)&!$(C(Br)(Br)Br)&!$(C([CH3])([CH3])[CH3])]"
+# Re-exported metric helpers kept in module namespace for backwards compatibility.
+_METRICS_EXPORTS = (
+    DEFAULT_SILLY_REF_PATH,
+    _FLAG_KEYS,
+    _HOP_FP_CACHE,
+    _MOL_INTRINSIC_CACHE,
+    _MOTIF_SMARTS,
+    _ROTB_SMARTS,
+    _SPARSE_MORGAN_GEN,
+    _filter_catalogs,
+    _flags_to_mask,
+    _fused_bicyclic_cores,
+    _scaled_shannon_entropy,
+    alien_ecfp4_bit_ratio,
+    exact_hv_3d,
+    fast_pareto_mask_3d,
+    fast_pareto_ranks_3d,
+    max_consecutive_rotatable_bonds,
+    medchem_flags,
+    sparse_morgan_keys,
+    top_fused_core_metrics,
+    unfolded_substructure_count,
 )
-_MOTIF_SMARTS: dict[str, Chem.Mol] = {
-    "catechol": Chem.MolFromSmarts("[#6;a]([OX2H]):[#6;a]([OX2H])"),
-    "ortho_dioxy": Chem.MolFromSmarts("[#6;a]([OX2]):[#6;a]([OX2])"),
-    "pyrogallol": Chem.MolFromSmarts("[#6;a]([OX2H]):[#6;a]([OX2H]):[#6;a]([OX2H])"),
-    "ester": Chem.MolFromSmarts("[#6][CX3](=O)[OX2][#6]"),
-    "chromane": Chem.MolFromSmarts("[#6]1~[#6]~[#6]~[#6]~2~[#6](~[#6]~1)~[#6]~[#6]~[#6]~[#8]~2"),
-    # Strict saturated tetralin (carba-chromane); does NOT match flat aromatic naphthalene.
-    "tetralin": Chem.MolFromSmarts("c1ccc2c(c1)[CX4][CX4][CX4][CX4]2"),
-    "dihydrobenzofuran": Chem.MolFromSmarts("c1ccc2c(c1)[CX4][CX4][#8]2"),
-    "benzodioxane": Chem.MolFromSmarts("c1ccc2c(c1)OCCO2"),
-}
-
-DEFAULT_SILLY_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "papyrus_sillywalks_ref.json"
 
 #: Curated 15-arm evaluation benchmark covering flagship winner, ablations, traps, and priors.
 FLAGSHIP_PRESET: tuple[tuple[str, str, str, str], ...] = (
@@ -161,686 +193,6 @@ _GROUP_COLORS: dict[str, str] = {
     "collapsed": "#dc2626",
     "other": "#475569",
 }
-
-_FLAG_KEYS: tuple[str, ...] = (
-    "pains_a",
-    "pains_b",
-    "pains_c",
-    "pains_ab",
-    "pains_c_only",
-    "pains_any",
-    "brenk",
-    "catechol",
-    "ortho_dioxy",
-    "pyrogallol",
-    "ester",
-    "chromane",
-    "tetralin",
-    "dihydrobenzofuran",
-    "benzodioxane",
-)
-_FLAG_BIT: dict[str, int] = {k: 1 << i for i, k in enumerate(_FLAG_KEYS)}
-
-#: Compact per-worker cache (no Chem.Mol retained) keyed by (canonical, include_pains_c).
-#: Entry: [fp, sparse_keys_tuple, fused_cores_frozenset, consec_rotb, scaf, flags_mask, qed_opt, sa_opt]
-_MOL_INTRINSIC_CACHE: dict[
-    tuple[str, bool],
-    list[Any],
-] = {}
-#: Lazy per-worker topology-hop fingerprint cache populated ONLY for Gate-0 clean hits: (maccs_fp, gen_murcko_fp).
-_HOP_FP_CACHE: dict[str, tuple[Any, Any]] = {}
-_MAX_INTRINSIC_CACHE = 40_000
-
-
-@lru_cache(maxsize=1)
-def _filter_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
-    """Lazily construct RDKit PAINS (split A/B/C) and BRENK filter catalogs."""
-    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
-    specs = {
-        "pains_a": enums.PAINS_A,
-        "pains_b": enums.PAINS_B,
-        "pains_c": enums.PAINS_C,
-        "brenk": enums.BRENK,
-    }
-    out: dict[str, FilterCatalog.FilterCatalog] = {}
-    for key, cat_enum in specs.items():
-        params = FilterCatalog.FilterCatalogParams()
-        params.AddCatalog(cat_enum)
-        out[key] = FilterCatalog.FilterCatalog(params)
-    return out
-
-
-@lru_cache(maxsize=4)
-def load_silly_walks_keys(path: Path | None = None) -> frozenset[int] | None:
-    """Load known ECFP4 (radius-2 Morgan) sparse keys from a reference JSON dictionary."""
-    target = path if path is not None else DEFAULT_SILLY_REF_PATH
-    if not target.is_file():
-        return None
-    payload = json.loads(target.read_text(encoding="utf-8"))
-    keys = payload.get("known_keys")
-    if not isinstance(keys, list) or not keys:
-        return None
-    return frozenset(int(k) for k in keys)
-
-
-def _silly_ref_description(path: Path | None) -> str:
-    """Build a dynamic provenance label from a ``silly_walks`` reference JSON file."""
-    if path is None or not path.is_file():
-        return "reference ECFP4 keys"
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return path.name
-    src = str(payload.get("source") or path.name)
-    n_valid = payload.get("n_valid")
-    keys = payload.get("known_keys")
-    n_keys = payload.get("n_unique_ecfp4_keys") or (len(keys) if isinstance(keys, list) else None)
-    parts: list[str] = []
-    if isinstance(n_valid, int) and n_valid > 0:
-        parts.append(f"{n_valid:,} mols")
-    if isinstance(n_keys, int) and n_keys > 0:
-        parts.append(f"{n_keys:,} unfolded ECFP4 keys")
-    return f"{src}: {' / '.join(parts)}" if parts else src
-
-
-def sparse_morgan_keys(mol: Chem.Mol) -> set[int]:
-    """Return the set of non-zero unfolded radius-2 Morgan keys on ``mol``."""
-    if mol is None:
-        return set()
-    fp = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol)
-    return set(fp.GetNonzeroElements().keys())
-
-
-def alien_ecfp4_bit_ratio(mol_or_keys: Chem.Mol | Sequence[int] | set[int] | frozenset[int], known_keys: frozenset[int]) -> float:
-    """Fraction of non-zero radius-2 Morgan keys absent from ``known_keys`` (Thomas et al. 2022)."""
-    if not known_keys:
-        return 0.0
-    keys = sparse_morgan_keys(mol_or_keys) if isinstance(mol_or_keys, Chem.Mol) else mol_or_keys
-    if not keys:
-        return 0.0
-    alien = sum(1 for k in keys if k not in known_keys)
-    return alien / len(keys)
-
-
-def unfolded_substructure_count(mols: Sequence[Chem.Mol]) -> int:
-    """Count unique unfolded Morgan radius-2 keys (#Substructures, Özçelik 2025)."""
-    keys: set[int] = set()
-    for mol in mols:
-        if mol is None:
-            continue
-        fp = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol)
-        keys.update(fp.GetNonzeroElements().keys())
-    return len(keys)
-
-
-def sphere_exclusion_clusters(fps: Sequence[Any], sim_threshold: float = 0.40) -> list[int]:
-    """Greedy sphere-exclusion (#Circles): returns centroid indices with pairwise Tanimoto < sim_threshold."""
-    centroids: list[Any] = []
-    chosen: list[int] = []
-    for idx, fp in enumerate(fps):
-        if fp is None:
-            continue
-        if not centroids:
-            centroids.append(fp)
-            chosen.append(idx)
-            continue
-        sims = DataStructs.BulkTanimotoSimilarity(fp, centroids)
-        if not sims or max(sims) < sim_threshold:
-            centroids.append(fp)
-            chosen.append(idx)
-    return chosen
-
-
-def sediv_at_k(
-    fps: Sequence[Any],
-    k: int = 1000,
-    sim_threshold: float = 0.40,
-    seed: int = 42,
-) -> float | None:
-    """Sphere-exclusion diversity SEDiv@k (Thomas et al. 2024): clusters / min(n, k)."""
-    usable = [fp for fp in fps if fp is not None]
-    if not usable:
-        return None
-    if len(usable) > k:
-        rng = np.random.default_rng(seed)
-        idx = rng.choice(len(usable), size=k, replace=False)
-        sample = [usable[int(i)] for i in sorted(idx)]
-    else:
-        sample = usable
-    clusters = sphere_exclusion_clusters(sample, sim_threshold=sim_threshold)
-    return round(len(clusters) / len(sample), 4)
-
-
-def _scaled_shannon_entropy(counts: Sequence[int]) -> float | None:
-    """Normalized Shannon entropy in [0, 1]: -sum(p log2 p) / log2(n) (RuSH SI Eq. S1)."""
-    arr = np.asarray([c for c in counts if c > 0], dtype=float)
-    n = arr.size
-    if n == 0:
-        return None
-    if n == 1:
-        return 0.0
-    p = arr / arr.sum()
-    return round(float(-(p * np.log2(p)).sum() / math.log2(n)), 4)
-
-
-def scaffold_entropy_metrics(
-    canonicals: Sequence[str],
-    mols: Sequence[Chem.Mol | None] | None = None,
-    scaffolds: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    """Compute Murcko cyclic-scaffold metrics: F50, SSE_all, SSE_10, exp(H), and acyclic fraction."""
-    if scaffolds is None:
-        if mols is None:
-            mols = [Chem.MolFromSmiles(c) if c else None for c in canonicals]
-        valid_mols = [m for m in mols if m is not None]
-        n_total = len(valid_mols)
-        if n_total == 0:
-            return {
-                "scaffolds": 0,
-                "eff_scaffolds": 0.0,
-                "f50": None,
-                "sse_all": None,
-                "sse_10": None,
-                "acyclic_pct": None,
-            }
-        scaf_list: list[str] = []
-        for mol in valid_mols:
-            try:
-                scaf_list.append(MurckoScaffold.MurckoScaffoldSmiles(mol=mol) or "")
-            except Exception:
-                scaf_list.append("")
-    else:
-        scaf_list = list(scaffolds)
-        n_total = len(scaf_list)
-        if n_total == 0:
-            return {
-                "scaffolds": 0,
-                "eff_scaffolds": 0.0,
-                "f50": None,
-                "sse_all": None,
-                "sse_10": None,
-                "acyclic_pct": None,
-            }
-
-    counts: Counter[str] = Counter()
-    acyclic = 0
-    for scaf in scaf_list:
-        if scaf:
-            counts[scaf] += 1
-        else:
-            acyclic += 1
-
-    acyclic_pct = round(100.0 * acyclic / n_total, 2)
-    cyclic_total = sum(counts.values())
-    if not counts or cyclic_total == 0:
-        return {
-            "scaffolds": 0,
-            "eff_scaffolds": 0.0,
-            "f50": 0.0,
-            "sse_all": 0.0,
-            "sse_10": 0.0,
-            "acyclic_pct": acyclic_pct,
-        }
-
-    ordered = [cnt for _, cnt in counts.most_common()]
-    arr = np.asarray(ordered, dtype=float)
-    p = arr / arr.sum()
-    eff_scaff = round(float(np.exp(-(p * np.log(p)).sum())), 1)
-
-    target = 0.5 * cyclic_total
-    cumsum = 0
-    k50 = len(ordered)
-    for idx, cnt in enumerate(ordered, start=1):
-        cumsum += cnt
-        if cumsum >= target:
-            k50 = idx
-            break
-    f50 = round(k50 / len(ordered), 4)
-
-    return {
-        "scaffolds": len(ordered),
-        "eff_scaffolds": eff_scaff,
-        "f50": f50,
-        "sse_all": _scaled_shannon_entropy(ordered),
-        "sse_10": _scaled_shannon_entropy(ordered[:10]),
-        "acyclic_pct": acyclic_pct,
-    }
-
-
-def _fused_bicyclic_cores(mol: Chem.Mol) -> set[str]:
-    """Canonical SMILES of fused/bridged ring-system components (>= 8 ring atoms; skips single rings)."""
-    rings = [set(ring) for ring in mol.GetRingInfo().AtomRings()]
-    merged: list[set[int]] = []
-    for ring in rings:
-        overlapping = [comp for comp in merged if comp & ring]
-        if not overlapping:
-            merged.append(set(ring))
-        else:
-            combined = set(ring).union(*overlapping)
-            merged = [comp for comp in merged if not (comp & ring)] + [combined]
-    cores: set[str] = set()
-    for comp in merged:
-        if len(comp) >= 8:
-            try:
-                cores.add(Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(comp), canonical=True))
-            except Exception:
-                continue
-    return cores
-
-
-def _top_fused_core_from_sets(core_sets: Sequence[frozenset[str]]) -> dict[str, Any]:
-    """Dominant fused/bridged (>= 8-atom) ring-system share from precomputed core sets."""
-    n_valid = len(core_sets)
-    if not n_valid:
-        return {"top_fused_core_pct": None, "unique_fused_cores": 0, "top_fused_core": ""}
-    core_counts: Counter[str] = Counter()
-    for cores in core_sets:
-        for core in cores:
-            core_counts[core] += 1
-    if not core_counts:
-        return {"top_fused_core_pct": 0.0, "unique_fused_cores": 0, "top_fused_core": ""}
-    top_core, top_n = core_counts.most_common(1)[0]
-    return {
-        "top_fused_core_pct": round(100.0 * top_n / n_valid, 2),
-        "unique_fused_cores": len(core_counts),
-        "top_fused_core": top_core,
-    }
-
-
-def top_fused_core_metrics(mols: Sequence[Chem.Mol]) -> dict[str, Any]:
-    """Dominant fused/bridged (>= 8-atom) ring-system share across valid molecules."""
-    valid_mols = [m for m in mols if m is not None]
-    return _top_fused_core_from_sets([frozenset(_fused_bicyclic_cores(m)) for m in valid_mols])
-
-
-def max_consecutive_rotatable_bonds(mol: Chem.Mol) -> int:
-    """Return the longest simple atom-chain of consecutive strict rotatable bonds.
-
-    Because every strict rotatable bond is acyclic (``!@``), the subgraph induced by
-    matched rotatable bonds is guaranteed to be a forest. Two-pass BFS per connected
-    component yields the exact longest simple path (tree diameter) in ``O(|E|)`` time,
-    avoiding star-clique overcounting at branched atoms and excluding rigid planar
-    amide/ester bonds (matching RDKit's ``Strict`` ``CalcNumRotatableBonds``).
-    """
-    if mol is None or _ROTB_SMARTS is None:
-        return 0
-    matches = mol.GetSubstructMatches(_ROTB_SMARTS)
-    if not matches:
-        return 0
-    adj: dict[int, list[int]] = {}
-    seen_edges: set[tuple[int, int]] = set()
-    for a, b in matches:
-        edge = (a, b) if a < b else (b, a)
-        if edge in seen_edges:
-            continue
-        seen_edges.add(edge)
-        adj.setdefault(a, []).append(b)
-        adj.setdefault(b, []).append(a)
-
-    visited_global: set[int] = set()
-    best = 0
-    for start in adj:
-        if start in visited_global:
-            continue
-        q: deque[tuple[int, int]] = deque([(start, 0)])
-        seen = {start}
-        far_node, far_d = start, 0
-        while q:
-            u, d = q.popleft()
-            if d > far_d:
-                far_node, far_d = u, d
-            for v in adj[u]:
-                if v not in seen:
-                    seen.add(v)
-                    q.append((v, d + 1))
-        visited_global.update(seen)
-
-        q = deque([(far_node, 0)])
-        seen2 = {far_node}
-        diam = 0
-        while q:
-            u, d = q.popleft()
-            if d > diam:
-                diam = d
-            for v in adj[u]:
-                if v not in seen2:
-                    seen2.add(v)
-                    q.append((v, d + 1))
-        if diam > best:
-            best = diam
-    return best
-
-
-def medchem_flags(mol: Chem.Mol, *, include_pains_c: bool = True) -> dict[str, bool]:
-    """Evaluate split PAINS (A+B credible vs optional C-tail), BRENK, and EGCG-lineage alerts."""
-    if mol is None:
-        return {
-            "pains_a": False,
-            "pains_b": False,
-            "pains_c": False,
-            "pains_ab": False,
-            "pains_c_only": False,
-            "pains_any": False,
-            "brenk": False,
-            "catechol": False,
-            "ortho_dioxy": False,
-            "pyrogallol": False,
-            "ester": False,
-            "chromane": False,
-            "tetralin": False,
-            "dihydrobenzofuran": False,
-            "benzodioxane": False,
-        }
-    cats = _filter_catalogs()
-    pa = cats["pains_a"].HasMatch(mol)
-    pb = cats["pains_b"].HasMatch(mol)
-    # PAINS_C contains 409 tiny 1-14-compound filters (~70% of catalog runtime) and is excluded by default.
-    pc = cats["pains_c"].HasMatch(mol) if include_pains_c else False
-    brenk = cats["brenk"].HasMatch(mol)
-    pab = pa or pb
-    out = {
-        "pains_a": pa,
-        "pains_b": pb,
-        "pains_c": pc,
-        "pains_ab": pab,
-        "pains_c_only": pc and not pab,
-        "pains_any": pab or pc,
-        "brenk": brenk,
-    }
-    for name, pat in _MOTIF_SMARTS.items():
-        out[name] = bool(pat is not None and mol.HasSubstructMatch(pat))
-    return out
-
-
-def _clean_sa_raw(mol: Chem.Mol, stored_val: float | None) -> float:
-    if stored_val is not None and math.isfinite(stored_val) and 0.5 < stored_val < 9.99:
-        return float(stored_val)
-    try:
-        val = float(calculate_sa_score(mol))
-        return val if math.isfinite(val) and 0.5 < val < 9.99 else math.nan
-    except Exception:
-        return math.nan
-
-
-def _flags_to_mask(flags: dict[str, bool]) -> int:
-    mask = 0
-    for key, bit in _FLAG_BIT.items():
-        if flags.get(key):
-            mask |= bit
-    return mask
-
-
-def _generic_murcko_fp(mol: Chem.Mol | None) -> Any | None:
-    """Compute ECFP4 fingerprint of a molecule's generic (all-carbon, single-bond) Murcko graph."""
-    if mol is None:
-        return None
-    try:
-        sc = MurckoScaffold.GetScaffoldForMol(mol)
-        if sc is None or sc.GetNumAtoms() == 0:
-            return None
-        gen = MurckoScaffold.MakeScaffoldGeneric(sc)
-        return _helpers.morgan_fp(gen)
-    except Exception:
-        return None
-
-
-def _hop_fps(canonical: str) -> tuple[Any, Any]:
-    """Lazily compute and cache ``(MACCS, generic-Murcko ECFP4)`` only for Gate-0 clean hits."""
-    cached = _HOP_FP_CACHE.get(canonical)
-    if cached is not None:
-        return cached
-    mol = Chem.MolFromSmiles(canonical)
-    if mol is None:
-        return (None, None)
-    entry = (MACCSkeys.GenMACCSKeys(mol), _generic_murcko_fp(mol))
-    if len(_HOP_FP_CACHE) < _MAX_INTRINSIC_CACHE:
-        _HOP_FP_CACHE[canonical] = entry
-    return entry
-
-
-def _intrinsic_mol_entry(
-    canonical: str,
-    *,
-    include_pains_c: bool = False,
-    need_qed: bool = False,
-    need_sa: bool = False,
-) -> tuple[Any, tuple[int, ...], frozenset[str], int, str, int, float | None, float | None] | None:
-    """Compute and cache compact intrinsic 2D features without retaining heavy ``Chem.Mol`` objects."""
-    cache_key = (canonical, include_pains_c)
-    cached = _MOL_INTRINSIC_CACHE.get(cache_key)
-    if cached is not None:
-        if (need_qed and cached[6] is None) or (need_sa and cached[7] is None):
-            mol = Chem.MolFromSmiles(canonical)
-            if mol is not None:
-                if need_qed and cached[6] is None:
-                    cached[6] = float(QED.qed(mol))
-                if need_sa and cached[7] is None:
-                    cached[7] = _clean_sa_raw(mol, None)
-        return (
-            cached[0],
-            cached[1],
-            cached[2],
-            cached[3],
-            cached[4],
-            cached[5],
-            cached[6],
-            cached[7],
-        )
-    mol = Chem.MolFromSmiles(canonical)
-    if mol is None:
-        return None
-    fp = _helpers.morgan_fp(mol)
-    s_keys = tuple(sparse_morgan_keys(mol))
-    fused_cores = frozenset(_fused_bicyclic_cores(mol))
-    consec_rotb = max_consecutive_rotatable_bonds(mol)
-    try:
-        scaf = MurckoScaffold.MurckoScaffoldSmiles(mol=mol) or ""
-    except Exception:
-        scaf = ""
-    fl_mask = _flags_to_mask(medchem_flags(mol, include_pains_c=include_pains_c))
-    qed_val = float(QED.qed(mol)) if need_qed else None
-    sa_val = _clean_sa_raw(mol, None) if need_sa else None
-    entry = [fp, s_keys, fused_cores, consec_rotb, scaf, fl_mask, qed_val, sa_val]
-    if len(_MOL_INTRINSIC_CACHE) < _MAX_INTRINSIC_CACHE:
-        _MOL_INTRINSIC_CACHE[cache_key] = entry
-    return (fp, s_keys, fused_cores, consec_rotb, scaf, fl_mask, qed_val, sa_val)
-
-
-# ---------------------------------------------------------------------------
-# Fast exact 3D Non-Dominated Sorting & Constrained Hypervolume (Fromer 2023)
-# ---------------------------------------------------------------------------
-
-
-def normalized_objectives_3d(
-    rocs_vals: Sequence[float] | np.ndarray,
-    sa_raw_vals: Sequence[float] | np.ndarray,
-    qed_vals: Sequence[float] | np.ndarray,
-    config: dict[str, Any] | None = None,
-) -> np.ndarray:
-    """Map ``(ROCS [0,2], SA_raw [1,10], QED [0,1])`` onto DrugEx's exact ``[0, 1]^3`` reward cube."""
-    rocs_arr = np.asarray(rocs_vals, dtype=float)
-    sa_arr = np.asarray(sa_raw_vals, dtype=float)
-    qed_arr = np.asarray(qed_vals, dtype=float)
-
-    sa_zero = float((config or {}).get("sa_reward_zero", 5.0))
-    sa_one = float((config or {}).get("sa_reward_one", 3.0))
-    denom = sa_zero - sa_one if sa_zero != sa_one else 2.0
-
-    rocs_norm = np.where(np.isfinite(rocs_arr), np.clip(rocs_arr / 2.0, 0.0, 1.0), 0.0)
-    sa_norm = np.where(np.isfinite(sa_arr), np.clip((sa_zero - sa_arr) / denom, 0.0, 1.0), 0.0)
-    qed_norm = np.where(np.isfinite(qed_arr), np.clip(qed_arr, 0.0, 1.0), 0.0)
-    return np.column_stack([rocs_norm, sa_norm, qed_norm])
-
-
-def fast_pareto_mask_3d(points: np.ndarray) -> np.ndarray:
-    """Exact ``O(N log N)`` Kung-Luccio-Preparata 3D non-dominated mask (all columns maximized; ties kept)."""
-    pts = np.asarray(points, dtype=float)
-    n = len(pts)
-    if n == 0:
-        return np.zeros(0, dtype=bool)
-    if pts.ndim != 2 or pts.shape[1] != 3:
-        return _helpers.pareto_mask(pts)
-
-    # Deduplicate exact coordinate tuples so identical points receive identical dominance status.
-    coord_to_indices: dict[tuple[float, float, float], list[int]] = defaultdict(list)
-    for idx, row in enumerate(pts):
-        if not (math.isfinite(row[0]) and math.isfinite(row[1]) and math.isfinite(row[2])):
-            continue
-        coord_to_indices[(float(row[0]), float(row[1]), float(row[2]))].append(idx)
-
-    if not coord_to_indices:
-        return np.zeros(n, dtype=bool)
-
-    unique_coords = sorted(coord_to_indices.keys(), key=lambda t: (-t[0], -t[1], -t[2]))
-    sky_y: list[float] = []  # strictly ascending y
-    sky_z: list[float] = []  # strictly descending z
-    out = np.zeros(n, dtype=bool)
-
-    for coord in unique_coords:
-        _, y, z = coord
-        pos = bisect.bisect_left(sky_y, y)
-        if pos < len(sky_y) and sky_z[pos] >= z:
-            continue
-        for orig_i in coord_to_indices[coord]:
-            out[orig_i] = True
-        # Maintain strict 2D staircase invariant: remove entries with y <= cur_y and z <= cur_z.
-        del_start = pos
-        while del_start > 0 and sky_z[del_start - 1] <= z:
-            del_start -= 1
-        if pos < len(sky_y) and sky_y[pos] == y:
-            sky_y[del_start : pos + 1] = [y]
-            sky_z[del_start : pos + 1] = [z]
-        else:
-            sky_y[del_start:pos] = [y]
-            sky_z[del_start:pos] = [z]
-    return out
-
-
-def fast_pareto_ranks_3d(points: np.ndarray, max_rank: int | None = None) -> np.ndarray:
-    """Assign exact 1-based Non-Dominated Sorting (NDS) ranks in 3D in ``O(N log^2 N)`` time.
-
-    Sorts unique finite points lexicographically descending by ``(x, y, z)`` and maintains a
-    monotone 2D ``(y, z)`` Pareto skyline per front. Because dominance across fronts is monotone
-    (every point in front ``r+1`` is dominated by some point in front ``r``), binary search over
-    active fronts locates each point's exact rank in one pass without front-peeling overhead or
-    artificial rank truncation. Non-finite rows receive rank ``0``; when ``max_rank`` is set,
-    points beyond ``max_rank`` receive ``max_rank + 1``.
-    """
-    pts = np.asarray(points, dtype=float)
-    n = len(pts)
-    if n == 0:
-        return np.zeros(0, dtype=int)
-
-    coord_to_indices: dict[tuple[float, float, float], list[int]] = defaultdict(list)
-    for idx, row in enumerate(pts):
-        if not (math.isfinite(row[0]) and math.isfinite(row[1]) and math.isfinite(row[2])):
-            continue
-        coord_to_indices[(float(row[0]), float(row[1]), float(row[2]))].append(idx)
-
-    unique_coords = sorted(coord_to_indices.keys(), key=lambda t: (-t[0], -t[1], -t[2]))
-    ranks = np.zeros(n, dtype=int)
-    fronts_y: list[list[float]] = []  # each strictly ascending
-    fronts_z: list[list[float]] = []  # each strictly descending
-
-    for coord in unique_coords:
-        _, y, z = coord
-        lo, hi = 0, len(fronts_y)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            sy = fronts_y[mid]
-            pos = bisect.bisect_left(sy, y)
-            if pos < len(sy) and fronts_z[mid][pos] >= z:
-                lo = mid + 1
-            else:
-                hi = mid
-
-        rank_val = lo + 1
-        if max_rank is not None and rank_val > max_rank:
-            capped = max_rank + 1
-            for orig_i in coord_to_indices[coord]:
-                ranks[orig_i] = capped
-            continue
-
-        for orig_i in coord_to_indices[coord]:
-            ranks[orig_i] = rank_val
-
-        if lo == len(fronts_y):
-            fronts_y.append([y])
-            fronts_z.append([z])
-        else:
-            sy = fronts_y[lo]
-            sz = fronts_z[lo]
-            pos = bisect.bisect_left(sy, y)
-            del_start = pos
-            while del_start > 0 and sz[del_start - 1] <= z:
-                del_start -= 1
-            if pos < len(sy) and sy[pos] == y:
-                sy[del_start : pos + 1] = [y]
-                sz[del_start : pos + 1] = [z]
-            else:
-                sy[del_start:pos] = [y]
-                sz[del_start:pos] = [z]
-    return ranks
-
-
-def exact_hv_3d(points: np.ndarray) -> float:
-    """Exact 3D dominated hypervolume above origin ``(0, 0, 0)``, pruning dominated interior first."""
-    pts = np.asarray(points, dtype=float)
-    if not pts.size:
-        return 0.0
-    pts = pts[np.all(np.isfinite(pts), axis=1)]
-    if not pts.size:
-        return 0.0
-    front = pts[fast_pareto_mask_3d(pts)]
-    return round(float(_helpers.dominated_volume(front)), 5)
-
-
-def attach_pooled_pareto_metrics(
-    summaries: list[dict[str, Any]],
-    clean_tables: Sequence[pd.DataFrame],
-    *,
-    prefix: str = "pooled",
-    max_rank: int | None = None,
-) -> None:
-    """Pool clean hits across compared arms and attach uncensored ``Rank 1`` share and mean NDS rank."""
-    k_hits = f"{prefix}_rank1_hits"
-    k_share = f"{prefix}_rank1_share_pct"
-    k_mean = f"{prefix}_mean_rank"
-
-    coords_list: list[np.ndarray] = []
-    arm_ids: list[np.ndarray] = []
-    for arm_idx, tbl in enumerate(clean_tables):
-        if tbl.empty:
-            continue
-        pts = tbl[["rocs_norm", "sa_norm", "qed_norm"]].to_numpy(dtype=float)
-        coords_list.append(pts)
-        arm_ids.append(np.full(len(pts), arm_idx, dtype=int))
-
-    if not coords_list:
-        for s in summaries:
-            s[k_hits] = 0
-            s[k_share] = 0.0
-            s[k_mean] = None
-        return
-
-    all_pts = np.vstack(coords_list)
-    all_owners = np.concatenate(arm_ids)
-    ranks = fast_pareto_ranks_3d(all_pts, max_rank=max_rank)
-    total_rank1 = max(1, int((ranks == 1).sum()))
-
-    for arm_idx, s in enumerate(summaries):
-        mask = all_owners == arm_idx
-        if not mask.any():
-            s[k_hits] = 0
-            s[k_share] = 0.0
-            s[k_mean] = None
-        else:
-            arm_ranks = ranks[mask]
-            valid_ranks = arm_ranks[arm_ranks > 0]
-            r1 = int((valid_ranks == 1).sum())
-            s[k_hits] = r1
-            s[k_share] = round(100.0 * r1 / total_rank1, 2)
-            s[k_mean] = round(float(valid_ranks.mean()), 2) if valid_ranks.size else None
 
 
 # ---------------------------------------------------------------------------
@@ -1890,103 +1242,6 @@ def _batch_prefix(run_id: str) -> str:
     return tail.split("_", 1)[0]
 
 
-def recommended_followup_specs() -> tuple[tuple[str, str, tuple[int, ...], tuple[str, ...]], ...]:
-    """Return validated multi-seed finalist & ``PRTD`` comparator specs for ``_david.code.metacentrum.submit``.
-
-    Each entry is ``(description, job_name_prefix, seeds, config_deltas_without_seed)``.
-    """
-    return (
-        (
-            "Top K=4 finalist (PRCD fdef MMFF94s K4 C10 ε=0.10 +QED, 717 series, HV 0.6057)",
-            "p_m1e10r4c10q1",
-            (43, 44, 45, 46),
-            (
-                "scheme=PRCD",
-                "color_ff=fdef",
-                "minimize=True",
-                "reference_conformers=4",
-                "max_conformers=10",
-                "epsilon=0.1",
-                "include_qed=True",
-            ),
-        ),
-        (
-            "Flagship K=4 finalist (PRCD fdef MMFF94s K4 C20 ε=0.10 +QED, 672 series, 2,199 hits, HV 0.6054)",
-            "p_m1e10r4c20q1",
-            (43, 44, 45, 46),
-            (
-                "scheme=PRCD",
-                "color_ff=fdef",
-                "minimize=True",
-                "reference_conformers=4",
-                "max_conformers=20",
-                "epsilon=0.1",
-                "include_qed=True",
-            ),
-        ),
-        (
-            "Top K=1 finalist (PRCD fdef MMFF94s K1 C10 ε=0.10 +QED, 750 series, HV 0.5267)",
-            "p_m1e10r1c10q1",
-            (43, 44, 45, 46),
-            (
-                "scheme=PRCD",
-                "color_ff=fdef",
-                "minimize=True",
-                "reference_conformers=1",
-                "max_conformers=10",
-                "epsilon=0.1",
-                "include_qed=True",
-            ),
-        ),
-        (
-            "PRTD K=4 comparator (fdef MMFF94s K4 C20 ε=0.10 +QED)",
-            "t_m1e10r4c20q1",
-            (42, 43, 44),
-            (
-                "scheme=PRTD",
-                "color_ff=fdef",
-                "minimize=True",
-                "reference_conformers=4",
-                "max_conformers=20",
-                "epsilon=0.1",
-                "include_qed=True",
-            ),
-        ),
-        (
-            "PRTD K=1 comparator (fdef MMFF94s K1 C10 ε=0.10 +QED)",
-            "t_m1e10r1c10q1",
-            (42, 43, 44),
-            (
-                "scheme=PRTD",
-                "color_ff=fdef",
-                "minimize=True",
-                "reference_conformers=1",
-                "max_conformers=10",
-                "epsilon=0.1",
-                "include_qed=True",
-            ),
-        ),
-    )
-
-
-def _format_followup_bash() -> list[str]:
-    """Render ready-to-submit MetaCentrum commands using valid positional ``NAME=VALUE`` overrides."""
-    lines = ["```bash", "PY=$HOME/.local/share/venvs/global/bin/python"]
-    for idx, (desc, prefix, seeds, deltas) in enumerate(recommended_followup_specs(), start=1):
-        seed_list = " ".join(str(s) for s in seeds)
-        delta_str = " ".join(deltas)
-        lines.extend(
-            [
-                f"# {idx}) {desc} (seeds {seeds[0]}..{seeds[-1]}):",
-                f"for s in {seed_list}; do",
-                f'  $PY -m _david.code.metacentrum.submit submit --name "{prefix}_s${{s}}" {delta_str} seed=${{s}}',
-                "done",
-            ]
-        )
-    lines.append("```")
-    return lines
-
-
 def run_preset_all(
     output_root: Path,
     out_dir: Path,
@@ -2046,7 +1301,7 @@ def run_preset_all(
         summary["reference_conformers"] = cfg_obj.reference_conformers
         summary["max_conformers"] = cfg_obj.max_conformers
         summary["alignment_shape_weight"] = cfg_obj.alignment_shape_weight
-        summary["n_eval"] = cfg_obj.n_eval
+        summary["n_eval"] = round(cfg_obj.n_samples / 10)
         summary["seed"] = cfg_obj.seed
         rows.append(summary)
         clean_tables.append(clean_tbl)
@@ -2254,17 +1509,6 @@ def run_preset_all(
                 "",
             ]
         )
-    md.extend(
-        [
-            "## 5. Ready-to-Submit Multi-Seed (`seed = 43..46`) & `PRTD` Verification Commands (Not Submitted — Awaiting Approval)",
-            "",
-            "Note: `0` `PRTD` runs exist in `_david/output/` yet, and all `265` completed runs used `seed = 42`.",
-            "To complete `5`-seed verification on the Top-3 finalists (`K4 C10`, `K4 C20`, `K1 C10`) plus the missing `PRTD` comparators (`K=4` & `K=1`):",
-            "",
-            *_format_followup_bash(),
-            "",
-        ]
-    )
     atomic_write_text(out_dir / "all_runs_summary.md", "\n".join(md))
     _plot_all_runs_overview(df_sorted, boot_ci_df, out_dir / "all_runs_overview.png")
     return df_sorted

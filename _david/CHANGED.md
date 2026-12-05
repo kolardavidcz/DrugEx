@@ -1,5 +1,25 @@
 # What changed, against the previous pipeline
 
+> **2026-12-05 Architecture Update (`dev`):** `_david/code/` has been reorganized into five
+> strictly acyclic packages so the RL training core is small, human-reviewable, and ready to
+> push to `origin`, while operational tooling, AI-assisted post-hoc analysis, and completed
+> pre-research micro-studies stay cleanly separated:
+>
+> | Layer | Path | Files (`.py`) | Lines | Role & dependency rule |
+> |---|---|---:|---:|---|
+> | **RL core** ★ | `_david/code/rl/` | 10 | 2,120 | Sacred, human-reviewed RL pipeline (`config`, `provenance`, `parallel`, `conformers`, `rocs`, `objectives`, `prior_cache`, `run`). Imports **nothing** from `tools/`, `analysis/`, or `micro_studies/`. |
+> | **Ops & cluster** | `_david/code/tools/` | 6 | 1,626 | `score_arms.py` + slim `metacentrum/` (`job`, `monitor`, `submit`, `pbs_launcher.sh`). Depends **only** on `rl/`. Implicit `--prune-empty-dirs` on `pull` and implicit release staging on `submit`. |
+> | **Post-hoc analysis** | `_david/code/analysis/` | 11 | 9,270 | AI-assisted reporting, figures, pure `metrics.py`, `scorecard.py`, `collapse.py`, `diversity.py`, `atlas_v2.py`, local `health.py`. Depends **only** on `rl/` (never `tools/` or `micro_studies/`; pure TSV modules never import `rl.run` or `torch`). |
+> | **Micro-studies** | `_david/code/micro_studies/` | 17 | 8,447 | Completed AI-generated pre-research studies (`conformer/`, `diversity_audit/`, `basin/`, `campaign_history.py`). Leaf-only. |
+> | **Tests** | `_david/code/tests/` | 4 | 2,401 | `test_rl.py` (with AST `TestArchitectureBoundaries` guard), `test_tools.py`, `test_analysis.py`. |
+>
+> Key method & hygiene refinements since `2026-11-10`:
+> - **Native `SequenceExplorer` directly in `rl/run.py`**: replaces custom `StopCheckpointExplorer` (and removes dead `archive/`). A lightweight `_MetricsMonitor(FileMonitor)` suppresses the untracked 40 MB `rl.pkg` and guarantees `monitor.close()` in `finally:`; clean completion writes `models/desired_ratio_at_stop.pkg` (SIGTERM/failure writes `models/interrupted.pkg`).
+> - **Implicit defaults over manual flags**: `include_qed=True` default (`Config.from_dict()` preserves `include_qed=False` on legacy runs and ignores obsolete `n_eval`/`track_conformer_basins`/`use_prior_cache`), implicit atomic `prior_cache` (`DRUGEX_PRIOR_CACHE=off` escape hatch), implicit `--prune-empty-dirs` + local pruning in `tools.metacentrum.submit pull`, implicit release staging (`ensure_release`), implicit missing diversity profiling in `collapse.py`, implicit staleness rescan in `atlas_v2.py`, and opt-in `--with-3d` for Figure 08 in `analysis/report.py`.
+> - **Correctness fixes**: removed broken `score_in_chunks` (restoring cross-chunk SMILES deduplication); fixed `_relax` to record `Energy`/`MinimizeStatus` before stereo verification and skip redundant stereo checks when `strict_stereo=False`; pre-annotated & canonicalized ROCS references once in `ComboROCSScorer.__init__`; deleted dead `scorers/rocs_basin_tmp.py` and `WITH_BUGS_drugex` legacy parsers.
+
+---
+
 Written 2026-11-10, at `feature/david-mmff94s-pipeline`. The comparison is against
 `~/WITH_BUGS_drugex/_david/code/` (the tree this project was restarted from), and it is about
 **method, not files**: a line-by-line diff is meaningless because `_david/code/` was written from

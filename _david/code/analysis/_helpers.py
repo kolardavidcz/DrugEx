@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 import logging
 import math
 import re
@@ -25,6 +27,7 @@ from rdkit.Chem import (
 )
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
+from _david.code.rl.provenance import iter_run_dirs
 from drugex.training.scorers.sascorer import calculateScore as calculate_sa_score
 
 logger = logging.getLogger(__name__)
@@ -53,10 +56,9 @@ _EMPTY_DESC: tuple[Any, ...] = (
     "",
 )
 
-_NON_RUN_DIRS = frozenset(
-    {"conformer", "rebuild_logs", "figures", "models", "cache_stats", "raw_data"}
-)
 _RUN_DATE_RE = re.compile(r"^(\d{8})_\d{4}_")
+
+__all_reexports__ = (iter_run_dirs,)
 
 
 def morgan_fp(mol: Chem.Mol) -> Any:
@@ -70,23 +72,81 @@ def run_date(name: str) -> str | None:
     return match.group(1) if match else None
 
 
-def iter_run_dirs(root: Path) -> list[Path]:
-    """Return every run directory (holding ``manifest.json``) anywhere under ``root``."""
-    found: list[Path] = []
-    if not root.is_dir():
-        return found
+def read_table(path: Path, sep: str = "\t") -> pd.DataFrame:
+    """Read a TSV/CSV (plain or ``.gz``) into a DataFrame, returning empty on read error."""
+    try:
+        if path.suffix == ".gz":
+            with gzip.open(path, "rt", encoding="utf-8") as handle:
+                return pd.read_csv(handle, sep=",")
+        return pd.read_csv(path, sep=sep)
+    except (OSError, UnicodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as error:
+        logger.warning("%s unreadable (%s)", path.name, error)
+        return pd.DataFrame()
 
-    def _walk(directory: Path) -> None:
-        if (directory / "manifest.json").is_file():
-            found.append(directory)
-            return
-        for child in sorted(directory.iterdir()):
-            if not child.is_dir() or child.name.startswith(".") or child.name in _NON_RUN_DIRS:
+
+def cache_is_fresh(
+    cache_path: Path,
+    version: int,
+    sources: dict[str, Any],
+    *,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Return parsed JSON cache payload if version, ``sources``, and ``extra`` keys all match."""
+    if not cache_path.is_file():
+        return None
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or data.get("version") != version or data.get("sources") != sources:
+        return None
+    if extra and any(data.get(k) != v for k, v in extra.items()):
+        return None
+    return data
+
+
+def clean_sa_raw(mol: Chem.Mol | None, stored_val: float | None = None) -> float:
+    """Return raw SA score in ``(0.5, 9.99)``, falling back to RDKit calculation or ``NaN``."""
+    if stored_val is not None and math.isfinite(stored_val) and 0.5 < stored_val < 9.99:
+        return float(stored_val)
+    if mol is None:
+        return math.nan
+    try:
+        val = float(calculate_sa_score(mol))
+        return val if math.isfinite(val) and 0.5 < val < 9.99 else math.nan
+    except Exception:
+        return math.nan
+
+
+def fused_bicyclic_cores(mol: Chem.Mol, *, fallback_largest: bool = False) -> set[str]:
+    """Canonical SMILES of fused/bridged ring-system components (``>= 8`` ring atoms).
+
+    When ``fallback_largest=True`` and no component reaches 8 ring atoms, falls back to the
+    single largest ring component (matching Figure 07's scaffold-space summary).
+    """
+    rings = [set(ring) for ring in mol.GetRingInfo().AtomRings()]
+    merged: list[set[int]] = []
+    for ring in rings:
+        overlapping = [comp for comp in merged if comp & ring]
+        if not overlapping:
+            merged.append(set(ring))
+        else:
+            combined = set(ring).union(*overlapping)
+            merged = [comp for comp in merged if not (comp & ring)] + [combined]
+    cores: set[str] = set()
+    for comp in merged:
+        if len(comp) >= 8:
+            try:
+                cores.add(Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(comp), canonical=True))
+            except Exception:
                 continue
-            _walk(child)
-
-    _walk(root)
-    return sorted(found, key=lambda p: (p.name, str(p)))
+    if fallback_largest and not cores and merged:
+        largest = max(merged, key=len)
+        try:
+            cores.add(Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(largest), canonical=True))
+        except Exception:
+            pass
+    return cores
 
 
 def valid(arm: pd.DataFrame | None) -> pd.DataFrame:

@@ -26,8 +26,8 @@ from _david.code.analysis._helpers import iter_run_dirs
 from _david.code.analysis.collapse import _depict
 from _david.code.analysis.collapse import build as scan_build
 from _david.code.analysis.diversity import load_profile
-from _david.code.config import PROJECT_ROOT
-from _david.code.reconstruct.provenance import atomic_write_text
+from _david.code.rl.config import PROJECT_ROOT
+from _david.code.rl.provenance import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
@@ -261,31 +261,43 @@ def render(payload: dict[str, Any], out: Path) -> None:
     logger.info("wrote %s (%.1f MB)", out, out.stat().st_size / 1e6)
 
 
+def _scan_is_stale(scan_path: Path, output_root: Path) -> bool:
+    """Return True if ``scan_path`` is missing or older than any run ``manifest.json``."""
+    if not scan_path.is_file():
+        return True
+    scan_mtime = scan_path.stat().st_mtime_ns
+    for run_dir in iter_run_dirs(output_root):
+        manifest = run_dir / "manifest.json"
+        if manifest.is_file() and manifest.stat().st_mtime_ns > scan_mtime:
+            return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
         "--scan",
         type=Path,
         default=None,
-        help="collapse_scan.json to read (default: <output>/collapse_scan.json)",
+        help="collapse_scan.json to read (default: _david/results/run_audit/collapse_scan.json)",
     )
     parser.add_argument(
         "--out",
         type=Path,
         default=None,
-        help="atlas path (default: <output>/collapse_tree_atlas.html)",
+        help="atlas path (default: _david/results/run_audit/collapse_tree_atlas.html)",
     )
     parser.add_argument(
         "--rescan",
         action="store_true",
-        help="run the collapse scanner first, even if a scan file exists",
+        help="force a collapse rescan before rendering (automatic when newer runs exist)",
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     run_audit_dir = PROJECT_ROOT / "_david" / "results" / "run_audit"
     scan_path = args.scan or run_audit_dir / "collapse_scan.json"
-    if args.rescan or not scan_path.is_file():
+    if args.rescan or not scan_path.is_file() or (args.scan is None and _scan_is_stale(scan_path, OUTPUT_ROOT)):
         scan_build([OUTPUT_ROOT], out=scan_path.parent)
     scan = json.loads(scan_path.read_text(encoding="utf-8"))
 

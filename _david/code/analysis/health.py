@@ -1,20 +1,18 @@
-"""Pipeline health audit and failure diagnosis: ``python -m _david.code.analysis.health``.
+"""Local pipeline health audit and failure diagnosis: ``python -m _david.code.analysis.health``.
 
 Inspects every run directory under ``_david/output/``, classifies each run by the exact
 pipeline milestone it reached, diagnoses why failed/stalled runs broke from ``run.log`` and
-``manifest.json``, optionally cross-checks live MetaCentrum queue/storage (``--remote``),
-caches per-run diagnostics to ``<run>/cache_stats/health.json``, and writes
-``health_report.md`` + ``health_report.tsv`` with ready-to-run remediation commands:
+``manifest.json``, caches per-run diagnostics to ``<run>/cache_stats/health.json``, and
+writes ``health_report.md`` + ``health_report.tsv`` with ready-to-run remediation commands:
 
 - ``no_model_saved``: no ``models/desired_ratio_at_stop.pkg`` (or empty); diagnoses failure
-  cause and emits a ``submit submit`` re-run command.
+  cause and emits a ``tools.metacentrum.submit`` re-run command.
 - ``no_eval_dataset``: model checkpoint saved (or training finished), yet ``prior.tsv`` or
-  ``final_desired_ratio_at_stop.tsv`` is missing or incomplete; emits a ``submit rebuild``
-  (or checkpoint scoring) command.
+  ``final_desired_ratio_at_stop.tsv`` is missing or incomplete; emits a ``rebuild`` command.
 - ``missing_figures_or_report``: evaluation TSVs complete, yet ``report.md`` is missing,
-  fewer than 9 PNGs exist in ``figures/``, or a late analysis error occurred; repairable
-  locally with ``--fix-reports``.
-- ``healthy``: model, complete evaluation TSVs, all 9 figure slots, and ``report.md`` exist.
+  required figure slots are missing, or a late analysis error occurred; repairable locally
+  with ``--fix-reports``.
+- ``healthy``: model, complete evaluation TSVs, required figure slots, and ``report.md`` exist.
 """
 
 from __future__ import annotations
@@ -38,9 +36,8 @@ from _david.code.analysis.report import (
     analyse,
     parse_run_log_diagnostics,
 )
-from _david.code.config import PROJECT_ROOT, Config
-from _david.code.reconstruct.provenance import atomic_write_text
-from _david.code.run import arm_is_complete, recorded_arm_size
+from _david.code.rl.config import PROJECT_ROOT, Config
+from _david.code.rl.provenance import arm_is_complete, atomic_write_text, recorded_arm_size
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +111,7 @@ def _config_deltas(config: dict[str, Any]) -> list[str]:
 
 def _rerun_command(tag: str, config: dict[str, Any]) -> str:
     deltas = " ".join(shlex.quote(d) for d in _config_deltas(config))
-    base = f"python -m _david.code.metacentrum.submit submit --name {shlex.quote(tag)}"
+    base = f"python -m _david.code.tools.metacentrum.submit submit --name {shlex.quote(tag)}"
     return f"{base} -- {deltas}" if deltas else base
 
 
@@ -309,7 +306,7 @@ def _classify_run(
                 "no_eval_dataset",
                 reason,
                 "rebuild",
-                f"python -m _david.code.metacentrum.submit rebuild --runs {shlex.quote(run_dir.name)}",
+                f"python -m _david.code.tools.metacentrum.submit rebuild --runs {shlex.quote(run_dir.name)}",
             )
         return "no_eval_dataset", reason, "rerun", _rerun_command(tag, config)
 
@@ -371,12 +368,12 @@ def inspect_run(run_dir: Path, *, use_cache: bool = True) -> dict[str, Any] | No
             "log_diagnostics": {},
         }
 
-    config = manifest.get("config") or {}
-    if not config and (run_dir / "config.json").is_file():
-        try:
+    config: dict[str, Any] = {}
+    if (run_dir / "config.json").is_file():
+        with contextlib.suppress(OSError, json.JSONDecodeError):
             config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            config = {}
+    if not config:
+        config = manifest.get("config") or {}
 
     state = str(manifest.get("state", "unknown"))
     n_expected = int(config.get("n_final") or config.get("n_eval_samples") or 5000)
@@ -467,84 +464,11 @@ def inspect_run(run_dir: Path, *, use_cache: bool = True) -> dict[str, Any] | No
     return record
 
 
-def _fetch_remote_state() -> dict[str, Any]:
-    """Query active MetaCentrum jobs, rebuild specs, and remote output checkpoints."""
-    from _david.code.metacentrum.submit import STORAGE, list_jobs, remote
-
-    jobs = list_jobs()
-    active_by_tag: dict[str, list[str]] = {}
-    for job in jobs:
-        active_by_tag.setdefault(job.name, []).append(f"{job.short_id}({job.state}:{job.queue})")
-
-    active_by_run: dict[str, list[str]] = {}
-    if jobs:
-        spec_script = (
-            f"cd {shlex.quote(STORAGE + '/jobs')} 2>/dev/null || exit 0\n"
-            "for j in "
-            + " ".join(shlex.quote(j.name) for j in jobs)
-            + '; do [ -f "$j/spec.json" ] && echo "### $j" && cat "$j/spec.json" && echo ""; done'
-        )
-        raw_specs = remote(spec_script)
-        cur_name = None
-        buf: list[str] = []
-        for line in raw_specs.splitlines():
-            if line.startswith("### "):
-                if cur_name is not None:
-                    _collect_rebuild_runs(cur_name, "\n".join(buf), active_by_tag, active_by_run)
-                cur_name = line[4:].strip()
-                buf = []
-            elif cur_name is not None:
-                buf.append(line)
-        if cur_name is not None:
-            _collect_rebuild_runs(cur_name, "\n".join(buf), active_by_tag, active_by_run)
-
-    remote_runs: dict[str, dict[str, Any]] = {}
-    probe = (
-        f"cd {shlex.quote(STORAGE + '/_david/output')} 2>/dev/null || exit 0\n"
-        'for d in */; do d=${d%/}; [ -d "$d" ] || continue; '
-        'sp=$([ -s "$d/models/desired_ratio_at_stop.pkg" ] && echo 1 || echo 0); '
-        'st=$(awk "END{exit !(NR>1)}" "$d/final_desired_ratio_at_stop.tsv" 2>/dev/null && echo 1 || echo 0); '
-        'rp=$([ -s "$d/report.md" ] && echo 1 || echo 0); '
-        'echo "$d|$sp|$st|$rp"; done'
-    )
-    for line in remote(probe).splitlines():
-        parts = line.strip().split("|")
-        if len(parts) == 4:
-            rname, sp, st, rp = parts
-            remote_runs[rname] = {
-                "remote_stop_pkg": sp == "1",
-                "remote_stop_tsv": st == "1",
-                "remote_report": rp == "1",
-            }
-    return {
-        "active_by_tag": active_by_tag,
-        "active_by_run": active_by_run,
-        "remote_runs": remote_runs,
-    }
-
-
-def _collect_rebuild_runs(
-    job_name: str,
-    raw_json: str,
-    active_by_tag: dict[str, list[str]],
-    active_by_run: dict[str, list[str]],
-) -> None:
-    try:
-        spec = json.loads(raw_json)
-    except json.JSONDecodeError:
-        return
-    if spec.get("mode") == "rebuild":
-        labels = active_by_tag.get(job_name, [job_name])
-        for run_name in spec.get("runs") or []:
-            active_by_run.setdefault(run_name, []).extend(f"{job_name}:{lbl}" for lbl in labels)
-
-
 def check_health(
     root: Path,
     out_dir: Path | None = None,
     *,
     since: str | None = None,
-    remote_check: bool = False,
     fix_reports: bool = False,
     use_cache: bool = True,
 ) -> dict[str, Any]:
@@ -570,33 +494,6 @@ def check_health(
                 logger.exception("auto-repair failed for %s: %s", run_dir.name, error)
         records.append(rec)
 
-    remote_info = _fetch_remote_state() if remote_check else None
-    if remote_info:
-        active_by_tag = remote_info["active_by_tag"]
-        active_by_run = remote_info["active_by_run"]
-        remote_runs = remote_info["remote_runs"]
-        for rec in records:
-            live = list(active_by_run.get(rec["run"], [])) + list(active_by_tag.get(rec["tag"], []))
-            r_meta = remote_runs.get(rec["run"], {})
-            rec["live_jobs"] = sorted(set(live))
-            rec["remote_stop_pkg"] = r_meta.get("remote_stop_pkg")
-            rec["remote_stop_tsv"] = r_meta.get("remote_stop_tsv")
-            if (
-                rec["category"] == "no_model_saved"
-                and r_meta.get("remote_stop_pkg")
-                and not rec["has_stop_pkg"]
-            ):
-                rec["category"] = "no_eval_dataset"
-                rec["action"] = "rebuild"
-                rec["reason"] = "stop model exists on MetaCentrum storage; missing stop arm locally"
-                rec["command"] = (
-                    f"python -m _david.code.metacentrum.submit rebuild --runs "
-                    f"{shlex.quote(rec['run'])}"
-                )
-    else:
-        for rec in records:
-            rec["live_jobs"] = []
-
     counts: dict[str, int] = {}
     for rec in records:
         counts[rec["category"]] = counts.get(rec["category"], 0) + 1
@@ -609,7 +506,6 @@ def check_health(
         "total": len(records),
         "counts": counts,
         "fixed_reports": fixed,
-        "remote_checked": remote_check,
         "runs": records,
     }
     _write_tsv(records, target / "health_report.tsv")
@@ -639,7 +535,6 @@ def _write_tsv(records: list[dict[str, Any]], path: Path) -> None:
                 "scoring_failures": diag.get("scoring_failures"),
                 "conformers_dropped": diag.get("conformers_dropped"),
                 "zero_conformer_molecules": diag.get("zero_conformer_molecules"),
-                "live_jobs": ",".join(r.get("live_jobs") or []),
                 "action": r["action"],
                 "reason": r["reason"],
                 "command": r["command"],
@@ -661,7 +556,7 @@ def _write_markdown(payload: dict[str, Any], path: Path) -> None:
         "",
         "| category | count | meaning |",
         "|---|---:|---|",
-        f"| `healthy` | {counts.get('healthy', 0)} | model + complete TSVs + 9 figures + report.md |",
+        f"| `healthy` | {counts.get('healthy', 0)} | model + complete TSVs + required figures + report.md |",
         f"| `no_model_saved` | {counts.get('no_model_saved', 0)} | missing `desired_ratio_at_stop.pkg` (needs diagnosis / re-run) |",
         f"| `no_eval_dataset` | {counts.get('no_eval_dataset', 0)} | model saved or training finished, missing/incomplete evaluation TSVs (rebuild) |",
         f"| `missing_figures_or_report` | {counts.get('missing_figures_or_report', 0)} | datasets complete, missing/partial PNGs or `report.md` or late error |",
@@ -685,20 +580,19 @@ def _write_markdown(payload: dict[str, Any], path: Path) -> None:
             lines += ["_none_", ""]
             continue
         lines += [
-            "| run | state | ep | figs | live job | diagnosis |",
-            "|---|---|---:|---:|---|---|",
+            "| run | state | ep | figs | diagnosis |",
+            "|---|---|---:|---:|---|",
         ]
         for r in bucket:
-            live = ", ".join(r.get("live_jobs") or []) or "—"
             reason = str(r["reason"]).replace("|", "/")
             lines.append(
-                f"| `{r['run']}` | {r['state']} | {r['epochs']} | {r['figures_count']}/9 | {live} | {reason} |"
+                f"| `{r['run']}` | {r['state']} | {r['epochs']} | {r['figures_count']}/{len(EXPECTED_FIGURE_SLOTS)} | {reason} |"
             )
         lines.append("")
 
-        need_action = [r for r in bucket if not r.get("live_jobs") and r.get("command")]
+        need_action = [r for r in bucket if r.get("command")]
         if need_action:
-            lines += ["### Ready Remediation Commands (not currently active in PBS)", "", "```bash"]
+            lines += ["### Ready Remediation Commands", "", "```bash"]
             for r in need_action:
                 lines.append(f"# {r['run']}: {r['reason']}")
                 lines.append(r["command"])
@@ -746,7 +640,6 @@ def main(argv: list[str] | None = None) -> int:
         help="directory for health_report.{md,tsv} (default: _david/results/run_audit)",
     )
     parser.add_argument("--since", default=None, metavar="YYYYMMDD")
-    parser.add_argument("--remote", action="store_true", help="cross-check MetaCentrum queue and storage")
     parser.add_argument(
         "--fix-reports",
         action="store_true",
@@ -761,7 +654,6 @@ def main(argv: list[str] | None = None) -> int:
         args.root,
         args.out,
         since=args.since,
-        remote_check=args.remote,
         fix_reports=args.fix_reports,
         use_cache=not args.no_cache,
     )

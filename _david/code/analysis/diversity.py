@@ -49,9 +49,9 @@ from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.code.analysis._helpers import iter_run_dirs, morgan_fp
-from _david.code.analysis.collapse import _read_table
-from _david.code.config import PROJECT_ROOT
-from _david.code.reconstruct.provenance import atomic_write_text
+from _david.code.analysis._helpers import read_table as _read_table
+from _david.code.rl.config import PROJECT_ROOT
+from _david.code.rl.provenance import atomic_write_text
 
 logger = logging.getLogger(__name__)
 

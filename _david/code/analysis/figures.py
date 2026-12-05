@@ -35,6 +35,7 @@ from _david.code.analysis._helpers import (
     compute_2d_skyline,
     dominated_volume,
     enrich_descriptors,
+    fused_bicyclic_cores,
     morgan_fp,
     pareto_mask,
     provenance_tag,
@@ -744,9 +745,10 @@ def training_trajectories(
             if "Raw_SA" in vep.columns and vep["Raw_SA"].notna().any():
                 sa_grp = vep.groupby("Epoch")["Raw_SA"]
 
+    n_eval_disp = (config or {}).get("n_eval") or round(int((config or {}).get("n_samples", 1000)) / 10)
     fig, axes = plt.subplots(2, 2, figsize=(15, 9.2), dpi=200)
     fig.suptitle(
-        f"SequenceRNN Reinforcement Learning Dynamics & Convergence Diagnostics (n_eval={(config or {}).get('n_eval', '?')})\n{prov}",
+        f"SequenceRNN Reinforcement Learning Dynamics & Convergence Diagnostics (n_eval={n_eval_disp})\n{prov}",
         fontsize=12.2,
         fontweight="bold",
         y=0.99,
@@ -1029,28 +1031,7 @@ def training_trajectories(
 
 def _fused_cores(mol: Chem.Mol) -> set[str]:
     """Canonical SMILES of fused/bridged ring-system components (≥ 8 atoms, else largest)."""
-    rings = [set(ring) for ring in mol.GetRingInfo().AtomRings()]
-    merged: list[set[int]] = []
-    for ring in rings:
-        # Merge every existing component sharing an atom with ``ring`` so multi-ring
-        # bridges cannot leave two connected components split by enumeration order.
-        overlapping = [comp for comp in merged if comp & ring]
-        if not overlapping:
-            merged.append(set(ring))
-        else:
-            combined = set(ring).union(*overlapping)
-            merged = [comp for comp in merged if not (comp & ring)]
-            merged.append(combined)
-    cores: set[str] = set()
-    for comp in merged:
-        if len(comp) >= 8:
-            with contextlib.suppress(Exception):
-                cores.add(Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(comp), canonical=True))
-    if not cores and merged:
-        largest = max(merged, key=len)
-        with contextlib.suppress(Exception):
-            cores.add(Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(largest), canonical=True))
-    return cores
+    return fused_bicyclic_cores(mol, fallback_largest=True)
 
 
 def _draw_lead_card(

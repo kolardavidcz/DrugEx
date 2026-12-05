@@ -26,7 +26,7 @@ from _david.code.analysis._helpers import (
     threshold_rocs_scale,
     valid,
 )
-from _david.code.reconstruct.provenance import atomic_write_text
+from _david.code.rl.provenance import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,8 @@ ARM_FILES = (
 TOP_N = 12
 
 REPORT_CACHE_VERSION = 1
-EXPECTED_FIGURE_SLOTS = ("01", "02", "03", "04", "05", "06", "07", "08", "09")
+#: Table-only figure slots always produced by ``analyse()``; slot ``08`` is opt-in (``--with-3d``).
+EXPECTED_FIGURE_SLOTS = ("01", "02", "03", "04", "05", "06", "07", "09")
 _RELAX_RE = re.compile(
     r"relaxation dropped (\d+)/(\d+) conformers \(([^)]+)\); (\d+) molecules left with none"
 )
@@ -499,7 +500,7 @@ def _render_markdown(
         "",
         "## training",
         "",
-        f"Measured each epoch on a held-out arm of **n_eval = {config.get('n_eval', '?')}** "
+        f"Measured each epoch on a held-out arm of **n_eval = {config.get('n_eval') or round(int(config.get('n_samples', 1000)) / 10)}** "
         "molecules, which is a different denominator from the arm table above "
         f"(n_final = {config.get('n_final', '?')}). `desired_ratio` counts unique desired "
         "molecules over the sample size, and the unique count saturates while the "
@@ -576,8 +577,13 @@ def _render_markdown(
     return "\n".join(report) + "\n"
 
 
-def analyse(run_dir: Path) -> Path:
-    """Write every figure, ``report.md``, and ``report_stats.json`` for one run directory."""
+def analyse(run_dir: Path, *, with_3d: bool = False) -> Path:
+    """Write every figure, ``report.md``, and ``report_stats.json`` for one run directory.
+
+    By default ``with_3d=False`` skips Figure 08's live 3D conformer re-alignment so
+    re-running analysis reads only tables and never invokes RDKit conformer generation.
+    Pass ``with_3d=True`` (CLI ``--with-3d``) to also render Figure 08.
+    """
     config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
     objectives = config["objectives"]
     thresholds = config["thresholds"]
@@ -608,10 +614,10 @@ def analyse(run_dir: Path) -> Path:
 
     generator = None
     reference = run_dir / "reference.sdf"
-    if reference.is_file():
+    if with_3d and reference.is_file():
         try:
-            from _david.code.config import Config
-            from _david.code.scorers.conformers import RelaxingConformerGenerator
+            from _david.code.rl.config import Config
+            from _david.code.rl.conformers import RelaxingConformerGenerator
 
             generator = RelaxingConformerGenerator(Config.from_dict(config))
         except Exception:
@@ -678,10 +684,15 @@ def analyse(run_dir: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("run_dir", type=Path, help="a run directory written by _david.code.run")
+    parser.add_argument("run_dir", type=Path, help="a run directory written by _david.code.rl")
+    parser.add_argument(
+        "--with-3d",
+        action="store_true",
+        help="also generate conformers to render Figure 08 (3D superposition)",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    analyse(args.run_dir)
+    analyse(args.run_dir, with_3d=args.with_3d)
     return 0
 
 

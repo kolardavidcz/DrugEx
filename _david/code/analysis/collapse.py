@@ -1,11 +1,10 @@
 """Scan every run for mode collapse: ``python -m _david.code.analysis.collapse``.
 
-The per-epoch metrics cannot see collapse: they are computed on ``n_eval`` (50) draws, and
-a policy that repeats one series every few hundred draws still looks unique at n=50. The
+The per-epoch metrics cannot see collapse: they are computed on a small held-out draw, and
+a policy that repeats one series every few hundred draws still looks unique at small n. The
 5,000-molecule final arms can, file by file, so this module reads every arm table of every
 run under the roots it is given, computes per-arm distribution statistics, and labels each
-run. Both schemas are understood: this repo's arms (``prior.tsv``, ``final_*.tsv``) and the
-legacy WITH_BUGS repo's ``raw_data/*_raw.csv.gz``.
+run.
 
 Outputs ``collapse_scan.json`` and ``collapse_scan.tsv``; the self-contained atlas is the
 tree atlas (``collapse_tree_atlas.html``, see :mod:`_david.code.analysis.atlas_v2`), which
@@ -13,8 +12,7 @@ reads the same scan.
 
 Two rules fix the scope. Every judgement — verdict, frontier, medals — reads the **stop
 arm** (``final_desired_ratio_at_stop.tsv``), the live final policy, never the gmean
-checkpoint's arm. And only runs from :data:`SINCE` onwards are counted: everything earlier
-belongs to the legacy WITH_BUGS regime and this repo's first probes.
+checkpoint's arm. And only runs from :data:`SINCE` onwards are counted.
 
     python -m _david.code.analysis.collapse [--roots DIR ...] [--since YYYYMMDD]
 """
@@ -24,7 +22,6 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
-import gzip
 import json
 import logging
 import math
@@ -42,15 +39,13 @@ from _david.code.analysis._helpers import (
     frame_rocs_scale,
     iter_run_dirs,
     pareto_mask,
+    read_table,
     run_date,
 )
-from _david.code.config import PROJECT_ROOT
-from _david.code.reconstruct.provenance import atomic_write_text
+from _david.code.rl.config import PROJECT_ROOT
+from _david.code.rl.provenance import arm_is_complete, atomic_write_text
 
 logger = logging.getLogger(__name__)
-
-#: The legacy checkout. Not scanned by default: every run in it predates :data:`SINCE`.
-LEGACY_ROOT = PROJECT_ROOT.parent / "WITH_BUGS_drugex" / "_david" / "output"
 
 #: Only runs from this date onwards are counted (``YYYYMMDD`` prefix of the run dir name).
 SINCE = "20261110"
@@ -68,11 +63,6 @@ NO_LEARNING_GAIN = 1.5
 PILOT_MAX_N = 1000
 SPARK_POINTS = 140
 
-LEGACY_ARMS = {
-    "prior": "baseline_raw.csv.gz",
-    "best": "reinforced_raw.csv.gz",
-    "stop": "reinforced_final_epoch_raw.csv.gz",
-}
 CURRENT_ARMS = {
     "prior": "prior.tsv",
     "best": "final_desired_ratio.tsv",
@@ -80,29 +70,12 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-LEGACY_AXIS_MAP = {
-    "reward_scheme": "scheme",
-    "epsilon": "epsilon",
-    "minimize_candidates": "minimize",
-    "max_reference_conformers": "reference_conformers",
-    "max_conformers": "max_conformers",
-    "include_qed": "include_qed",
-    "color_ff": "color_ff",
-    "shape_color_weight": "alignment_shape_weight",
-}
-
-LEGACY_SCHEME = {
-    "pareto_crowding": "PRCD",
-    "pareto_tanimoto": "PRTD",
-    "weighted_sum": "WS",
-    "harrington": "HARR",
-}
-
-COLLAPSE_CACHE_VERSION = 2
+COLLAPSE_CACHE_VERSION = 3
 
 #: canonical SMILES -> (heavy atoms, molecular weight, Murcko scaffold).
 _MOLECULES: dict[str, tuple[int, float, str] | None] = {}
 _run_date = run_date
+_read_table = read_table
 
 
 def _describe(canonical: str) -> tuple[int, float, str] | None:
@@ -133,7 +106,7 @@ def _numeric(frame: pd.DataFrame, column: str) -> pd.Series:
 
 
 def arm_stats(frame: pd.DataFrame, rocs_column: str | None, scale: float) -> dict[str, Any]:
-    """Compute per-arm distribution metrics matching :func:`_david.code.run.write_arm`."""
+    """Compute per-arm distribution metrics matching :func:`_david.code.rl.run.write_arm`."""
     n = len(frame)
     if n == 0:
         return {
@@ -272,17 +245,6 @@ def _lead_molecule(
 # --------------------------------------------------------------------------------------
 
 
-def _read_table(path: Path, sep: str = "\t") -> pd.DataFrame:
-    try:
-        if path.suffix == ".gz":
-            with gzip.open(path, "rt", encoding="utf-8") as handle:
-                return pd.read_csv(handle, sep=",")
-        return pd.read_csv(path, sep=sep)
-    except (OSError, UnicodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as error:
-        logger.warning("%s unreadable (%s)", path.name, error)
-        return pd.DataFrame()
-
-
 def _rocs_column(frame: pd.DataFrame) -> str | None:
     for column in frame.columns:
         if "TanimotoCombo" in column or column == "ROCS":
@@ -292,63 +254,36 @@ def _rocs_column(frame: pd.DataFrame) -> str | None:
 
 def _load_current(run: Path) -> dict[str, pd.DataFrame]:
     return {
-        role: _read_table(run / name)
+        role: read_table(run / name)
         for role, name in CURRENT_ARMS.items()
         if (run / name).is_file()
     }
 
 
-def _load_legacy(run: Path) -> dict[str, pd.DataFrame]:
+def _axes(config: dict[str, Any]) -> dict[str, Any]:
+    """Extract normalized campaign axes from a run configuration."""
     return {
-        role: _read_table(run / "raw_data" / name)
-        for role, name in LEGACY_ARMS.items()
-        if (run / "raw_data" / name).is_file()
+        key: config.get(key)
+        for key in (
+            "scheme",
+            "epsilon",
+            "minimize",
+            "reference_conformers",
+            "max_conformers",
+            "include_qed",
+            "color_ff",
+            "alignment_shape_weight",
+        )
     }
 
 
-def _axes(config: dict[str, Any], legacy: bool) -> dict[str, Any]:
-    """Normalize campaign axes under one spelling for both current and legacy schemas."""
-    if not legacy:
-        return {
-            key: config.get(key)
-            for key in (
-                "scheme",
-                "epsilon",
-                "minimize",
-                "reference_conformers",
-                "max_conformers",
-                "include_qed",
-                "color_ff",
-                "alignment_shape_weight",
-            )
-        }
-    mapped: dict[str, Any] = {}
-    for old, new in LEGACY_AXIS_MAP.items():
-        value = config.get(old)
-        if new == "scheme" and isinstance(value, str):
-            value = LEGACY_SCHEME.get(value, value.upper() if value else value)
-        mapped[new] = value
-    return mapped
-
-
-def _training_curve(run: Path, legacy: bool) -> dict[str, Any]:
+def _training_curve(run: Path) -> dict[str, Any]:
     """Per-epoch desired/unique/valid trajectories, downsampled for atlas sparklines."""
     columns = {"desired": "desired_ratio", "unique": "unique_ratio", "valid": "valid_ratio"}
-    if not legacy and (run / "rl_fit.tsv").is_file():
-        frame = _read_table(run / "rl_fit.tsv")
-    elif legacy and (run / "molecules" / "training_molecules.csv.gz").is_file():
-        frame = _read_table(run / "molecules" / "training_molecules.csv.gz")
-        if len(frame):
-            grouped = frame.groupby("Epoch")
-            frame = pd.DataFrame(
-                {
-                    "desired_ratio": grouped["Desired"].mean(),
-                    "unique_ratio": grouped["Canonical"].nunique() / grouped.size(),
-                    "valid_ratio": grouped["Valid"].mean(),
-                }
-            ).reset_index()
-    else:
+    fit_path = run / "rl_fit.tsv"
+    if not fit_path.is_file():
         return {"epochs": 0}
+    frame = read_table(fit_path)
     if not len(frame):
         return {"epochs": 0}
     step = max(1, math.ceil(len(frame) / SPARK_POINTS))
@@ -458,7 +393,7 @@ def _diversity_version() -> int:
         return 0
 
 
-def _collapse_sources(run: Path, legacy: bool) -> dict[str, list[int]]:
+def _collapse_sources(run: Path) -> dict[str, list[int]]:
     """Size + mtime_ns fingerprints of every file :func:`scan_run` depends on."""
     names = [
         "manifest.json",
@@ -466,12 +401,8 @@ def _collapse_sources(run: Path, legacy: bool) -> dict[str, list[int]]:
         "rl_fit.tsv",
         "run.log",
         "cache_stats/diversity.json",
+        *CURRENT_ARMS.values(),
     ]
-    if legacy:
-        names.extend(f"raw_data/{name}" for name in LEGACY_ARMS.values())
-        names.append("molecules/training_molecules.csv.gz")
-    else:
-        names.extend(CURRENT_ARMS.values())
     out: dict[str, list[int]] = {}
     for rel in names:
         path = run / rel
@@ -483,7 +414,7 @@ def _collapse_sources(run: Path, legacy: bool) -> dict[str, list[int]]:
     return out
 
 
-def _load_collapse_cache(run: Path, legacy: bool) -> dict[str, Any] | None:
+def _load_collapse_cache(run: Path) -> dict[str, Any] | None:
     cache = run / "cache_stats" / "collapse_run.json"
     try:
         data = json.loads(cache.read_text(encoding="utf-8"))
@@ -492,21 +423,19 @@ def _load_collapse_cache(run: Path, legacy: bool) -> dict[str, Any] | None:
     if (
         data.get("version") != COLLAPSE_CACHE_VERSION
         or data.get("diversity_version") != _diversity_version()
-        or bool(data.get("legacy")) != bool(legacy)
     ):
         return None
-    if data.get("sources") != _collapse_sources(run, legacy):
+    if data.get("sources") != _collapse_sources(run):
         return None
     record = data.get("record")
     return record if isinstance(record, dict) else None
 
 
-def _save_collapse_cache(run: Path, legacy: bool, record: dict[str, Any]) -> None:
+def _save_collapse_cache(run: Path, record: dict[str, Any]) -> None:
     payload = {
         "version": COLLAPSE_CACHE_VERSION,
         "diversity_version": _diversity_version(),
-        "legacy": bool(legacy),
-        "sources": _collapse_sources(run, legacy),
+        "sources": _collapse_sources(run),
         "record": record,
     }
     with contextlib.suppress(OSError):
@@ -516,23 +445,18 @@ def _save_collapse_cache(run: Path, legacy: bool, record: dict[str, Any]) -> Non
 def _diversity_summary(
     run: Path, arms: dict[str, Any], n_expected: int
 ) -> dict[str, Any]:
-    """Attach cached chemical-diversity metrics for ``run``, refreshing stale caches in place."""
+    """Attach chemical-diversity metrics for ``run``, computing & caching implicitly if missing."""
     try:
         from _david.code.analysis.diversity import _sources as _div_sources
         from _david.code.analysis.diversity import load_profile, profile_run
 
         profile = load_profile(run)
-        if (
-            profile is None
-            and arms.get("stop")
-            and arms.get("prior")
-            and (run / "cache_stats" / "diversity.json").is_file()
-        ):
+        if profile is None and arms.get("stop") and arms.get("prior"):
             profile = profile_run(run)
             if profile is not None:
                 profile["sources"] = _div_sources(run)
                 atomic_write_text(run / "cache_stats" / "diversity.json", json.dumps(profile))
-    except Exception:  # a missing cache is not a scan failure
+    except Exception:  # a missing/unreadable arm is not a scan failure
         return {}
     if not profile:
         return {}
@@ -581,10 +505,10 @@ def _load_training_summary(run: Path, manifest: dict[str, Any]) -> dict[str, Any
     return summary
 
 
-def scan_run(run: Path, legacy: bool, *, use_cache: bool = True) -> dict[str, Any] | None:
+def scan_run(run: Path, *, use_cache: bool = True) -> dict[str, Any] | None:
     """Compute every collapse/diversity/curve statistic for one run directory."""
     if use_cache:
-        cached = _load_collapse_cache(run, legacy)
+        cached = _load_collapse_cache(run)
         if cached is not None:
             return cached
     manifest_path = run / "manifest.json"
@@ -592,11 +516,17 @@ def scan_run(run: Path, legacy: bool, *, use_cache: bool = True) -> dict[str, An
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    config = manifest.get("config") or {}
+    config: dict[str, Any] = {}
+    config_path = run / "config.json"
+    if config_path.is_file():
+        with contextlib.suppress(OSError, json.JSONDecodeError):
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+    if not config:
+        config = manifest.get("config") or {}
     if not config:
         return None
 
-    frames = _load_legacy(run) if legacy else _load_current(run)
+    frames = _load_current(run)
     arm_scales: dict[str, float] = {}
     n_expected = int(config.get("n_final") or config.get("n_eval_samples") or 5000)
     arms: dict[str, Any] = {}
@@ -606,7 +536,7 @@ def scan_run(run: Path, legacy: bool, *, use_cache: bool = True) -> dict[str, An
             arms[role] = None
             continue
         rocs_col = _rocs_column(frame)
-        arm_scale = 1.0 if legacy else frame_rocs_scale(frame, rocs_col, config)
+        arm_scale = frame_rocs_scale(frame, rocs_col, config)
         arm_scales[role] = arm_scale
         arms[role] = arm_stats(frame, rocs_col, arm_scale)
 
@@ -633,7 +563,7 @@ def scan_run(run: Path, legacy: bool, *, use_cache: bool = True) -> dict[str, An
 
     hac = stop_chemistry.get("hac_median")
     hac_prior = prior_chemistry.get("hac_median")
-    curve = _training_curve(run, legacy)
+    curve = _training_curve(run)
     summary = _load_training_summary(run, manifest)
 
     stop_epoch = summary.get("desired_ratio_freeze_epoch")
@@ -658,10 +588,10 @@ def scan_run(run: Path, legacy: bool, *, use_cache: bool = True) -> dict[str, An
     record: dict[str, Any] = {
         "run": run.name,
         "label": run.name,
-        "repo": "legacy" if legacy else "current",
-        "legacy": legacy,
+        "repo": "current",
+        "legacy": False,
         "state": manifest.get("state", "unknown"),
-        "axes": _axes(config, legacy),
+        "axes": _axes(config),
         "family": "ROCS+SA+QED" if config.get("include_qed") else "ROCS+SA",
         "hours": round(manifest["elapsed_seconds"] / 3600, 1)
         if manifest.get("elapsed_seconds") is not None
@@ -698,17 +628,13 @@ def scan_run(run: Path, legacy: bool, *, use_cache: bool = True) -> dict[str, An
             stop_frame, rocs_col, stop_scale, count=10
         )
 
-    if legacy:
-        record["axes"]["scheme"] = f"{record['axes'].get('scheme') or 'PRCD'}"
     if use_cache:
-        _save_collapse_cache(run, legacy, record)
+        _save_collapse_cache(run, record)
     return record
 
 
 def missing_arms(run: Path, record: dict[str, Any]) -> list[str]:
     """Return missing stop-arm table filenames that a killed run still owes."""
-    from _david.code.run import arm_is_complete
-
     name = "final_desired_ratio_at_stop.tsv"
     if record["arms"].get("stop") is None or not arm_is_complete(run / name, record["n_expected"]):
         return [name]
@@ -750,11 +676,6 @@ def _frontier(records: list[dict[str, Any]]) -> list[str]:
     return out
 
 
-def is_legacy_layout(run: Path) -> bool:
-    """Return whether ``run`` uses the legacy WITH_BUGS ``raw_data/`` directory layout."""
-    return (run / "raw_data").is_dir()
-
-
 def build(
     roots: list[Path],
     out: Path | None = None,
@@ -779,12 +700,11 @@ def build(
         date = run_date(run.name)
         if date is not None and date < since:
             continue
-        legacy = is_legacy_layout(run)
-        record = scan_run(run, legacy, use_cache=use_cache)
+        record = scan_run(run, use_cache=use_cache)
         if record is None:
             logger.warning("%s: no usable manifest; skipped", run.name)
             continue
-        if record["state"] not in ("complete", "running") and not legacy:
+        if record["state"] not in ("complete", "running"):
             record["missing"] = missing_arms(run, record)
         records.append(record)
 
