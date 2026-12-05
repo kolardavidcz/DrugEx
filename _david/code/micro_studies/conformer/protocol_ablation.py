@@ -1,7 +1,8 @@
 """Controlled conformer-protocol ablation: CONFORGE (RTOR) vs. RDKit MMFF94s (D=78.4) vs. NoEstat.
 
 Evaluates a 5-arm identifiable factorial design on the real thesis chemical space (EGCG,
-curated ChEMBL DNMT1 actives/inactives, DrugEx RL candidates, and DrugEx prior baseline):
+curated wet-lab human NMNAT2 EGCG-analog actives/inactives from Tribble 2024 / WO2024170772A1 /
+Cuřínová 2026, DrugEx RL candidates, and DrugEx prior baseline):
 
 1. ``current``             RDKit ETKDGv3 + MMFF94s (D=78.4, m=1)        [production baseline]
 2. ``noestat``             RDKit ETKDGv3 + MMFF94s NoEstat              [isolates Coulomb]
@@ -190,8 +191,8 @@ def _canonical_smiles(smi: str) -> str | None:
 def build_cohort_manifest(
     out_path: Path,
     *,
-    chembl_path: Path = PROJECT_ROOT / "_david" / "data" / "references" / "chembl1993_dnmt1_curated.tsv",
-    rl_path: Path = PROJECT_ROOT / "_david" / "data" / "references" / "rl_cross_sample_input.tsv",
+    nmnat2_path: Path = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv",
+    rl_path: Path = PROJECT_ROOT / "_david" / "data" / "cache" / "references" / "rl_cross_sample_input.tsv",
     prior_path: Path = PROJECT_ROOT
     / "_david"
     / "studies"
@@ -199,17 +200,18 @@ def build_cohort_manifest(
     / "20261117_2219_prior1000_cross_rule_b"
     / "molecules.tsv",
 ) -> pd.DataFrame:
-    """Compile the deduplicated 3-cohort ablation manifest with bioactivity and motif flags."""
-    chembl_df = pd.read_csv(chembl_path, sep="\t")
-    chembl_df = chembl_df[chembl_df["in_bounds"] == 1].copy()
+    """Compile the deduplicated 3-cohort ablation manifest with NMNAT2 bioactivity and motif flags."""
+    bio_df = pd.read_csv(nmnat2_path, sep="\t")
+    if "is_tested" in bio_df.columns:
+        bio_df = bio_df[bio_df["is_tested"] == 1].copy()
     rl_df = pd.read_csv(rl_path, sep="\t")
     prior_df = pd.read_csv(prior_path, sep="\t")
 
-    chembl_map: dict[str, dict[str, Any]] = {}
-    for row in chembl_df.to_dict(orient="records"):
+    bio_map: dict[str, dict[str, Any]] = {}
+    for row in bio_df.to_dict(orient="records"):
         can = _canonical_smiles(str(row["canonical_smiles"]))
         if can:
-            chembl_map[can] = row
+            bio_map[can] = row
 
     rl_map: dict[str, dict[str, Any]] = {}
     for row in rl_df.to_dict(orient="records"):
@@ -223,7 +225,7 @@ def build_cohort_manifest(
         if can:
             prior_set.add(can)
 
-    all_smiles = sorted(set(chembl_map) | set(rl_map) | prior_set)
+    all_smiles = sorted(set(bio_map) | set(rl_map) | prior_set)
     pats = {k: Chem.MolFromSmarts(v) for k, v in MOTIF_SMARTS.items()}
     egcg_can = _canonical_smiles(EGCG)
     mgen = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
@@ -234,7 +236,7 @@ def build_cohort_manifest(
         mol = Chem.MolFromSmiles(smi)
         if mol is None:
             continue
-        c_row = chembl_map.get(smi)
+        b_row = bio_map.get(smi)
         r_row = rl_map.get(smi)
         in_p = int(smi in prior_set)
         fp = mgen.GetFingerprint(mol)
@@ -242,13 +244,12 @@ def build_cohort_manifest(
             "mol_idx": idx,
             "canonical_smiles": smi,
             "is_egcg": int(smi == egcg_can),
-            "in_chembl": int(c_row is not None),
+            "in_nmnat2": int(b_row is not None),
             "in_rl": int(r_row is not None),
             "in_prior": in_p,
-            "chembl_id": c_row["molecule_chembl_id"] if c_row else "",
-            "active_10uM": int(c_row["active_10uM"]) if c_row else -1,
-            "active_1uM": int(c_row["active_1uM"]) if c_row else -1,
-            "pchembl_est": float(c_row["pchembl_est"]) if c_row else float("nan"),
+            "nmnat2_id": b_row["compound_id"] if b_row else "",
+            "active_primary": int(b_row["is_active"]) if b_row else -1,
+            "active_potent": int(b_row["is_potent_500nM"]) if b_row else -1,
             "rl_source_arm": r_row["source_arm"] if r_row else "",
             "rl_in_top250": int(r_row["in_top250"]) if r_row else 0,
             "rl_in_rand500": int(r_row["in_rand500"]) if r_row else 0,
@@ -264,9 +265,9 @@ def build_cohort_manifest(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(out_path, sep="\t", index=False)
     logger.info(
-        "wrote cohort manifest (%d unique molecules: ChEMBL=%d, RL=%d, Prior=%d) to %s",
+        "wrote cohort manifest (%d unique molecules: NMNAT2=%d, RL=%d, Prior=%d) to %s",
         len(frame),
-        int(frame["in_chembl"].sum()),
+        int(frame["in_nmnat2"].sum()),
         int(frame["in_rl"].sum()),
         int(frame["in_prior"].sum()),
         out_path,
@@ -275,7 +276,7 @@ def build_cohort_manifest(
 
 
 def _stratified_subset(df: pd.DataFrame, limit: int) -> pd.DataFrame:
-    """Pick a deterministic stratified slice covering EGCG, ChEMBL, RL motifs, and Prior."""
+    """Pick a deterministic stratified slice covering EGCG, wet-lab actives/inactives, RL motifs, and Prior."""
     if limit <= 0 or limit >= len(df):
         return df.reset_index(drop=True)
     picks: list[int] = []
@@ -294,8 +295,12 @@ def _stratified_subset(df: pd.DataFrame, limit: int) -> pd.DataFrame:
     q = max(1, (limit - 1) // 4)
     _take((df["in_rl"] == 1) & (df["has_n_aryl_amide"] == 1), q)
     _take((df["in_rl"] == 1) & (df["has_catechol_pyrogallol"] == 1), q)
-    _take((df["in_chembl"] == 1) & (df["active_1uM"] == 1), max(1, q // 2))
-    _take((df["in_chembl"] == 1) & (df["active_10uM"] == 0), max(1, q // 2))
+    if "in_nmnat2" in df.columns:
+        _take((df["in_nmnat2"] == 1) & (df["active_potent"] == 1), max(1, q // 2))
+        _take((df["in_nmnat2"] == 1) & (df["active_primary"] == 0), max(1, q // 2))
+    elif "in_chembl" in df.columns:
+        _take((df["in_chembl"] == 1) & (df["active_1uM"] == 1), max(1, q // 2))
+        _take((df["in_chembl"] == 1) & (df["active_10uM"] == 0), max(1, q // 2))
     _take(df["in_prior"] == 1, limit)
     _take(pd.Series(True, index=df.index), limit)
     return df.loc[sorted(picks)].reset_index(drop=True)
@@ -992,9 +997,23 @@ def analyze_and_plot(out_dir: Path) -> dict[str, Any]:
     if "conforge_stock_d78.4" in arms and "conforge_d78.4" in arms:
         contrasts.append(("conforge_stock_d78.4", "conforge_d78.4", "rtor_effect_in_conforge"))
 
+    # Detect active bioactivity schema: NMNAT2 (primary) vs archival off-target ChEMBL cohort
+    use_nmnat2 = "in_nmnat2" in wide.columns
+    bio_col = "in_nmnat2" if use_nmnat2 else "in_chembl"
+    bio_subset_name = "NMNAT2_Analogs" if use_nmnat2 else "Archival_ChEMBL_DNMT1"
+    bio_primary_col = "active_primary" if use_nmnat2 else "active_10uM"
+    bio_potent_col = "active_potent" if use_nmnat2 else "active_1uM"
+    bio_lbl_primary = "Active (5 µM / 500 nM)" if use_nmnat2 else "≤ 10 µM (archival)"
+    bio_lbl_potent = "Potent (500 nM)" if use_nmnat2 else "≤ 1 µM (archival)"
+    bio_ylabel = (
+        "ROC-AUC (NMNAT2 EGCG Analogs, excl. EGCG)"
+        if use_nmnat2
+        else "ROC-AUC (Archival ChEMBL DNMT1 — off-target)"
+    )
+
     cohorts_def: list[tuple[str, pd.Series]] = [
         ("all", pd.Series(True, index=wide.index)),
-        ("ChEMBL_DNMT1", wide["in_chembl"] == 1),
+        (bio_subset_name, wide[bio_col] == 1),
         ("RL_Cross", wide["in_rl"] == 1),
         ("Prior_1000", wide["in_prior"] == 1),
         ("RL_N_aryl_amide", (wide["in_rl"] == 1) & (wide["has_n_aryl_amide"] == 1)),
@@ -1059,17 +1078,17 @@ def analyze_and_plot(out_dir: Path) -> dict[str, Any]:
     comp_df = pd.DataFrame(comparison_rows)
     comp_df.to_csv(out_dir / "cohort_metrics.tsv", sep="\t", index=False)
 
-    # Per-arm summary: ChEMBL AUC/EF (excluding EGCG), Prior p85 threshold, runtime, geometry
+    # Per-arm summary: wet-lab AUC/EF (excluding EGCG), Prior p85 threshold, runtime, geometry
     arm_rows: list[dict[str, Any]] = []
-    chembl_no_egcg = wide[(wide["in_chembl"] == 1) & (wide["is_egcg"] == 0)]
+    bio_no_egcg = wide[(wide[bio_col] == 1) & (wide["is_egcg"] == 0)]
     prior_sub = wide[wide["in_prior"] == 1]
     rl_amide = wide[(wide["in_rl"] == 1) & (wide["has_n_aryl_amide"] == 1)]
     rl_cat = wide[(wide["in_rl"] == 1) & (wide["has_catechol_pyrogallol"] == 1)]
 
     for arm in arms:
-        c_scores = chembl_no_egcg[f"{arm}__combo"].to_numpy(dtype=float)
-        y10 = chembl_no_egcg["active_10uM"].to_numpy(dtype=int)
-        y1 = chembl_no_egcg["active_1uM"].to_numpy(dtype=int)
+        b_scores = bio_no_egcg[f"{arm}__combo"].to_numpy(dtype=float)
+        y_prim = bio_no_egcg[bio_primary_col].to_numpy(dtype=int)
+        y_pot = bio_no_egcg[bio_potent_col].to_numpy(dtype=int)
         p_scores = prior_sub[f"{arm}__combo"].to_numpy(dtype=float)
         arm_rows.append(
             {
@@ -1089,10 +1108,10 @@ def analyze_and_plot(out_dir: Path) -> dict[str, Any]:
                 "prior_median_combo": round(float(np.nanmedian(p_scores)), 5)
                 if len(p_scores)
                 else float("nan"),
-                "chembl_auc_10uM": round(_roc_auc(y10, c_scores), 4),
-                "chembl_ef5_10uM": round(_enrichment_factor(y10, c_scores, 0.05), 3),
-                "chembl_auc_1uM": round(_roc_auc(y1, c_scores), 4),
-                "chembl_ef5_1uM": round(_enrichment_factor(y1, c_scores, 0.05), 3),
+                "bio_auc_primary": round(_roc_auc(y_prim, b_scores), 4),
+                "bio_ef5_primary": round(_enrichment_factor(y_prim, b_scores, 0.05), 3),
+                "bio_auc_potent": round(_roc_auc(y_pot, b_scores), 4),
+                "bio_ef5_potent": round(_enrichment_factor(y_pot, b_scores, 0.05), 3),
                 "rl_amide_med_twist_deg": round(
                     float(rl_amide[f"{arm}__n_aryl_amide_twist_deg"].median()), 2
                 )
@@ -1111,18 +1130,32 @@ def analyze_and_plot(out_dir: Path) -> dict[str, Any]:
 
     summary = {
         "n_molecules": int(len(wide)),
+        "bio_cohort": bio_subset_name,
         "arms": arms,
         "arm_summary": arm_rows,
         "key_rl_matched": comp_df[
             (comp_df["subset"] == "RL_Cross") & (comp_df["ref_mode"] == "matched")
-        ].to_dict(orient="records"),
-        "key_chembl_matched": comp_df[
-            (comp_df["subset"] == "ChEMBL_DNMT1") & (comp_df["ref_mode"] == "matched")
-        ].to_dict(orient="records"),
+        ].to_dict(orient="records")
+        if not comp_df.empty
+        else [],
+        "key_bio_matched": comp_df[
+            (comp_df["subset"] == bio_subset_name) & (comp_df["ref_mode"] == "matched")
+        ].to_dict(orient="records")
+        if not comp_df.empty
+        else [],
     }
     atomic_write_text(out_dir / "summary.json", json.dumps(summary, indent=2) + "\n")
 
-    _render_figures(wide, comp_df, arm_summary_df, arms, out_dir / "figures")
+    _render_figures(
+        wide,
+        comp_df,
+        arm_summary_df,
+        arms,
+        out_dir / "figures",
+        bio_lbl_primary=bio_lbl_primary,
+        bio_lbl_potent=bio_lbl_potent,
+        bio_ylabel=bio_ylabel,
+    )
     return summary
 
 
@@ -1132,6 +1165,10 @@ def _render_figures(
     arm_df: pd.DataFrame,
     arms: list[str],
     fig_dir: Path,
+    *,
+    bio_lbl_primary: str = "Active (5 µM / 500 nM)",
+    bio_lbl_potent: str = "Potent (500 nM)",
+    bio_ylabel: str = "ROC-AUC (NMNAT2 EGCG Analogs, excl. EGCG)",
 ) -> None:
     import matplotlib
 
@@ -1255,12 +1292,12 @@ def _render_figures(
     fig.savefig(fig_dir / "02_motif_geometry_and_shifts.png", dpi=180)
     plt.close(fig)
 
-    # Figure 3: ChEMBL DNMT1 ROC-AUC & Prior 85th-percentile threshold shift
+    # Figure 3: Wet-lab bioactive ROC-AUC & Prior 85th-percentile threshold shift
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.3))
     idx = np.arange(len(arm_df))
     w = 0.35
-    b1 = axes[0].bar(idx - w / 2, arm_df["chembl_auc_10uM"], width=w, color="#1f4e79", label="≤ 10 µM")
-    b2 = axes[0].bar(idx + w / 2, arm_df["chembl_auc_1uM"], width=w, color="#2a9d8f", label="≤ 1 µM")
+    b1 = axes[0].bar(idx - w / 2, arm_df["bio_auc_primary"], width=w, color="#1f4e79", label=bio_lbl_primary)
+    b2 = axes[0].bar(idx + w / 2, arm_df["bio_auc_potent"], width=w, color="#2a9d8f", label=bio_lbl_potent)
     axes[0].axhline(0.5, color="#888", ls="--", lw=1)
     axes[0].set_xticks(idx)
     axes[0].set_xticklabels([a.replace("_", "\n") for a in arm_df["arm"]], fontsize=8)
@@ -1277,7 +1314,7 @@ def _render_figures(
                     va="bottom",
                     fontsize=7.5,
                 )
-    axes[0].set_ylabel("ROC-AUC (ChEMBL DNMT1, excl. EGCG)")
+    axes[0].set_ylabel(bio_ylabel)
     axes[0].set_title("Bioactive Enrichment Across Conformer Protocols")
     axes[0].legend(fontsize=8.5)
 
@@ -1292,7 +1329,7 @@ def _render_figures(
     axes[1].set_ylabel("Prior 85th-Percentile TanimotoCombo")
     axes[1].set_title("RL Threshold Calibration Stability (Prior 1,000)")
     fig.tight_layout()
-    fig.savefig(fig_dir / "03_chembl_enrichment_and_prior_p85.png", dpi=180)
+    fig.savefig(fig_dir / "03_bio_enrichment_and_prior_p85.png", dpi=180)
     plt.close(fig)
 
     # Figure 4: Single-core CPU cost breakdown & realized conformer counts

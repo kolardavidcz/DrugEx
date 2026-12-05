@@ -771,6 +771,25 @@ class Tier1Scorecard(unittest.TestCase):
             metrics.max_consecutive_rotatable_bonds(Chem.MolFromSmiles("O=C(NCc1ccccc1)c1ccccc1")), 2
         )
 
+        # 6,6-benzofused aliphatic C/N/O/S cores (aza-chromanes / Brancale-class NMNAT2 bioisosteres)
+        for smi in (
+            "COc1ccc(C2Oc3ccccc3CN2CC(O)c2ccc(O)cc2)cc1",  # B001 dihydrobenzoxazine
+            "COc1ccc(C2Nc3ccccc3C(=O)N2NC(=O)c2ccc3c(c2)OCO3)cc1",  # dihydroquinazolinone
+            "c1ccc2c(c1)CCCN2",  # Brancale Group 2 THQ
+            "c1ccc2c(c1)OCCN2",  # Brancale Groups 3-4 benzomorpholine
+            "COc1ccc2c(c1)NCC(c1ccccc1)N2",  # Brancale Group 5 THQX
+        ):
+            self.assertTrue(metrics.medchem_flags(Chem.MolFromSmiles(smi))["chromane_bioisostere"], smi)
+        # Flat aromatic bicyclics and true non-lineage hops must stay False
+        for smi in (
+            "c1ccc2ccccc2c1",  # naphthalene
+            "c1ccc2ncccc2c1",  # quinoline
+            "O=c1ccc2ccccc2o1",  # coumarin
+            "c1ccc2[nH]ncc2c1",  # indazole
+            "COc1cccc(CN(C(=O)Nc2ccccc2)c2ccc(F)cc2)c1",  # urea hop
+        ):
+            self.assertFalse(metrics.medchem_flags(Chem.MolFromSmiles(smi))["chromane_bioisostere"], smi)
+
     def test_fast_pareto_3d_exact_hv_and_pooled_nds(self):
         rng = np.random.default_rng(999)
         pts = np.round(rng.uniform(0.0, 1.0, size=(120, 3)), 2)
@@ -794,28 +813,31 @@ class Tier1Scorecard(unittest.TestCase):
     def test_evaluate_arm_gates_bootstrap_and_class_a_b_stage1(self):
         chromane_clone = "COc1ccc(C2(O)Oc3ccccc3CC2OC(=O)c2ccccc2)cc1"
         tetralin_clone = "COc1ccc(C2(NC(=O)C3CC(O)C(O)C3)CCc3ccccc3C2)cc1"
+        aza_chromane = "COc1ccc(C2Oc3ccccc3CN2CC(O)c2ccc(O)cc2)cc1"
         urea_hop = "COc1cccc(CN(C(=O)Nc2ccccc2)c2ccc(F)cc2)c1"
         urea_hop_analog = "COc1cccc(CN(C(=O)Nc2ccc(C)cc2)c2ccc(F)cc2)c1"
         morph_hop = "COc1ccc(C(=O)NC(Cc2ccc(F)cc2)C(=O)N2CCOCC2)cc1"
         frame = pd.DataFrame(
             {
-                "SMILES": [chromane_clone, tetralin_clone, urea_hop, urea_hop_analog, morph_hop],
-                "Valid": [1] * 5,
-                "Desired": [1] * 5,
-                "RDKit_Aggregate_4refs_TanimotoCombo": [1.32, 1.18, 1.12, 1.05, 1.10],
-                "SA_raw": [3.05, 3.52, 1.81, 1.95, 2.33],
-                "QED": [0.70, 0.76, 0.70, 0.68, 0.83],
+                "SMILES": [chromane_clone, tetralin_clone, aza_chromane, urea_hop, urea_hop_analog, morph_hop],
+                "Valid": [1] * 6,
+                "Desired": [1] * 6,
+                "RDKit_Aggregate_4refs_TanimotoCombo": [1.32, 1.18, 1.179, 1.12, 1.05, 1.10],
+                "SA_raw": [3.05, 3.52, 3.04, 1.81, 1.95, 2.33],
+                "QED": [0.70, 0.76, 0.70, 0.70, 0.68, 0.83],
             }
         )
         summary, leads, clean_tbl = scorecard.evaluate_arm("hop_arm", frame, return_clean_table=True)
-        self.assertEqual(summary["clean_hits"], 5)
-        self.assertEqual(summary["bioisostere_hits"], 2)
+        self.assertEqual(summary["clean_hits"], 6)
+        self.assertEqual(summary["bioisostere_hits"], 3)
         self.assertEqual(summary["true_hop_hits"], 3)
         self.assertEqual(summary["true_hop_series"], 2)
+        aza_row = clean_tbl[clean_tbl["Canonical"] == Chem.MolToSmiles(Chem.MolFromSmiles(aza_chromane))]
+        self.assertEqual(list(aza_row["hop_class"]), ["Class_A_Bioisostere"])
         cents, clustered = scorecard.select_stage1_series(clean_tbl, cluster_sim=0.40)
         b_cents = cents[cents["hop_class"] == "Class_B_True_Hop"].reset_index(drop=True)
         self.assertEqual(len(b_cents), 2)
-        self.assertEqual(len(clustered), 5)
+        self.assertEqual(len(clustered), 6)
 
         # Bootstrap sanity
         tbl_a = clean_tbl.assign(series_id=list(range(len(clean_tbl))), draw_count=10)

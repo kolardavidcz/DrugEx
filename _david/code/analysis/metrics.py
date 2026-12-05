@@ -48,6 +48,12 @@ _MOTIF_SMARTS: dict[str, Chem.Mol] = {
     "tetralin": Chem.MolFromSmarts("c1ccc2c(c1)[CX4][CX4][CX4][CX4]2"),
     "dihydrobenzofuran": Chem.MolFromSmarts("c1ccc2c(c1)[CX4][CX4][#8]2"),
     "benzodioxane": Chem.MolFromSmarts("c1ccc2c(c1)OCCO2"),
+    # 6,6-benzofused aliphatic/partially-saturated C/N/O/S cores (aza-chromanes,
+    # THQ, benzomorpholine/dihydrobenzoxazine, THQX, dihydroquinazolinone, chromanone);
+    # excludes flat aromatic cores (naphthalene, quinoline, quinoxaline, coumarin, chromone).
+    "chromane_bioisostere": Chem.MolFromSmarts(
+        "c1ccc2c(c1)[#6,#7,#8,#16;R;!a][#6,#7,#8,#16;R;!a][#6,#7,#8,#16;R;!a][#6,#7,#8,#16;R;!a]2"
+    ),
 }
 
 DEFAULT_SILLY_REF_PATH = (
@@ -70,6 +76,7 @@ _FLAG_KEYS: tuple[str, ...] = (
     "tetralin",
     "dihydrobenzofuran",
     "benzodioxane",
+    "chromane_bioisostere",
 )
 _FLAG_BIT: dict[str, int] = {k: 1 << i for i, k in enumerate(_FLAG_KEYS)}
 

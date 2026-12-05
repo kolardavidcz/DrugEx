@@ -347,7 +347,7 @@ def plot_fig02_radius_and_speed(tables_dir: Path, out_png: Path) -> Path:
 
 
 def plot_fig03_shadowing_and_gate0(tables_dir: Path, out_png: Path) -> Path:
-    """Fig 3: Geometric shadowing schematic + 15-arm shadowing loss + Gate-0 & ChEMBL calibration."""
+    """Fig 3: Geometric shadowing schematic + 15-arm shadowing loss + Gate-0 & NMNAT2 calibration."""
     _apply_clean_style()
     sh_df = pd.read_csv(tables_dir / "shadowing_ablation.tsv", sep="\t")
     g0_df = pd.read_csv(tables_dir / "gate0_and_sillywalks_calibration.tsv", sep="\t")
@@ -355,7 +355,7 @@ def plot_fig03_shadowing_and_gate0(tables_dir: Path, out_png: Path) -> Path:
     fig = plt.figure(figsize=(15.4, 7.6), dpi=300)
     gs = GridSpec(2, 2, height_ratios=[0.78, 1.35], width_ratios=[1.05, 1.0], hspace=0.34, wspace=0.34, left=0.14, right=0.97, top=0.88, bottom=0.10)
     fig.suptitle(
-        "Figure 3. Why Gate-0 Filtering Must Precede Greedy #Circles (Shadowing Trap) & ChEMBL DNMT1 Plausibility Calibration",
+        "Figure 3. Why Gate-0 Filtering Must Precede Greedy #Circles (Shadowing Trap) & Wet-Lab NMNAT2 Plausibility Calibration",
         fontsize=11.5,
         fontweight="bold",
         color="#0f172a",
@@ -416,7 +416,7 @@ def plot_fig03_shadowing_and_gate0(tables_dir: Path, out_png: Path) -> Path:
     ax_bl.grid(True, axis="x", linestyle="--", alpha=0.35)
     _clean_spines(ax_bl)
 
-    # Bottom-Right Panel C: Gate-0 liabilities + ChEMBL DNMT1 silly_walks calibration
+    # Bottom-Right Panel C: Gate-0 liabilities + wet-lab NMNAT2 silly_walks calibration
     ax_br = fig.add_subplot(gs[1, 1])
     g_ord = g0_df.sort_values("silly_walks_pct", ascending=True).reset_index(drop=True)
     yg = np.arange(len(g_ord))
@@ -425,15 +425,15 @@ def plot_fig03_shadowing_and_gate0(tables_dir: Path, out_png: Path) -> Path:
     ax_br.barh(yg - 0.5 * h, g_ord["brenk_pct"], height=h, color="#f59e0b", label="BRENK (%)")
     ax_br.barh(yg + 0.5 * h, g_ord["floppy_chain_gt3_pct"], height=h, color="#6366f1", label="Strict rotb > 3 (%)")
     ax_br.barh(yg + 1.5 * h, g_ord["silly_walks_pct"], height=h, color="#0ea5e9", label="SillyWalks > 10% (%)")
-    # Highlight ChEMBL DNMT1 calibration line
-    ch_row = g_ord[g_ord["group"] == "external_ref"]
-    if not ch_row.empty:
-        ch_silly = float(ch_row["silly_walks_pct"].iloc[0])
-        ax_br.axvline(ch_silly, color="#0284c7", linestyle="--", linewidth=1.1, alpha=0.8)
+    # Highlight wet-lab external reference calibration line
+    ref_row = g_ord[g_ord["group"] == "external_ref"]
+    if not ref_row.empty:
+        ref_silly = float(ref_row["silly_walks_pct"].iloc[0])
+        ax_br.axvline(ref_silly, color="#0284c7", linestyle="--", linewidth=1.1, alpha=0.8)
     ax_br.set_yticks(yg)
     ax_br.set_yticklabels(g_ord["short_arm"], fontsize=7.4)
     ax_br.set_xlabel("Prevalence in Unique Valid Molecules (%)")
-    ax_br.set_title("C. Gate-0 Liabilities vs. Wet-Lab ChEMBL DNMT1 Calibration", pad=7)
+    ax_br.set_title("C. Gate-0 Liabilities vs. Wet-Lab NMNAT2 Calibration", pad=7)
     ax_br.legend(loc="upper right", fontsize=7.2, framealpha=0.92)
     ax_br.grid(True, axis="x", linestyle="--", alpha=0.35)
     _clean_spines(ax_br)
@@ -488,7 +488,7 @@ def plot_fig04_ecfp4_blindspot(tables_dir: Path, out_png: Path) -> Path:
         marker="^",
         edgecolors="#dc2626",
         linewidths=0.65,
-        label="EGCG-lineage core (chromane/tetralin/DHBF)",
+        label="EGCG-lineage / 6,6-benzofused core",
         zorder=3,
     )
     ax_sc.axhline(0.50, color="#dc2626", linestyle="--", linewidth=1.2, label="Class B MACCS < 0.50 gate")

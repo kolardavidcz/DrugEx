@@ -2,12 +2,12 @@
 
 Executes all 6 pre-research calibration experiments across the 15 Tier-1 benchmark arms
 (``FLAGSHIP_PRESET``), the full 265-run completed campaign (``all_runs_scorecard.tsv``), and
-277 curated wet-lab ChEMBL DNMT1 actives (``chembl1993_dnmt1_curated.tsv``):
+curated wet-lab human NMNAT2 EGCG-analog actives (``nmnat2_egcg_analogs_curated.tsv``):
 
   1. 12-metric diversity taxonomy & Spearman rank-inversion matrix across all 15 Tier-1 arms.
   2. Wall-clock runtime benchmark (median of 3 repeats per arm at N = 5,000).
   3. Greedy ``#Circles`` shadowing ablation (filter-first vs. cluster-first across all 15 arms).
-  4. Gate-0 MedChem & ``silly_walks`` calibration against 277 real ChEMBL DNMT1 bioactives.
+  4. Gate-0 MedChem & ``silly_walks`` calibration against wet-lab NMNAT2 EGCG-analog actives.
   5. ``ECFP4 < 0.30`` EGCG blind spot (``MACCS`` + generic Murcko + EGCG-lineage audit on Flagship).
   6. Full 265-run campaign Class B True-Hop landscape (``PRCD`` vs. ``WS`` & ``epsilon`` phase transition).
 
@@ -45,7 +45,7 @@ from _david.code.rl.config import EGCG, PROJECT_ROOT
 from _david.code.rl.provenance import atomic_write_text
 
 DEFAULT_RESULTS_DIR = PROJECT_ROOT / "_david" / "studies" / "diversity_audit"
-DEFAULT_CHEMBL_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "chembl1993_dnmt1_curated.tsv"
+DEFAULT_NMNAT2_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv"
 DEFAULT_ALL_RUNS_TSV = PROJECT_ROOT / "_david" / "results" / "scorecard" / "all_runs_scorecard.tsv"
 
 AI_AUTHORSHIP_DISCLOSURE = (
@@ -198,12 +198,15 @@ def compute_shadowing_ablation(
     }
 
 
-def _evaluate_chembl_calibration(
-    chembl_path: Path,
+def _evaluate_reference_calibration(
+    reference_path: Path,
     known_keys: frozenset[int] | None,
 ) -> dict[str, Any]:
-    """Compute Gate-0 MedChem & ``silly_walks`` calibration rates on real wet-lab ChEMBL DNMT1 actives."""
-    df = pd.read_csv(chembl_path, sep="\t")
+    """Compute Gate-0 MedChem & ``silly_walks`` calibration rates on real wet-lab NMNAT2 actives."""
+    df = pd.read_csv(reference_path, sep="\t")
+    is_nmnat2 = "is_active" in df.columns and "is_egcg" in df.columns
+    if is_nmnat2:
+        df = df[(df["is_active"] == 1) & (df["is_egcg"] == 0)]
     smi_col = "canonical_smiles" if "canonical_smiles" in df.columns else "SMILES"
     smis = df[smi_col].dropna().astype(str).unique().tolist()
     pains_ab = 0
@@ -230,9 +233,11 @@ def _evaluate_chembl_calibration(
             silly_fail += 1
 
     arr = np.asarray(aliens, dtype=float)
+    arm_label = "NMNAT2 EGCG Analogs (wet-lab actives)" if is_nmnat2 else "Wet-Lab External Reference"
+    short_label = f"NMNAT2 Actives (n={n_valid})" if is_nmnat2 else f"Wet-Lab Ref (n={n_valid})"
     return {
-        "arm": "ChEMBL DNMT1 Actives (wet-lab ref)",
-        "short_arm": "ChEMBL DNMT1 (n=277)",
+        "arm": arm_label,
+        "short_arm": short_label,
         "group": "external_ref",
         "n_unique": n_valid,
         "pains_ab_pct": round(100.0 * pains_ab / n_valid, 2) if n_valid else 0.0,
@@ -257,7 +262,7 @@ def _collect_input_paths(output_root: Path) -> list[Path]:
             if candidate.is_file() and candidate not in seen:
                 seen.add(candidate)
                 paths.append(candidate)
-    for extra in (scorecard.DEFAULT_SILLY_REF_PATH, DEFAULT_CHEMBL_PATH, DEFAULT_ALL_RUNS_TSV):
+    for extra in (scorecard.DEFAULT_SILLY_REF_PATH, DEFAULT_NMNAT2_REF_PATH, DEFAULT_ALL_RUNS_TSV):
         if extra.is_file() and extra not in seen:
             seen.add(extra)
             paths.append(extra)
@@ -339,7 +344,13 @@ def write_provenance(
                 "silly_walks_alien_max": 0.10,
             },
             "class_b_true_hop": {
-                "exclude_motifs": ["chromane", "tetralin", "dihydrobenzofuran", "benzodioxane"],
+                "exclude_motifs": [
+                    "chromane",
+                    "tetralin",
+                    "dihydrobenzofuran",
+                    "benzodioxane",
+                    "chromane_bioisostere",
+                ],
                 "maccs_to_egcg_max": 0.50,
                 "gen_murcko_to_egcg_max": 0.55,
             },
@@ -383,7 +394,7 @@ def run_full_audit(
     output_root: Path,
     results_dir: Path = DEFAULT_RESULTS_DIR,
     *,
-    chembl_path: Path = DEFAULT_CHEMBL_PATH,
+    reference_path: Path = DEFAULT_NMNAT2_REF_PATH,
     all_runs_tsv: Path = DEFAULT_ALL_RUNS_TSV,
     silly_ref_path: Path = scorecard.DEFAULT_SILLY_REF_PATH,
     timing_repeats: int = 3,
@@ -649,9 +660,9 @@ def run_full_audit(
             for c in ("ROCS", "QED", "SA_raw", "ECFP4_EGCG", "MACCS_EGCG", "GenMurk_EGCG"):
                 flagship_top_export[c] = pd.to_numeric(flagship_top_export[c], errors="coerce").round(4)
 
-    # Append wet-lab ChEMBL DNMT1 calibration row
-    if chembl_path.is_file():
-        gate0_rows.append(_evaluate_chembl_calibration(chembl_path, known_keys))
+    # Append wet-lab NMNAT2 EGCG-analog active calibration row
+    if reference_path.is_file():
+        gate0_rows.append(_evaluate_reference_calibration(reference_path, known_keys))
 
     metric_df = pd.DataFrame(metric_rows)
     runtime_df = pd.DataFrame(runtime_rows)
