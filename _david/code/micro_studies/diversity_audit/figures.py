@@ -498,10 +498,23 @@ def plot_fig04_ecfp4_blindspot(tables_dir: Path, out_png: Path) -> Path:
     ax_sc.add_patch(
         mpatches.Rectangle((0.04, 0.05), 0.26, 0.45, facecolor="#ccfbf1", alpha=0.18, edgecolor="none", zorder=1)
     )
+    n_b_hits = int((cl_df["hop_class"] == "Class_B_True_Hop").sum())
+    t1_path = tables_dir / "tier1_12metric_benchmark.tsv"
+    n_b_series: int | None = None
+    if t1_path.is_file():
+        t1_df = pd.read_csv(t1_path, sep="\t")
+        fl_rows = t1_df[t1_df["group"] == "flagship"]
+        if not fl_rows.empty and "TrueHop_d60" in fl_rows.columns:
+            n_b_series = int(fl_rows["TrueHop_d60"].iloc[0])
+    b_summary = (
+        f"({n_b_hits:,} hits → {n_b_series:,} series)"
+        if n_b_series is not None
+        else f"({n_b_hits:,} hits)"
+    )
     ax_sc.text(
         0.295,
         0.072,
-        "Class B True Hops\n(1,953 hits → 596 series)\n¬lineage ∧ MACCS<0.50 ∧ GenM<0.55",
+        f"Class B True Hops\n{b_summary}\n¬lineage ∧ MACCS<0.50 ∧ GenM<0.55",
         fontsize=7.3,
         color="#0f766e",
         fontweight="bold",
@@ -539,7 +552,7 @@ def plot_fig04_ecfp4_blindspot(tables_dir: Path, out_png: Path) -> Path:
     ax_sc.set_ylim(0.05, 0.88)
     ax_sc.set_xlabel("ECFP4 Tanimoto to EGCG (All Clean Hits Already < 0.30)")
     ax_sc.set_ylabel("MACCS Key Tanimoto to EGCG")
-    ax_sc.set_title("A. Flagship Clean Hits (n = 2,199): ECFP4 vs. MACCS & GenMurk", pad=8)
+    ax_sc.set_title(f"A. Flagship Clean Hits (n = {len(cl_df):,}): ECFP4 vs. MACCS & GenMurk", pad=8)
     ax_sc.legend(loc="upper left", bbox_to_anchor=(0.0, 0.90), fontsize=6.9, framealpha=0.92)
     ax_sc.grid(True, linestyle="--", alpha=0.30)
     _clean_spines(ax_sc)
@@ -560,7 +573,7 @@ def plot_fig04_ecfp4_blindspot(tables_dir: Path, out_png: Path) -> Path:
                 "#b91c1c",
             )
         )
-    for rk, title in ((2, "Class B · Hop #2 (Urea)"), (3, "Class B · Hop #3 (Ketoamide)"), (4, "Class B · Hop #4 (Morpholine)")):
+    for rk, title in ((1, "Class B · Hop #1 (Urea)"), (2, "Class B · Hop #2 (Ketoamide)"), (3, "Class B · Hop #3 (Morpholine)")):
         r = th_top[th_top["rank"] == rk].iloc[0]
         cards.append(
             (
