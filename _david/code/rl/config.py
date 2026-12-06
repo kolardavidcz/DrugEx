@@ -64,6 +64,7 @@ class Config:
     threshold_from_reference: tuple[str, ...] = ("SA", "QED")  # objectives calibrated to reference
     n_prior: int = 5000  # prior molecules sampled to calibrate thresholds
     n_final: int = 5000  # molecules sampled from the final policy checkpoint
+    monitor_sample_size: int = 1000  # pure-agent draws per epoch for SEDiv@1k + #Substructures (0 = off)
 
     # Conformer relaxation & reference-bank protocol (Rule B: ascending MMFF94s energy + RMSD)
     dielectric: float = 78.4  # solvent dielectric constant (78.4 = water)
@@ -100,6 +101,8 @@ class Config:
             raise ValueError("min_epochs cannot exceed epochs")
         if self.sa_reward_one >= self.sa_reward_zero:
             raise ValueError("sa_reward_one must be below sa_reward_zero")
+        if self.monitor_sample_size < 0:
+            raise ValueError("monitor_sample_size must be non-negative")
 
     @classmethod
     def from_dict(cls, recorded: Mapping[str, Any]) -> Config:

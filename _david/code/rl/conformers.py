@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import tempfile
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -90,28 +91,69 @@ def _relax(task: tuple[Chem.Mol, Config, bool]) -> tuple[Chem.Mol | None, str]:
         return record, "relax_raised"
 
 
+def _relax_timed(task: tuple[Chem.Mol, Config, bool]) -> tuple[Chem.Mol | None, str, float]:
+    """Worker wrapper returning ``(mol, reason, elapsed_s)`` without altering ``_relax``."""
+    t0 = time.perf_counter()
+    mol, reason = _relax(task)
+    return mol, reason, time.perf_counter() - t0
+
+
 def _molecule_of(mol: Chem.Mol) -> str:
     """Prefix ``mol_<idx>`` of DrugEx's ``mol_<idx>+<isomer_idx>`` SDF record name."""
     return mol.GetProp("_Name").split("+")[0] if mol.HasProp("_Name") else "?"
 
 
 def relax_sdf(
-    path: Path, cfg: Config, *, strict_stereo: bool = False
+    path: Path,
+    cfg: Config,
+    *,
+    strict_stereo: bool = False,
+    stats_out: dict[str, float] | None = None,
 ) -> tuple[list[Chem.Mol], Counter[str]]:
     """Minimize all conformers in ``path`` in place; return ``(kept_mols, reason_counts)``."""
+    t_read = time.perf_counter()
     records = read_sdf(path)
+    read_s = time.perf_counter() - t_read
     if not records:
+        if stats_out is not None:
+            stats_out.update(
+                {
+                    "read_s": read_s,
+                    "workers_s": 0.0,
+                    "write_s": 0.0,
+                    "cpu_s": 0.0,
+                    "conf_max_s": 0.0,
+                }
+            )
         return [], Counter()
 
     embedded, names = len(records), {_molecule_of(mol) for mol in records}
-    results = map_tasks(_relax, [(mol, cfg, strict_stereo) for mol in records], cfg.n_jobs)
+    t_work = time.perf_counter()
+    results = map_tasks(_relax_timed, [(mol, cfg, strict_stereo) for mol in records], cfg.n_jobs)
+    workers_s = time.perf_counter() - t_work
     del records
 
-    kept = [mol for mol, _ in results if mol is not None]
-    reasons = Counter(reason for _, reason in results)
+    kept = [mol for mol, _, _ in results if mol is not None]
+    reasons = Counter(reason for _, reason, _ in results)
+    cpu_s = sum(dt for _, _, dt in results)
+    conf_max_s = max((dt for _, _, dt in results), default=0.0)
+
+    t_write = time.perf_counter()
     unwritable = write_sdf(path, kept)
+    write_s = time.perf_counter() - t_write
     if unwritable:
         reasons["unwritable"] += unwritable
+
+    if stats_out is not None:
+        stats_out.update(
+            {
+                "read_s": read_s,
+                "workers_s": workers_s,
+                "write_s": write_s,
+                "cpu_s": cpu_s,
+                "conf_max_s": conf_max_s,
+            }
+        )
 
     if len(kept) != embedded:
         orphaned = names - {_molecule_of(mol) for mol in kept}
@@ -161,6 +203,10 @@ class RelaxingConformerGenerator(RDKitConformerGenerator):
         self.cfg = cfg
         self.strict_stereo = bool(strict_stereo)
         self.relaxation_counts: Counter[str] = Counter()
+        self.last_embed_s: float = 0.0
+        self.last_relax_s: float = 0.0
+        self.last_embed_stats: dict[str, Any] = {}
+        self.last_relax_stats: dict[str, float] = {}
 
     def _native_kwargs(self) -> dict[str, Any]:
         return {
@@ -176,13 +222,32 @@ class RelaxingConformerGenerator(RDKitConformerGenerator):
 
     def genConformers(self, smiles_list: list[str], out_dir: str | Path) -> str:
         """Generate conformers into ``out_dir``, relaxing with MMFF94s when ``cfg.minimize``."""
+        embed_stats: dict[str, Any] = {}
+        t_embed = time.perf_counter()
         path = parallel_embed(
             smiles_list,
             out_dir,
             n_jobs=self.cfg.n_jobs,
             native_kwargs=self._native_kwargs(),
             serial=lambda: RDKitConformerGenerator.genConformers(self, smiles_list, out_dir),
+            stats_out=embed_stats,
         )
+        self.last_embed_s = time.perf_counter() - t_embed
+        self.last_embed_stats = embed_stats or {
+            "workers_s": self.last_embed_s,
+            "merge_s": 0.0,
+            "cpu_s": self.last_embed_s,
+            "shard_times": [self.last_embed_s],
+            "n_workers": 1,
+        }
+        self.last_relax_s = 0.0
+        self.last_relax_stats = {
+            "read_s": 0.0,
+            "workers_s": 0.0,
+            "write_s": 0.0,
+            "cpu_s": 0.0,
+            "conf_max_s": 0.0,
+        }
         written = path.is_file() and path.stat().st_size > 0
         if not written and any(smiles_list):
             embeddable = sum(
@@ -202,7 +267,13 @@ class RelaxingConformerGenerator(RDKitConformerGenerator):
                 sum(1 for smi in smiles_list if smi),
             )
         if written and self.cfg.minimize:
-            _, reasons = relax_sdf(path, self.cfg, strict_stereo=self.strict_stereo)
+            relax_stats: dict[str, float] = {}
+            t_relax = time.perf_counter()
+            _, reasons = relax_sdf(
+                path, self.cfg, strict_stereo=self.strict_stereo, stats_out=relax_stats
+            )
+            self.last_relax_s = time.perf_counter() - t_relax
+            self.last_relax_stats = relax_stats
             self.relaxation_counts.update(reasons)
         return str(path)
 

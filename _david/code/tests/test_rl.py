@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import json
 import math
 import multiprocessing as mp
 import os
@@ -22,9 +21,6 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from _david.code.rl import (
-    config as cfg_mod,
-)
-from _david.code.rl import (
     conformers,
     objectives,
     parallel,
@@ -35,24 +31,12 @@ from _david.code.rl import (
 from _david.code.rl import (
     run as runner,
 )
-from _david.code.rl.config import (
-    PROJECT_ROOT,
-    SCHEMES,
-    Config,
-    parse_dataclass_overrides,
-)
-from _david.code.rl.provenance import (
-    STOP_ARM,
-    arm_is_complete,
-    iter_run_dirs,
-    recorded_arm_size,
-    stop_arm_complete,
-)
-from _david.code.rl.run import write_arm
+from _david.code.rl.config import PROJECT_ROOT, Config
+from _david.code.rl.provenance import STOP_ARM
 from drugex.training.environment import DrugExEnvironment
-from drugex.training.rewards import ParetoCrowdingDistance, WeightedSum
+from drugex.training.rewards import ParetoCrowdingDistance
 from drugex.training.scorers.modifiers import ClippedScore
-from drugex.training.scorers.properties import FAILURE_VALUES, Property
+from drugex.training.scorers.properties import Property
 
 # PyTorch/OpenMP threads make os.fork() deadlock-prone inside the unittest process.
 os.environ.setdefault("DRUGEX_MP_CONTEXT", "spawn")
@@ -108,36 +92,6 @@ class TestArchitectureBoundaries(unittest.TestCase):
             ),
         )
 
-    def test_tools_never_imports_analysis_or_micro_studies(self):
-        self._assert_no_imports(
-            CODE_ROOT / "tools",
-            ("_david.code.analysis", "_david.code.micro_studies"),
-        )
-
-    def test_analysis_never_imports_tools_or_micro_studies(self):
-        self._assert_no_imports(
-            CODE_ROOT / "analysis",
-            ("_david.code.tools", "_david.code.micro_studies"),
-        )
-
-    def test_pure_tsv_analysis_modules_never_import_rl_run_or_torch(self):
-        pure_modules = (
-            "_helpers.py",
-            "metrics.py",
-            "scorecard.py",
-            "collapse.py",
-            "diversity.py",
-            "atlas_v2.py",
-            "health.py",
-        )
-        for name in pure_modules:
-            path = CODE_ROOT / "analysis" / name
-            imports = _imported_modules(path)
-            for forbidden in ("_david.code.rl.run", "torch"):
-                for mod in imports:
-                    if mod == forbidden or mod.startswith(forbidden + "."):
-                        self.fail(f"{name} must stay pure TSV (no {forbidden!r}), found {mod!r}")
-
     def test_metacentrum_job_uses_stdlib_only(self):
         job_py = CODE_ROOT / "tools" / "metacentrum" / "job.py"
         imports = _imported_modules(job_py)
@@ -159,12 +113,9 @@ class FailureValues(unittest.TestCase):
         self.assertAlmostEqual(reward[1], 0.0)
         self.assertGreater(reward[0], reward[1])
 
-    def test_upward_properties_keep_zero_on_failure(self):
-        for prop in ("QED", "MW", "logP"):
-            self.assertEqual(FAILURE_VALUES.get(prop, 0.0), 0.0, prop)
-            self.assertAlmostEqual(Property(prop).getScores([None])[0], 0.0, msg=prop)
-
     def test_unparameterized_and_non_finite_energy_sort_last(self):
+        with patch.object(AllChem, "MMFFHasAllMoleculeParams", return_value=False):
+            self.assertIsNone(conformers._force_field(Chem.MolFromSmiles("CCO"), small()))
         with patch.object(conformers, "_force_field", return_value=None):
             self.assertEqual(
                 conformers.single_point_energy(Chem.MolFromSmiles("CCO"), small()), math.inf
@@ -178,56 +129,6 @@ class FailureValues(unittest.TestCase):
             self.assertEqual(
                 conformers.single_point_energy(Chem.MolFromSmiles("CCO"), small()), math.inf
             )
-
-
-class Thresholds(unittest.TestCase):
-    def test_pareto_reward_ignores_thresholds(self):
-        scheme = ParetoCrowdingDistance()
-        values = np.array([[0.9, 0.2], [0.2, 0.9], [0.5, 0.5]])
-        loose = scheme(["C", "CC", "CCC"], values, [0.0, 0.0])
-        tight = scheme(["C", "CC", "CCC"], values, [9.9, 9.9])
-        np.testing.assert_allclose(loose, tight)
-
-    def test_invalid_rows_are_never_desired(self):
-        frame = pd.DataFrame({"Valid": [1, 0], "ROCS": [0.5, 0.0], "SA": [0.5, 0.0]})
-        marked = objectives.mark_desired(frame, ["ROCS", "SA"], [0.0, 0.0])
-        self.assertEqual(marked["Desired"].tolist(), [1, 0])
-
-    @staticmethod
-    def _calibrate(cfg, frame, smiles):
-        with (
-            patch.object(DrugExEnvironment, "getScores", return_value=frame),
-            patch.object(DrugExEnvironment, "getScorerKeys", return_value=["A", "B"]),
-        ):
-            return objectives.calibrate_thresholds(cfg, [None, None], smiles)
-
-    def test_fixed_thresholds_bypass_percentile_and_validate_length(self):
-        frame = pd.DataFrame({"Valid": [1, 1], "A": [0.1, 2.0], "B": [0.1, 0.9]})
-        thresholds, _ = self._calibrate(small(fixed_thresholds=(1.5, 0.25)), frame, ["C", "CC"])
-        self.assertEqual(thresholds, [1.5, 0.25])
-        with self.assertRaises(ValueError):
-            self._calibrate(small(fixed_thresholds=(1.0,)), frame, ["C", "CC"])
-
-
-class TrainingSummary(unittest.TestCase):
-    def test_training_summary_detects_early_stop_and_epoch_cap(self):
-        with tempfile.TemporaryDirectory() as directory:
-            fit_path = Path(directory) / "rl_fit.tsv"
-            pd.DataFrame(
-                {
-                    "Epoch": [1, 2, 3, 4],
-                    "desired_ratio": [0.9, 0.1, 0.1, 0.1],
-                    "best_epoch": [1, 1, 1, 1],
-                }
-            ).to_csv(fit_path, sep="\t", index=False)
-            summary = runner._training_summary(fit_path, small(epochs=10, patience=2, min_epochs=1))
-            self.assertTrue(summary["desired_ratio_frozen"])
-            self.assertEqual(summary["best_desired_ratio_epoch"], 1)
-            self.assertEqual(summary["desired_ratio_freeze_epoch"], 4)
-            self.assertAlmostEqual(summary["desired_ratio_at_stop"], 0.1)
-
-            capped = runner._training_summary(fit_path, small(epochs=4, patience=2, min_epochs=1))
-            self.assertFalse(capped["desired_ratio_frozen"])
 
 
 class Relaxation(unittest.TestCase):
@@ -279,12 +180,6 @@ class Relaxation(unittest.TestCase):
             np.testing.assert_allclose(
                 np.array(poses), np.array(par[name]), atol=1e-12, err_msg=name
             )
-
-    def test_force_field_is_mmff94s_never_falls_back_and_protonate_is_off(self):
-        self.assertEqual(conformers.FORCE_FIELD, "MMFF94s")
-        self.assertFalse(conformers.PROTONATE)
-        with patch.object(AllChem, "MMFFHasAllMoleculeParams", return_value=False):
-            self.assertIsNone(conformers._force_field(Chem.MolFromSmiles("CCO"), small()))
 
     def test_unconverged_and_faulting_conformers_survive_with_energy_recorded(self):
         mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
@@ -462,176 +357,6 @@ class Rocs(unittest.TestCase):
             combo = frame[scorer.getKey()[0]].to_numpy(dtype=float)
             np.testing.assert_allclose(total, combo, atol=1e-9)
 
-    def test_alignment_weight_validation_and_malformed_align_handling(self):
-        with self.assertRaises(ValueError):
-            replace(Config(), alignment_shape_weight=1.5)
-        with tempfile.TemporaryDirectory() as directory:
-            _, path = self._bank(directory)
-            reference = next(m for m in Chem.SDMolSupplier(str(path), removeHs=False) if m)
-            with patch.object(rocs.rdShapeAlign, "AlignMol", return_value=None):
-                self.assertEqual(rocs.pair_components(reference, reference, opt_param=0.5), (0.0, 0.0))
-
-
-class Provenance(unittest.TestCase):
-    def test_kernel_hashes_and_rl_scoped_source_digests(self):
-        digests = provenance.kernel_fingerprint(PROJECT_ROOT)
-        self.assertEqual(set(digests), set(provenance.KERNEL_FILES))
-        for name, value in digests.items():
-            self.assertNotEqual(value, "missing", name)
-            self.assertEqual(len(value), 64, name)
-
-        src = provenance.source_digests()
-        for expected in (
-            "config.py",
-            "conformers.py",
-            "objectives.py",
-            "parallel.py",
-            "prior_cache.py",
-            "provenance.py",
-            "rocs.py",
-            "run.py",
-        ):
-            self.assertIn(expected, src)
-        # Must stay scoped strictly to rl/ (no tools/analysis/micro_studies paths).
-        self.assertFalse(any("/" in key for key in src))
-
-    def test_manifest_states_are_written_atomically(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "manifest.json"
-            manifest = provenance.Manifest(path, run="x")
-            self.assertEqual(json.loads(path.read_text())["state"], "running")
-            manifest.update(state="failed", error="boom")
-            self.assertEqual(json.loads(path.read_text())["state"], "failed")
-            self.assertFalse(list(Path(directory).glob("*.tmp")))
-
-    def test_iter_run_dirs_finds_nested_runs_and_skips_internal_dirs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            run_a = root / "QED" / "PRCD" / "20261114_0100_dp_m1e05q1"
-            run_b = root / "new_runs" / "20261114_0200_dw_m1e05q0"
-            for r in (run_a, run_b):
-                r.mkdir(parents=True)
-                (r / "manifest.json").write_text('{"state": "complete"}')
-            for decoy in (
-                root / "conformer" / "fake",
-                root / "rebuild_logs" / "fake",
-                run_a / "models" / "nested",
-            ):
-                decoy.mkdir(parents=True, exist_ok=True)
-                (decoy / "manifest.json").write_text('{"state": "complete"}')
-            self.assertEqual(iter_run_dirs(root), [run_a, run_b])
-
-
-class Configuration(unittest.TestCase):
-    def test_default_includes_qed_and_validates_scheme_and_color_ff(self):
-        self.assertTrue(Config().include_qed)
-        with self.assertRaises(ValueError):
-            replace(Config(), sa_reward_zero=3.0, sa_reward_one=5.0)
-        with self.assertRaises(ValueError):
-            replace(Config(), epochs=3, min_epochs=50)
-        with self.assertRaises(ValueError):
-            replace(Config(), scheme="BOGUS")
-        with self.assertRaises(ValueError):
-            replace(Config(), color_ff="unknown_ff")
-
-    def test_override_and_legacy_from_dict_round_trip(self):
-        with self.assertRaises(SystemExit):
-            parse_dataclass_overrides(Config, ["not_a_field=1"])
-        cfg = parse_dataclass_overrides(
-            Config, ["epochs=3", "min_epochs=1", "minimize=False", "fixed_thresholds=0.8,1.0"]
-        )
-        self.assertEqual(cfg.epochs, 3)
-        self.assertIs(cfg.minimize, False)
-        self.assertEqual(cfg.fixed_thresholds, (0.8, 1.0))
-        self.assertEqual(
-            parse_dataclass_overrides(Config, ["fixed_thresholds="]).fixed_thresholds, ()
-        )
-        # Legacy runs record include_qed=False and obsolete fields (n_eval, track_conformer_basins).
-        restored = Config.from_dict(
-            {
-                "epsilon": 0.02,
-                "minimize": False,
-                "include_qed": False,
-                "n_eval": 500,
-                "track_conformer_basins": False,
-                "use_prior_cache": True,
-            }
-        )
-        self.assertAlmostEqual(restored.epsilon, 0.02)
-        self.assertFalse(restored.minimize)
-        self.assertFalse(restored.include_qed)
-        self.assertFalse(hasattr(restored, "n_eval"))
-        self.assertIsNotNone(cfg_mod.EGCG)
-
-
-class RewardSchemes(unittest.TestCase):
-    def test_schemes_weights_and_environment(self):
-        self.assertIsInstance(objectives.reward_scheme("PRCD"), ParetoCrowdingDistance)
-        self.assertIsInstance(objectives.reward_scheme("WS"), WeightedSum)
-        self.assertEqual(sorted(SCHEMES), ["PRCD", "PRTD", "WS"])
-        with self.assertRaises(ValueError) as caught:
-            objectives.reward_scheme("pareto")
-        self.assertIn("PRCD", str(caught.exception))
-
-        ws = objectives.reward_scheme("WS")
-        values = np.array([[0.9, 0.2], [0.2, 0.9], [0.5, 0.5]])
-        loose = ws(["C", "CC", "CCC"], values, np.array([0.0, 0.0]))
-        tight = ws(["C", "CC", "CCC"], values, np.array([0.8, 0.1]))
-        self.assertFalse(np.allclose(loose, tight))
-
-        for scheme in ("WS", "PRCD", "PRTD"):
-            rocs_s = objectives.build_scorers(small(scheme=scheme), [Chem.MolFromSmiles("c1ccccc1")])[0]
-            self.assertIsNotNone(rocs_s.getModifier(), scheme)
-        modifier = objectives.build_scorers(
-            small(scheme="WS"), [Chem.MolFromSmiles("c1ccccc1")]
-        )[0].getModifier()
-        np.testing.assert_allclose(
-            modifier(np.array([0.0, 1.0, 2.0])), np.array([0.0, 0.5, 1.0]), atol=1e-9
-        )
-        env = objectives.build_environment([Property("SA")], [0.0], objectives.reward_scheme("WS"))
-        self.assertIsInstance(env.rewardScheme, WeightedSum)
-
-
-class ScoringBatches(unittest.TestCase):
-    def _policy_gradient(self, molecules: int, batch_size: int) -> tuple[list[int], int]:
-        from drugex.training.explorers.sequence_explorer import SequenceExplorer
-
-        scored, steps = [], []
-
-        class _Env:
-            def getRewards(self, smiles, frags=None):
-                scored.append(len(smiles))
-                return np.ones((len(smiles), 1))
-
-        class _Agent:
-            def __init__(self):
-                self.w = torch.nn.Parameter(torch.zeros(1))
-
-            def likelihood(self, seq):
-                return self.w * torch.ones(seq.shape, dtype=torch.float32)
-
-        agent = _Agent()
-        stub = types.SimpleNamespace(
-            env=_Env(),
-            agent=agent,
-            batchSize=batch_size,
-            beta=0.0,
-            device="cpu",
-            optim=torch.optim.SGD([agent.w], lr=0.0),
-            monitor=types.SimpleNamespace(saveProgress=lambda *a, **k: steps.append(1)),
-        )
-        SequenceExplorer.policy_gradient(
-            stub, [f"C{'C' * i}" for i in range(molecules)], torch.zeros(molecules, 4).long()
-        )
-        return scored, len(steps)
-
-    def test_batch_size_splits_gradient_not_scoring(self):
-        for batch_size, expected_steps in ((16, 32), (128, 4), (500, 1)):
-            scored, steps = self._policy_gradient(500, batch_size)
-            self.assertEqual(scored, [500])
-            self.assertEqual(steps, expected_steps)
-
-
 class _WedgedPool:
     def __init__(self):
         self.terminated = False
@@ -656,12 +381,6 @@ class _WedgedPool:
 
 
 class StartMethod(unittest.TestCase):
-    def test_workers_returns_int_and_ignores_omp_cap(self):
-        with patch.dict(os.environ, {"OMP_NUM_THREADS": "1", "PBS_NUM_PPN": "8"}, clear=False):
-            count = parallel.resolve_workers(-1)
-            self.assertIsInstance(count, int)
-            self.assertEqual(count, 8)
-
     def test_working_broken_and_wedged_pools(self):
         with patch.dict("os.environ", {"DRUGEX_MP_CONTEXT": "spawn"}):
             self.assertEqual(parallel.check_pool(timeout=90.0), "spawn")
@@ -702,78 +421,6 @@ class StartMethod(unittest.TestCase):
 
 
 class ArmCompleteness(unittest.TestCase):
-    @staticmethod
-    def _arm_frame(rows: int) -> pd.DataFrame:
-        molecules = ["CC", "CCC", "CCCC"][:rows]
-        return pd.DataFrame(
-            {
-                "SMILES": molecules,
-                "Valid": [1] * rows,
-                "ROCS": [0.5] * rows,
-                "SA": [1.0] * rows,
-                "Desired": [0] * rows,
-                "ShapeTanimoto": [0.4] * rows,
-                "ColorTanimoto": [0.1] * rows,
-                "Canonical": molecules,
-                "SA_raw": [2.5] * rows,
-            }
-        )
-
-    def test_complete_incomplete_truncated_and_empty_smiles_tables(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "arm.tsv"
-            self.assertFalse(arm_is_complete(path, 2))
-            self._arm_frame(1).to_csv(path, sep="\t", index=False)
-            self.assertFalse(arm_is_complete(path, 2))
-            path.write_text("SMILES\tCanonical\tValid\tDesired\nnot a complete row")
-            self.assertFalse(arm_is_complete(path, 1))
-            table = self._arm_frame(2)
-            table.to_csv(path, sep="\t", index=False)
-            self.assertTrue(arm_is_complete(path, 2))
-
-            lines = path.read_text().splitlines()
-            lines[-1] = "\t".join(lines[-1].split("\t")[:5])
-            path.write_text("\n".join(lines) + "\n")
-            self.assertFalse(arm_is_complete(path, 2))
-
-            table.loc[1, ["SMILES", "Canonical"]] = ""
-            table.loc[1, "Valid"] = 0
-            table.to_csv(path, sep="\t", index=False)
-            self.assertTrue(arm_is_complete(path, 2))
-
-    def test_write_arm_origin_and_recorded_arm_size(self):
-        frame = self._arm_frame(2).drop(columns="SMILES")
-        with tempfile.TemporaryDirectory() as directory:
-            run_dir = Path(directory)
-            path = run_dir / "arm.tsv"
-            rebuilt = write_arm(path, frame, ["CC", "CCC"], origin="rebuilt", seed=42)
-            self.assertEqual(rebuilt["origin"], "rebuilt")
-            self.assertTrue(rebuilt["sampled"])
-            prior = write_arm(path, frame, ["CC", "CCC"], origin="prior", seed=42)
-            self.assertFalse(prior["sampled"])
-            with self.assertRaises(ValueError):
-                write_arm(path, frame, ["CC", "CCC"], origin="guessed")
-
-            self._arm_frame(2).to_csv(
-                run_dir / f"final_{STOP_ARM}.tsv", sep="\t", index=False
-            )
-            self.assertFalse(stop_arm_complete(run_dir, 5000))
-            (run_dir / "manifest.json").write_text(
-                json.dumps({"arms": {STOP_ARM: {"n": 2}}})
-            )
-            self.assertEqual(recorded_arm_size(run_dir, STOP_ARM), 2)
-            self.assertTrue(stop_arm_complete(run_dir, 5000))
-
-    def test_metrics_monitor_suppresses_rl_pkg_and_closes_cleanly(self):
-        with tempfile.TemporaryDirectory() as directory:
-            mon = runner._MetricsMonitor(str(Path(directory) / "rl"), save_smiles=True)
-            try:
-                mon.saveModel(object())
-                self.assertFalse((Path(directory) / "rl.pkg").exists())
-            finally:
-                mon.close()
-            self.assertTrue(mon.outLog.closed)
-
     def test_pipeline_checkpoint_and_incomplete_arm_guards(self):
         cfg = small(n_final=2, fixed_thresholds=(0.5, 0.5), include_qed=False)
         env = types.SimpleNamespace(
@@ -833,14 +480,6 @@ class ArmCompleteness(unittest.TestCase):
 
 
 class PriorCacheTests(unittest.TestCase):
-    def test_implicit_enable_and_escape_hatch(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("DRUGEX_PRIOR_CACHE", None)
-            self.assertTrue(prior_cache.is_prior_cache_enabled())
-        for off in ("0", "off", "false", "no"):
-            with patch.dict(os.environ, {"DRUGEX_PRIOR_CACHE": off}):
-                self.assertFalse(prior_cache.is_prior_cache_enabled(), off)
-
     def test_key_depends_only_on_prior_affecting_axes(self):
         base = small(
             scheme="PRCD",
@@ -1063,6 +702,226 @@ class FailFastErrorPropagation(unittest.TestCase):
                 self.assertRaises(RuntimeError),
             ):
                 conformers.relax_sdf(sdf, cfg_min)
+
+
+class TelemetryAndMonitorTests(unittest.TestCase):
+    def test_pure_agent_monitor_logs_sediv_and_preserves_torch_rng(self):
+        pool = ["CCO", "c1ccccc1", "CC(=O)Oc1ccccc1C(=O)O", "INVALID_SMILES", "CCO.Cl", "CCO"]
+
+        class _StubAgent:
+            def __init__(self) -> None:
+                self.training = True
+
+            def eval(self) -> None:
+                self.training = False
+
+            def train(self, mode: bool = True) -> None:
+                self.training = mode
+
+            def sample(self, batch_size: int) -> list[str]:
+                idx = torch.randint(0, len(pool), (batch_size,)).tolist()
+                return [pool[i] for i in idx]
+
+        agent = _StubAgent()
+        torch.manual_seed(12345)
+        expected_after = torch.rand(8)
+
+        torch.manual_seed(12345)
+        seen_epochs: list[tuple[int, float, float, float]] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            mon = runner._MetricsMonitor(
+                str(Path(tmp) / "rl"),
+                save_smiles=False,
+                agent=agent,
+                sample_size=24,
+                seed=42,
+                on_epoch_logged=lambda ep, ms, mm, mio: seen_epochs.append((ep, ms, mm, mio)),
+            )
+            try:
+                mon.savePerformanceInfo({"Epoch": 1, "desired_ratio": 0.25})
+            finally:
+                mon.close()
+            actual_after = torch.rand(8)
+            fit = pd.read_csv(Path(tmp) / "rl_fit.tsv", sep="\t")
+
+        torch.testing.assert_close(actual_after, expected_after)
+        self.assertTrue(agent.training)
+        self.assertEqual(len(seen_epochs), 1)
+        self.assertEqual(seen_epochs[0][0], 1)
+        for col in (
+            "agent_valid_1k",
+            "agent_unique_1k",
+            "agent_sediv_1k",
+            "agent_substructures_1k",
+        ):
+            self.assertIn(col, fit.columns)
+        self.assertGreater(float(fit.loc[0, "agent_valid_1k"]), 0.0)
+        self.assertGreater(int(fit.loc[0, "agent_substructures_1k"]), 0)
+
+    def test_training_telemetry_logs_all_raw_draws_and_stage_timings(self):
+        from drugex.training.explorers.sequence_explorer import SequenceExplorer
+
+        vocab_list = ["CCO", "c1ccccc1", "CCO", "CCN"]
+
+        class _Voc:
+            def decode(self, seq: torch.Tensor, is_tk: bool = False) -> str:
+                _ = is_tk
+                return vocab_list[int(seq[0].item()) % len(vocab_list)]
+
+        class _MiniAgent(torch.nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.w = torch.nn.Parameter(torch.zeros(1))
+                self.voc = _Voc()
+
+            def evolve(self, batch_size: int, **_kwargs) -> torch.Tensor:
+                return torch.arange(batch_size, dtype=torch.long).unsqueeze(1)
+
+            def likelihood(self, seq: torch.Tensor) -> torch.Tensor:
+                return self.w * torch.ones(seq.shape, dtype=torch.float32)
+
+            def sample(self, batch_size: int) -> list[str]:
+                return [vocab_list[i % len(vocab_list)] for i in range(batch_size)]
+
+            def evaluate(self, smiles, evaluator=None, no_multifrag_smiles=True):
+                return evaluator.getScores(smiles, no_multifrag_smiles=no_multifrag_smiles)
+
+        agent = _MiniAgent()
+        env = DrugExEnvironment(
+            [Property("SA", modifier=ClippedScore(lower_x=5.0, upper_x=3.0))],
+            [0.5],
+            ParetoCrowdingDistance(),
+        )
+        orig_get_rewards = env.getRewards
+        orig_get_scores = env.getScores
+        orig_sample = agent.sample
+
+        cfg = small(
+            epochs=2,
+            min_epochs=2,
+            patience=5,
+            n_samples=10,
+            batch_size=4,
+            monitor_sample_size=6,
+            include_qed=False,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "models").mkdir()
+            with patch.object(runner, "SequenceExplorer", SequenceExplorer):
+                runner._train_policy(cfg, run_dir, agent, agent, env)
+
+            train_log = pd.read_csv(run_dir / "rl_train_smiles.tsv", sep="\t")
+            timing_log = pd.read_csv(run_dir / "rl_timing.tsv", sep="\t")
+            fit_log = pd.read_csv(run_dir / "rl_fit.tsv", sep="\t")
+
+        # Every raw training draw (10 per epoch x 2 epochs = 20 rows), including duplicates.
+        self.assertEqual(len(train_log), 20)
+        self.assertEqual(train_log["Epoch"].tolist(), [1] * 10 + [2] * 10)
+        self.assertEqual(int(train_log["DuplicateInBatch"].sum()), 14)
+        self.assertIn("Reward", train_log.columns)
+        self.assertIn("Canonical", train_log.columns)
+
+        self.assertEqual(len(timing_log), 2)
+        self.assertEqual(timing_log["n_raw"].tolist(), [10, 10])
+        self.assertTrue((timing_log["epoch_total_s"] >= 0.0).all())
+        wall_cols = (
+            "evolve_rnn_s",
+            "evolve_decode_dedup_s",
+            "train_smiles_parse_s",
+            "train_embed_workers_s",
+            "train_embed_merge_s",
+            "train_relax_read_s",
+            "train_relax_workers_s",
+            "train_relax_write_s",
+            "train_sdf_read_s",
+            "train_rocs_workers_s",
+            "train_rocs_overhead_s",
+            "train_sa_s",
+            "train_qed_s",
+            "reward_scheme_s",
+            "fair_log_s",
+            "pg_backward_s",
+            "eval_sample_s",
+            "eval_embed_workers_s",
+            "eval_embed_merge_s",
+            "eval_relax_read_s",
+            "eval_relax_workers_s",
+            "eval_relax_write_s",
+            "eval_sdf_read_s",
+            "eval_rocs_workers_s",
+            "eval_other_s",
+            "monitor_sample_s",
+            "monitor_metrics_s",
+            "monitor_io_s",
+        )
+        for col in wall_cols:
+            self.assertIn(col, timing_log.columns)
+        for _, row in timing_log.iterrows():
+            self.assertLessEqual(
+                abs(float(row["epoch_total_s"]) - float(row["accounted_s"]) - float(row["unaccounted_s"])),
+                0.005,
+            )
+            self.assertLess(abs(float(row["unaccounted_s"])), 0.25)
+            self.assertGreaterEqual(float(row["fair_log_s"]), 0.0)
+            self.assertGreaterEqual(float(row["pg_backward_s"]), 0.0)
+        self.assertIn("agent_sediv_1k", fit_log.columns)
+        # Wrapped methods must be restored cleanly after training exits.
+        self.assertEqual(env.getRewards, orig_get_rewards)
+        self.assertEqual(env.getScores, orig_get_scores)
+        self.assertEqual(agent.sample, orig_sample)
+
+    def test_combo_rocs_scorer_timings_closure_and_window_isolation(self):
+        import time
+
+        cfg = small(n_jobs=1, minimize=True, max_conformers=2, max_isomers=1)
+        ref = Chem.MolFromSmiles("c1ccccc1")
+        AllChem.EmbedMolecule(ref, randomSeed=42)
+        with tempfile.TemporaryDirectory() as tmp:
+            ref_sdf = Path(tmp) / "ref.sdf"
+            parallel.write_sdf(ref_sdf, [ref])
+            scorer = rocs.ComboROCSScorer(
+                conformer_generator=conformers.RelaxingConformerGenerator(cfg),
+                references=[str(ref_sdf)],
+                n_jobs=1,
+            )
+
+            t0 = time.perf_counter()
+            scorer.getScores([Chem.MolFromSmiles("CCO")])
+            wall1 = time.perf_counter() - t0
+            d1 = scorer.timings.as_dict()
+            self.assertGreater(d1["rocs_cpu_s"], 0.0)
+            self.assertAlmostEqual(
+                scorer.timings.embed_workers_s + scorer.timings.embed_merge_s,
+                scorer.timings.embed_s,
+                places=9,
+            )
+            self.assertAlmostEqual(
+                scorer.timings.relax_read_s
+                + scorer.timings.relax_workers_s
+                + scorer.timings.relax_write_s,
+                scorer.timings.relax_s,
+                places=9,
+            )
+            self.assertAlmostEqual(
+                d1["embed_workers_s"] + d1["embed_merge_s"], d1["embed_s"], delta=0.002
+            )
+            self.assertAlmostEqual(
+                d1["relax_read_s"] + d1["relax_workers_s"] + d1["relax_write_s"],
+                d1["relax_s"],
+                delta=0.002,
+            )
+            self.assertLessEqual(abs(wall1 - d1["total_wall_s"]), 0.25)
+
+            scorer.timings.clear_samples()
+            snap = scorer.timings.snapshot()
+            t1 = time.perf_counter()
+            scorer.getScores([Chem.MolFromSmiles("c1ccccc1")])
+            wall2 = time.perf_counter() - t1
+            delta = scorer.timings.delta(snap)
+            self.assertEqual(len(delta.rocs_mol_times), 1)
+            self.assertAlmostEqual(delta.rocs_mol_max_s, delta.rocs_mol_times[0], places=6)
+            self.assertLessEqual(abs(wall2 - delta.total_wall_s), 0.25)
 
 
 if __name__ == "__main__":

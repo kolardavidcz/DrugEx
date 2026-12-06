@@ -6,6 +6,7 @@ import logging
 import math
 import multiprocessing
 import os
+import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar
@@ -149,17 +150,19 @@ def write_sdf(path: Path, records: Iterable[Chem.Mol]) -> int:
     return unwritable
 
 
-def _embed_shard(task: tuple[int, list[str], dict[str, Any], str]) -> tuple[int, str]:
-    """Embed one SMILES shard in a worker process and return ``(offset, sdf_path)``."""
+def _embed_shard(task: tuple[int, list[str], dict[str, Any], str]) -> tuple[int, str, float]:
+    """Embed one SMILES shard in a worker process and return ``(offset, sdf_path, elapsed_s)``."""
     offset, smiles, kwargs, out_dir = task
     shard = Path(out_dir) / f"shard_{offset}"
     shard.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
     produced = Path(
         RDKitConformerGenerator(**{**kwargs, "num_threads": 1}).genConformers(smiles, str(shard))
     )
+    elapsed_s = time.perf_counter() - t0
     if not produced.is_file() or not produced.stat().st_size:
-        return offset, ""
-    return offset, str(produced)
+        return offset, "", elapsed_s
+    return offset, str(produced), elapsed_s
 
 
 def _rebase_mol_name(mol: Chem.Mol, offset: int) -> Chem.Mol:
@@ -178,32 +181,61 @@ def parallel_embed(
     n_jobs: int,
     native_kwargs: dict[str, Any],
     serial: Callable[[], str | Path],
+    stats_out: dict[str, Any] | None = None,
 ) -> Path:
     """Shard ETKDGv3 embedding across workers and rebase molecule indices during parent merge."""
     count = resolve_workers(n_jobs)
     if not pool_can_run(count, sum(1 for s in smiles_list if s), min_items=8):
-        return Path(serial())
+        t0 = time.perf_counter()
+        out = Path(serial())
+        dt = time.perf_counter() - t0
+        if stats_out is not None:
+            stats_out.update(
+                {
+                    "workers_s": dt,
+                    "merge_s": 0.0,
+                    "cpu_s": dt,
+                    "shard_times": [dt],
+                    "n_workers": 1,
+                }
+            )
+        return out
 
     size = math.ceil(len(smiles_list) / count)
     shards = [
         (offset, smiles_list[offset : offset + size], native_kwargs, str(out_dir))
         for offset in range(0, len(smiles_list), size)
     ]
+    t_pool = time.perf_counter()
     try:
         with pool_context().Pool(count) as pool:
             produced = pool.map(_embed_shard, shards)
     except Exception as error:
         logger.error("parallel embedding failed (%s); aborting", error)
         raise RuntimeError(f"parallel embedding failed: {error}") from error
+    workers_s = time.perf_counter() - t_pool
 
     combined = Path(out_dir) / "conformers.sdf"
+    t_merge = time.perf_counter()
     write_sdf(
         combined,
         (
             _rebase_mol_name(mol, offset)
-            for offset, path in produced
+            for offset, path, _ in produced
             if path
             for mol in read_sdf(Path(path))
         ),
     )
+    merge_s = time.perf_counter() - t_merge
+    shard_times = [dt for _, _, dt in produced]
+    if stats_out is not None:
+        stats_out.update(
+            {
+                "workers_s": workers_s,
+                "merge_s": merge_s,
+                "cpu_s": sum(shard_times),
+                "shard_times": shard_times,
+                "n_workers": min(count, len(shards)),
+            }
+        )
     return combined

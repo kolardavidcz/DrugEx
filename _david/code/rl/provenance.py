@@ -32,6 +32,8 @@ ARTIFACTS = {
     f"final_{STOP_ARM}.tsv": "Samples from the policy at the epoch training stopped",
     "rl_fit.tsv": "Per-epoch training diagnostics",
     "rl_smiles.tsv": "Scored held-out evaluation samples by epoch",
+    "rl_train_smiles.tsv": "Every molecule generated and scored during training epochs (FAIR)",
+    "rl_timing.tsv": "Per-epoch wall-clock stage breakdown",
     "reference.sdf": "Reference conformer bank",
     "config.json": "Resolved configuration and final summary",
     f"models/{STOP_ARM}.pkg": "Policy checkpoint saved at stop",
