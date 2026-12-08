@@ -26,6 +26,8 @@ SCHEMES = {
 }
 #: Supported RDKit 3D colour force-field profiles.
 COLOR_FFS = ("default", "fdef", "oe_mills_dean")
+#: Supported Tanimoto distance aggregation modes for ``ParetoTanimotoDistance`` (``PRTD``).
+PRTD_METRICS = ("min", "mean", "mutual")
 #: Published TanimotoCombo ceiling [0, 2]; rewards are scaled onto [0, 1].
 ROCS_PUBLISHED_MAX = 2.0
 #: Objectives scored from 2D structure alone (reference value can stand in for a prior percentile).
@@ -42,6 +44,7 @@ class Config:
 
     # Primary thesis experiment axes
     scheme: str = "PRCD"  # PRCD | PRTD | WS
+    prtd_distance_metric: str = "min"  # min | mean | mutual (used when scheme == "PRTD")
     epsilon: float = 0.1  # per-token probability of mutating from the frozen prior
     include_qed: bool = True  # include QED alongside ROCS and SA (prevents PAINS/polyphenol hacking)
     color_ff: str = "fdef"  # default | fdef | oe_mills_dean
@@ -85,6 +88,11 @@ class Config:
     def __post_init__(self) -> None:
         if self.scheme not in SCHEMES:
             raise ValueError(f"unknown scheme {self.scheme!r}; expected one of {sorted(SCHEMES)}")
+        if self.prtd_distance_metric not in PRTD_METRICS:
+            raise ValueError(
+                f"unknown prtd_distance_metric {self.prtd_distance_metric!r}; "
+                f"expected one of {PRTD_METRICS}"
+            )
         if self.color_ff not in COLOR_FFS:
             raise ValueError(f"unknown color_ff {self.color_ff!r}; expected one of {COLOR_FFS}")
         if self.dielectric_model not in (1, 2):

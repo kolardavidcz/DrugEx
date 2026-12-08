@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 import time
+import weakref
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -16,7 +17,13 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdShapeAlign
 
-from _david.code.rl.parallel import SCORE_CHUNK, pool_can_run, resolve_workers
+from _david.code.rl.conformers import RelaxingConformerGenerator
+from _david.code.rl.parallel import (
+    SCORE_CHUNK,
+    pool_can_run,
+    resolve_workers,
+    use_double_precision_pickling,
+)
 from _david.code.rl.telemetry import ScorerTimings
 from drugex.training.scorers.parallel import (
     ScoreTimeout,
@@ -164,7 +171,24 @@ class PoseSearch:
 _SEARCH: PoseSearch | None = None
 
 
+def _shutdown_pool(pool: Any, *, terminate: bool = False) -> None:
+    """Safely close or terminate a worker pool (tolerates lightweight test doubles)."""
+    action = getattr(pool, "terminate" if terminate else "close", None)
+    if callable(action):
+        try:
+            action()
+        except Exception:
+            logger.debug("pool shutdown action failed", exc_info=True)
+    join = getattr(pool, "join", None)
+    if callable(join):
+        try:
+            join()
+        except Exception:
+            logger.debug("pool join failed", exc_info=True)
+
+
 def _worker_init(search: PoseSearch) -> None:
+    use_double_precision_pickling()
     global _SEARCH
     _SEARCH = search
 
@@ -211,6 +235,52 @@ class ComboROCSScorer(RDKitROCSScorer):
             prepare_reference(ref, use_colors=self.use_colors, color_ff=self.color_ff)
             for ref in self.reference_mols
         ]
+        self._search = PoseSearch(
+            self._prepared_refs,
+            self.group_to_indices,
+            self.alignment_shape_weight,
+            self.use_colors,
+            self.color_ff,
+            refs_prepared=True,
+        )
+        self._pool: Any = None
+        self._pool_workers: int = 0
+        self._pool_finalizer: weakref.finalize | None = None
+
+    def _acquire_pool(self, worker_count: int) -> Any:
+        """Lazily create or reuse a persistent worker pool initialized with ``self._search``."""
+        if self._pool is not None and self._pool_workers == worker_count:
+            return self._pool
+        if self._pool is not None:
+            self.close()
+        use_double_precision_pickling()
+        pool = pool_context().Pool(worker_count, _worker_init, (self._search,))
+        self._pool = pool
+        self._pool_workers = worker_count
+        self._pool_finalizer = weakref.finalize(self, _shutdown_pool, pool, terminate=True)
+        return pool
+
+    def close(self) -> None:
+        """Gracefully close and join any persistent worker pool owned by this scorer."""
+        pool, finalizer = self._pool, self._pool_finalizer
+        self._pool = None
+        self._pool_workers = 0
+        self._pool_finalizer = None
+        if finalizer is not None:
+            finalizer.detach()
+        if pool is not None:
+            _shutdown_pool(pool, terminate=False)
+
+    def _abort_pool(self) -> None:
+        """Immediately terminate and discard a broken worker pool so later calls do not hang."""
+        pool, finalizer = self._pool, self._pool_finalizer
+        self._pool = None
+        self._pool_workers = 0
+        self._pool_finalizer = None
+        if finalizer is not None:
+            finalizer.detach()
+        if pool is not None:
+            _shutdown_pool(pool, terminate=True)
 
     def _score_chunk(self, unique_smiles: list[str]) -> tuple[np.ndarray, dict[int, tuple[float, float]]]:
         num_groups = len(self.group_to_indices)
@@ -218,9 +288,31 @@ class ComboROCSScorer(RDKitROCSScorer):
         by_id: dict[int, tuple[float, float]] = {}
         t_chunk = time.perf_counter()
 
+        worker_count = resolve_workers(self.n_jobs)
+        use_pool = pool_can_run(worker_count, len(unique_smiles), min_items=8)
+        active_pool = None
+        if use_pool:
+            try:
+                active_pool = self._acquire_pool(worker_count)
+            except Exception as error:
+                self._abort_pool()
+                logger.error("parallel ROCS pool startup failed (%s); aborting", error)
+                raise RuntimeError(f"parallel ROCS pool startup failed: {error}") from error
+
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             t_gen = time.perf_counter()
-            conf_file = self.conformer_generator.genConformers(unique_smiles, tmpdir)
+            if active_pool is not None and isinstance(
+                self.conformer_generator, RelaxingConformerGenerator
+            ):
+                try:
+                    conf_file = self.conformer_generator.genConformers(
+                        unique_smiles, tmpdir, pool=active_pool
+                    )
+                except Exception:
+                    self._abort_pool()
+                    raise
+            else:
+                conf_file = self.conformer_generator.genConformers(unique_smiles, tmpdir)
             gen_wall = time.perf_counter() - t_gen
             embed_stats = getattr(self.conformer_generator, "last_embed_stats", None)
             relax_stats = getattr(self.conformer_generator, "last_relax_stats", None)
@@ -253,7 +345,6 @@ class ComboROCSScorer(RDKitROCSScorer):
             sdf_read_s = time.perf_counter() - t_read
 
         n_confs = sum(len(confs) for confs in conformers_by_mol.values())
-        worker_count = resolve_workers(self.n_jobs)
         self.timings.embed_workers_s += emb_w
         self.timings.embed_merge_s += emb_m
         self.timings.embed_cpu_s += emb_cpu
@@ -275,25 +366,18 @@ class ComboROCSScorer(RDKitROCSScorer):
             self.timings.rocs_overhead_s += max(0.0, chunk_wall - known)
             return scores, by_id
 
-        search = PoseSearch(
-            self._prepared_refs,
-            self.group_to_indices,
-            self.alignment_shape_weight,
-            self.use_colors,
-            self.color_ff,
-            refs_prepared=True,
-        )
         tasks = [(mol_id, conformers_by_mol.get(mol_id, [])) for mol_id in range(len(unique_smiles))]
         t_rocs = time.perf_counter()
-        if pool_can_run(worker_count, len(unique_smiles), min_items=8):
+        if active_pool is not None:
+            tasks_lpt = sorted(tasks, key=lambda item: len(item[1]), reverse=True)
             try:
-                with pool_context().Pool(worker_count, _worker_init, (search,)) as pool:
-                    results = pool.map(_worker_score, tasks)
+                results = active_pool.map(_worker_score, tasks_lpt, chunksize=1)
             except Exception as error:
+                self._abort_pool()
                 logger.error("parallel ROCS failed (%s); aborting", error)
                 raise RuntimeError(f"parallel ROCS failed: {error}") from error
         else:
-            results = [(mol_id, *search.best_timed(confs)) for mol_id, confs in tasks]
+            results = [(mol_id, *self._search.best_timed(confs)) for mol_id, confs in tasks]
         rocs_workers_s = time.perf_counter() - t_rocs
 
         mol_times = [dt for _, _, dt, _ in results]

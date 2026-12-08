@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import tempfile
 import types
@@ -10,12 +11,13 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem
+from rdkit import Chem, DataStructs
 
 from _david.code.analysis import (
     _helpers as analysis_helpers,
 )
 from _david.code.analysis import (
+    collapse,
     diversity,
     metrics,
     scorecard,
@@ -137,6 +139,64 @@ class DiversityProfile(unittest.TestCase):
         )
         self.assertEqual(thumb["stop"]["desired"], [0, 1, 0])
 
+    def test_circles_invariants_diverse_leads_and_v3_upgrade(self):
+        # 5 molecules: 2 close benzene/toluene homologs + 3 distinct scaffolds, mixed Desired flags
+        rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
+        rows = [
+            ("c1ccccc1C(=O)Nc1ccccc1", 1, 1, 1.40),
+            ("c1ccccc1C(=O)Nc1ccc(C)cc1", 1, 1, 1.35),  # near sibling (Tc >= 0.40 with row 0)
+            ("COc1ccc(C(=O)N2CCOCC2)cc1", 1, 1, 1.25),
+            ("c1ccc2ccccc2c1C(=O)O", 1, 1, 1.15),
+            ("c1ccncc1NC(=O)C1CCCCC1", 1, 0, 1.10),
+        ]
+        df = pd.DataFrame(rows, columns=["SMILES", "Valid", "Desired", rocs_col]).assign(
+            Canonical=[Chem.MolToSmiles(Chem.MolFromSmiles(r[0])) for r in rows]
+        )
+        uniques = diversity.ArmUniques(df)
+        c_all, c_des = diversity._circles_for_arm(uniques)
+        self.assertLessEqual(c_des, c_all)
+        self.assertLessEqual(c_all, len(uniques))
+        sc_summary, _ = scorecard.evaluate_arm("arm", df, return_clean_table=False)
+        self.assertEqual(c_all, sc_summary["circles_all"])
+
+        diverse_top = collapse._best_desired_molecules(df, rocs_col, 1.0, count=5)
+        self.assertEqual(diverse_top[0], collapse._lead_molecule(df, rocs_col, 1.0))
+        rocs_vals = [entry["rocs"] for entry in diverse_top]
+        self.assertEqual(rocs_vals, sorted(rocs_vals, reverse=True))
+        fps = [analysis_helpers.morgan_fp(Chem.MolFromSmiles(e["smiles"])) for e in diverse_top]
+        for i in range(len(fps)):
+            for j in range(i + 1, len(fps)):
+                self.assertLess(DataStructs.TanimotoSimilarity(fps[i], fps[j]), 0.40)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run_v3"
+            (run_dir / "cache_stats").mkdir(parents=True)
+            df.to_csv(run_dir / diversity.PRIOR_ARM, sep="\t", index=False)
+            df.iloc[:4].to_csv(run_dir / diversity.STOP_ARM, sep="\t", index=False)
+            v3_payload = {
+                "version": 3,
+                "sources": diversity._sources(run_dir),
+                "arms": {
+                    "prior": {"internal_diversity": 0.777},
+                    "stop": {"internal_diversity": 0.654},
+                },
+                "cross": {"novelty_rate": 0.5},
+                "thumb": {"sentinel": 123},
+            }
+            (run_dir / "cache_stats" / "diversity.json").write_text(
+                json.dumps(v3_payload), encoding="utf-8"
+            )
+            upgraded = diversity.ensure_profile(run_dir)
+            self.assertIsNotNone(upgraded)
+            self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
+            self.assertEqual(upgraded["arms"]["stop"]["internal_diversity"], 0.654)
+            self.assertEqual(upgraded["thumb"], {"sentinel": 123})
+            self.assertEqual(upgraded["arms"]["prior"]["circles_all"], c_all)
+            self.assertEqual(upgraded["arms"]["prior"]["circles_desired"], c_des)
+            stop_all, stop_des = diversity._circles_for_arm(diversity.ArmUniques(df.iloc[:4]))
+            self.assertEqual(upgraded["arms"]["stop"]["circles_all"], stop_all)
+            self.assertEqual(upgraded["arms"]["stop"]["circles_desired"], stop_des)
+
 
 class Tier1Scorecard(unittest.TestCase):
     def test_split_medchem_flags_and_consecutive_rotb(self):
@@ -227,6 +287,45 @@ class Tier1Scorecard(unittest.TestCase):
         )
         self.assertGreater(float(ci_df.loc[0, "mean_boot_win_pct"]), 95.0)
         self.assertEqual(float(win_df.loc[0, "vs_arm_a"]), 50.0)
+
+    def test_dual_mode_circles_member_promotion_and_waterfall_conservation(self):
+        # Circle 1: high-ROCS catechol (fails PAINS_B) + close clean O-methyl sibling (Tc >= 0.40) -> rescued!
+        # Circle 2: distinct clean benzamide -> centroid_clean
+        # Circle 3: standalone catechol with no clean sibling -> all_flagged
+        dirty_cent = "Oc1cc(C(=O)Nc2ccc(F)cc2)ccc1O"
+        clean_sib = "COc1cc(C(=O)Nc2ccc(F)cc2)ccc1OC"
+        clean_other = "COc1ccc(C(=O)N2CCOCC2)cc1"
+        dirty_solo = "Oc1ccc(CCc2ccncc2)cc1O"
+        frame = pd.DataFrame(
+            {
+                "SMILES": [dirty_cent, clean_sib, clean_other, dirty_solo],
+                "Valid": [1, 1, 1, 1],
+                "Desired": [1, 1, 1, 1],
+                "ROCS": [1.30, 1.20, 1.15, 1.10],
+                "QED": [0.75, 0.85, 0.84, 0.72],
+                "SA_raw": [2.2, 2.1, 1.9, 2.3],
+            }
+        )
+        mode_a, mode_b, wf = scorecard.select_dual_mode_series(
+            frame, cluster_sim=0.40, filter_profile="tiered"
+        )
+        self.assertEqual(len(mode_a), 4)
+        n_a = int(mode_a["is_centroid"].sum())
+        self.assertEqual(n_a, 3)
+        statuses = mode_b["circle_status"].value_counts().to_dict()
+        self.assertEqual(statuses.get("centroid_clean"), 1)
+        self.assertEqual(statuses.get("member_promoted"), 1)
+        self.assertEqual(statuses.get("all_flagged"), 1)
+        promoted = mode_b[mode_b["circle_status"] == "member_promoted"].iloc[0]
+        self.assertEqual(int(promoted["promoted_from_rank"]), 2)
+        self.assertEqual(promoted["Canonical"], Chem.MolToSmiles(Chem.MolFromSmiles(clean_sib)))
+        wf_map = dict(zip(wf["stage"], wf["count"], strict=True))
+        self.assertEqual(
+            wf_map["modeB_centroid_clean"]
+            + wf_map["modeB_member_promoted"]
+            + wf_map["modeB_all_flagged_circles"],
+            wf_map["modeA_unfiltered_circles"],
+        )
 
 
 if __name__ == "__main__":

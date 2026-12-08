@@ -181,6 +181,43 @@ class Relaxation(unittest.TestCase):
                 np.array(poses), np.array(par[name]), atol=1e-12, err_msg=name
             )
 
+    def test_parallel_embedding_multi_isomer_is_bit_identical_to_serial(self):
+        smiles = [
+            "CC(C)C(N)C(=O)NC(Cc1ccccc1)C(=O)O",  # 2 stereocenters -> 4 isomers
+            "C1CC2CCC1C2",  # bridged bicyclic
+            "not_a_smiles",  # invalid
+            "C" * 60,  # exceeds max_atoms (50)
+            "CC(O)CC(N)C",  # 2 stereocenters -> 4 isomers
+            "CC(=O)Nc1ccccc1",
+            "CCOC(=O)C(C)O",
+            "CN1CCCC1C(=O)O",
+            "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+            "c1ccc2c(c1)ccc(O)c2",
+        ]
+        cfg = replace(small(), max_conformers=4, max_isomers=4, minimize=False)
+
+        def embed(n_jobs):
+            with tempfile.TemporaryDirectory() as directory:
+                generator = conformers.RelaxingConformerGenerator(replace(cfg, n_jobs=n_jobs))
+                path = Path(generator.genConformers(smiles, directory))
+                raw_sdf = path.read_text(encoding="utf-8")
+                coords = {}
+                for mol in parallel.read_sdf(path):
+                    coords.setdefault(mol.GetProp("_Name"), []).append(
+                        mol.GetConformer().GetPositions()
+                    )
+                return raw_sdf, coords
+
+        serial_sdf, serial_coords = embed(1)
+        par_sdf, par_coords = embed(4)
+        self.assertTrue(any("+1" in name for name in serial_coords))
+        self.assertEqual(par_sdf, serial_sdf)
+        self.assertEqual(set(par_coords), set(serial_coords))
+        for name, poses in serial_coords.items():
+            np.testing.assert_allclose(
+                np.array(poses), np.array(par_coords[name]), atol=0, err_msg=name
+            )
+
     def test_unconverged_and_faulting_conformers_survive_with_energy_recorded(self):
         mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
         AllChem.EmbedMolecule(mol, randomSeed=0xC0FFEE)
@@ -295,7 +332,7 @@ class Rocs(unittest.TestCase):
             references=str(path),
             score_type="TanimotoCombo",
             color_ff=cfg.color_ff,
-            n_jobs=1,
+            n_jobs=cfg.n_jobs,
             show_progress=False,
             alignment_shape_weight=0.5,
             **changes,
@@ -356,6 +393,73 @@ class Rocs(unittest.TestCase):
             total = np.asarray(split["ShapeTanimoto"]) + np.asarray(split["ColorTanimoto"])
             combo = frame[scorer.getKey()[0]].to_numpy(dtype=float)
             np.testing.assert_allclose(total, combo, atol=1e-9)
+
+    def test_persistent_pool_reuses_workers_and_matches_serial_bit_for_bit(self):
+        batch_a = [
+            "CCO",
+            "CCN",
+            "CC(O)CC",
+            "c1ccccc1O",
+            "CC(=O)Nc1ccccc1",
+            "CCOC(=O)C",
+            "CN1CCCC1",
+            "CC(C)Cc1ccccc1",
+            "CCCCO",
+            "not_a_smiles",
+        ]
+        batch_b = [
+            "CC(O)CC(N)C",
+            "C1CC2CCC1C2",
+            "CCC(=O)O",
+            "c1ccncc1",
+            "COc1ccccc1",
+            "CCN(CC)CC",
+            "CC(C)O",
+            "CC(=O)OC",
+            "Cc1ccccc1O",
+            "CCCCl",
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            cfg, path = self._bank(directory)
+            cfg_ser = replace(cfg, minimize=True, max_conformers=3, max_isomers=2, n_jobs=1)
+            cfg_par = replace(cfg_ser, n_jobs=4)
+
+            serial_scorer = self._scorer(cfg_ser, path)
+            ser_a = serial_scorer.getScores(batch_a)
+            ser_comp_a = dict(serial_scorer.components)
+            ser_b = serial_scorer.getScores(batch_b)
+            ser_comp_b = dict(serial_scorer.components)
+
+            real_ctx = rocs.pool_context()
+            counts = {"rocs": 0, "parallel": 0}
+
+            class _SpyContext:
+                def __init__(self, key):
+                    self._key = key
+
+                def Pool(self, *args, **kwargs):
+                    counts[self._key] += 1
+                    return real_ctx.Pool(*args, **kwargs)
+
+            par_scorer = self._scorer(cfg_par, path)
+            try:
+                with (
+                    patch.object(rocs, "pool_context", return_value=_SpyContext("rocs")),
+                    patch.object(parallel, "pool_context", return_value=_SpyContext("parallel")),
+                ):
+                    par_a = par_scorer.getScores(batch_a)
+                    par_comp_a = dict(par_scorer.components)
+                    par_b = par_scorer.getScores(batch_b)
+                    par_comp_b = dict(par_scorer.components)
+            finally:
+                par_scorer.close()
+
+        self.assertEqual(counts["rocs"], 1)
+        self.assertEqual(counts["parallel"], 0)
+        np.testing.assert_allclose(par_a, ser_a, atol=0)
+        np.testing.assert_allclose(par_b, ser_b, atol=0)
+        self.assertEqual(par_comp_a, ser_comp_a)
+        self.assertEqual(par_comp_b, ser_comp_b)
 
 class _WedgedPool:
     def __init__(self):
@@ -502,6 +606,15 @@ class PriorCacheTests(unittest.TestCase):
             color_ff="default",
         )
         self.assertEqual(prior_cache.prior_cache_key(base), prior_cache.prior_cache_key(other_rl))
+        for metric in ("min", "mean", "mutual"):
+            prtd_cfg = replace(base, scheme="PRTD", prtd_distance_metric=metric)
+            self.assertEqual(prior_cache.prior_cache_key(base), prior_cache.prior_cache_key(prtd_cfg))
+            self.assertEqual(
+                objectives.reward_scheme("PRTD", prtd_distance_metric=metric).distance_metric,
+                metric,
+            )
+        with self.assertRaises(ValueError):
+            objectives.reward_scheme("PRTD", prtd_distance_metric="bogus")
         for mutated in (
             replace(base, minimize=False),
             replace(base, color_ff="fdef"),
@@ -814,6 +927,8 @@ class TelemetryAndMonitorTests(unittest.TestCase):
             train_log = pd.read_csv(run_dir / "rl_train_smiles.tsv", sep="\t")
             timing_log = pd.read_csv(run_dir / "rl_timing.tsv", sep="\t")
             fit_log = pd.read_csv(run_dir / "rl_fit.tsv", sep="\t")
+            probe_ep1 = pd.read_csv(run_dir / "eval_probes" / "epoch_001.tsv", sep="\t")
+            probe_ep2 = pd.read_csv(run_dir / "eval_probes" / "epoch_002.tsv", sep="\t")
 
         # Every raw training draw (10 per epoch x 2 epochs = 20 rows), including duplicates.
         self.assertEqual(len(train_log), 20)
@@ -821,6 +936,11 @@ class TelemetryAndMonitorTests(unittest.TestCase):
         self.assertEqual(int(train_log["DuplicateInBatch"].sum()), 14)
         self.assertIn("Reward", train_log.columns)
         self.assertIn("Canonical", train_log.columns)
+        self.assertEqual(list(probe_ep1.columns), ["Epoch", "DrawIdx", "SMILES", "Canonical", "Valid"])
+        self.assertEqual(len(probe_ep1), 6)
+        self.assertEqual(len(probe_ep2), 6)
+        self.assertEqual(probe_ep1["Epoch"].unique().tolist(), [1])
+        self.assertEqual(probe_ep2["Epoch"].unique().tolist(), [2])
 
         self.assertEqual(len(timing_log), 2)
         self.assertEqual(timing_log["n_raw"].tolist(), [10, 10])

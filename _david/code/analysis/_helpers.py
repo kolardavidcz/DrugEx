@@ -211,6 +211,8 @@ def provenance_tag(config: dict[str, Any] | None, reference: Path | None = None)
     max_c = config.get("max_conformers", "?")
     max_iso = config.get("max_isomers", "?")
     scheme = config.get("reward_scheme") or config.get("scheme", "PRCD")
+    if config.get("scheme") == "PRTD" or scheme == "ParetoTanimotoDistance":
+        scheme = f"{scheme}[{config.get('prtd_distance_metric', 'min')}]"
     eps = config.get("epsilon", 0.0)
     return (
         f"color_ff={color_ff} · alignment_shape_weight={weight:g} · ref_bank={n_refs} · "

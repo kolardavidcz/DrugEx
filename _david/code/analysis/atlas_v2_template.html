@@ -286,6 +286,8 @@
   .mol svg { width:100%; height:auto; display:block; }
   .mol .meta { font-size:10px; color:var(--text-muted); overflow-wrap:anywhere; margin-top:4px; }
   footer { margin-top:24px; color:var(--text-soft); font-size:11.5px; }
+  svg.rdmol path[stroke] { fill:none; fill-rule:evenodd; stroke-linecap:butt; stroke-linejoin:miter; }
+  svg.rdmol path[stroke]:not([stroke-width]) { stroke-width:2px; }
 </style>
 </head>
 <body>
@@ -363,6 +365,8 @@
       <h4>Best Runs By</h4>
       <select id="rank-criterion" title="Criterion used for #1–#5 per-family medals (enumerated from currently filtered runs) across Tree, Map, Highlights & Table">
         <option value="desired">Desired Ratio (stop)</option>
+        <option value="circles_desired">#Circles Desired (d=0.60)</option>
+        <option value="circles_all">#Circles All (d=0.60)</option>
         <option value="edy">EDY (Desired × Eff. Scaffolds)</option>
         <option value="desired_sqrt_eff">Desired × √(Eff. Scaffolds)</option>
         <option value="eff_scaffolds">Effective Scaffolds</option>
@@ -413,6 +417,7 @@
       <div class="map-presets">
         <span class="label-muted">Presets:</span>
         <button class="btn sm" data-preset="breadth_yield">Breadth vs Yield (EDY)</button>
+        <button class="btn sm" data-preset="circles_yield">#Circles vs Yield</button>
         <button class="btn sm" data-preset="dup_yield">Duplication vs Yield</button>
         <button class="btn sm" data-preset="rocs_breadth">3D ROCS vs Breadth</button>
         <button class="btn sm" data-preset="rocs_gain_breadth">ROCS Gain vs Breadth</button>
@@ -444,6 +449,7 @@
             <option value="max_conformers">Max Conformers C</option>
             <option value="alignment_shape_weight">Shape Weight w</option>
             <option value="edy">Continuous: EDY</option>
+            <option value="circles_desired">Continuous: #Circles (Des)</option>
             <option value="rocs">Continuous: ROCS Median</option>
             <option value="rocs_gain">Continuous: ROCS Gain</option>
             <option value="eff">Continuous: Eff. Scaffolds</option>
@@ -461,6 +467,7 @@
           <select id="map-size-by">
             <option value="uniform">Uniform</option>
             <option value="edy">EDY</option>
+            <option value="circles_desired">#Circles (Des)</option>
             <option value="rocs">ROCS Median</option>
             <option value="eff">Eff. Scaffolds</option>
             <option value="hours">Walltime (hours)</option>
@@ -596,6 +603,7 @@ const BEST = r => (r.arms || {}).best || {};
 const STOPDIV = r => ((r.diversity || {}).arms || {}).stop || {};
 const PRIORDIV = r => ((r.diversity || {}).arms || {}).prior || {};
 const CROSS = r => (r.diversity || {}).cross || {};
+const MOL_SVG = m => (m && ((DATA.svgs && m.smiles && DATA.svgs[m.smiles]) || m.svg)) || '';
 // Scan payloads flatten the stop arm's hierarchical metrics; cached profiles keep them
 // inside arms.stop. Read both so a view never depends on which cache is present.
 const EDY = r => STOPDIV(r).effective_desired_yield ?? (r.diversity || {}).effective_desired_yield;
@@ -613,6 +621,16 @@ const RANK_CRITERIA = {
     label: 'Desired Ratio (stop)',
     get: r => STOP(r).desired_ratio,
     fmt: v => num(v, 3),
+  },
+  circles_desired: {
+    label: '#Circles Desired (d=0.60)',
+    get: r => STOPDIV(r).circles_desired,
+    fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
+  },
+  circles_all: {
+    label: '#Circles All (d=0.60)',
+    get: r => STOPDIV(r).circles_all,
+    fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
   edy: {
     label: 'EDY (Desired × Eff. Scaffolds)',
@@ -811,7 +829,7 @@ const state = {
   highlightBlackAnchor: true,
   anchorNeighborhoodOnly: false,
   paramFilters: {},
-  tableKey: 'unique', tableDesc: true,
+  tableKey: 'circles_desired', tableDesc: true,
   // Map state
   mapX: 'eff', mapY: 'desired',
   mapFamily: 'both',
@@ -883,6 +901,23 @@ function renderGlobalFilters() {
   });
 }
 
+function collapseTreeToDepth(targetDepth) {
+  state.collapsedPaths.clear();
+  if (targetDepth >= 99) return;
+  const activeLayers = state.layerOrder.filter(id => state.activeLayers.has(id));
+  const runs = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r));
+  (function walkCollapse(subRuns, idx, prefix) {
+    if (idx >= activeLayers.length) return;
+    const lid = activeLayers[idx];
+    const vals = [...new Set(subRuns.map(r => (r.factors && r.factors[lid]) ?? '—'))];
+    vals.forEach(v => {
+      const p = `${prefix}/${lid}=${v}`;
+      if (idx + 1 >= targetDepth) state.collapsedPaths.add(p);
+      else walkCollapse(subRuns.filter(r => ((r.factors && r.factors[lid]) ?? '—') === v), idx + 1, p);
+    });
+  })(runs, 0, state.family.key);
+}
+
 function init() {
   computeDynamicRanks();
   computeRunInsights();
@@ -892,7 +927,8 @@ function init() {
   renderGlobalFilters();
   renderFamilyTabs();
   renderConstants();
-  renderTree();
+  collapseTreeToDepth(2);
+  renderTree({ center: true });
   setupNavigation();
   setupEvents();
   renderFooter();
@@ -943,6 +979,9 @@ function renderKPIs() {
     [t.clean_eff_scaffolds, 'eff scaf·clean', 'green', es],
     [t.concentrated_eff_scaffolds, 'eff scaf·conc', 'amber', es],
     [t.collapsed_eff_scaffolds, 'eff scaf·col', 'red', es],
+    [t.clean_circles_desired, '#circ·clean', 'green', es],
+    [t.concentrated_circles_desired, '#circ·conc', 'amber', es],
+    [t.collapsed_circles_desired, '#circ·col', 'red', es],
   ];
   $('kpis').innerHTML = items.map(([val, label, cls, fmt]) => `
     <div class="kpi-card">
@@ -1018,7 +1057,7 @@ function renderFamilyTabs() {
   $('family-tabs').querySelectorAll('button').forEach(btn => {
     btn.onclick = () => {
       state.family = DATA.families.find(f => f.key === btn.dataset.k);
-      renderFamilyTabs(); renderConstants(); renderTree();
+      renderFamilyTabs(); renderConstants(); renderTree({ center: true });
     };
   });
 }
@@ -1044,6 +1083,7 @@ function _treeStats(runs) {
   const desVals = judged.map(r => STOP(r).desired_ratio).filter(v => v != null);
   const edyVals = judged.map(r => EDY(r)).filter(v => v != null);
   const scafVals = judged.map(r => STOPDIV(r).effective_scaffolds).filter(v => v != null);
+  const circVals = judged.map(r => STOPDIV(r).circles_desired).filter(v => v != null);
   const medals = runs.map(r => r.rank).filter(Boolean).sort((a, b) => a - b);
   return {
     runsCount: runs.length,
@@ -1055,6 +1095,7 @@ function _treeStats(runs) {
     medDesired: _median(desVals),
     medEDY: _median(edyVals),
     medEffScaf: _median(scafVals),
+    medCircles: _median(circVals),
     bestCrit: scores.length ? Math.max(...scores) : -Infinity,
     medals,
     hasSearchMatch: runs.some(matchSearch),
@@ -1189,7 +1230,7 @@ function updateBreadcrumb(trail, leafRun, neighborMap) {
   }
 }
 
-function renderTree() {
+function renderTree({ center = false } = {}) {
   const runs = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r));
   const nodes = $('nodes'), svg = $('edges');
   nodes.innerHTML = ''; svg.innerHTML = '';
@@ -1225,6 +1266,22 @@ function renderTree() {
   })(root);
   svg.appendChild(svgFrag); nodes.appendChild(frag);
   applyTransform();
+
+  const vp = $('viewport');
+  if (vp) {
+    const rx = (root.x + root.w / 2) * state.zoom + state.pan.x;
+    const ry = (root.y + root.h / 2) * state.zoom + state.pan.y;
+    const offscreen = (ry < vp.scrollTop + 20) || (ry > vp.scrollTop + vp.clientHeight - 20);
+    if (center || offscreen) {
+      if (state.layout === 'lr') {
+        vp.scrollTop = Math.max(0, Math.round(ry - vp.clientHeight / 2));
+        if (center) vp.scrollLeft = 0;
+      } else {
+        vp.scrollLeft = Math.max(0, Math.round(rx - vp.clientWidth / 2));
+        if (center) vp.scrollTop = 0;
+      }
+    }
+  }
 }
 
 function drawEdge(svgContainer, parent, child) {
@@ -1275,7 +1332,7 @@ function drawNode(container, node, neighborMap) {
         <span style="width:8px;height:8px;border-radius:50%;background:${VCOLOR[r.verdict] || '#94a3b8'};flex-shrink:0;"></span>
         <span class="compact-name" title="${esc(r.run_id)}">${esc(r.label)}</span>
         ${anchorBadge}${medal}${star}
-        <span class="compact-vals">D:${num(s.desired_ratio)} E:${num(EDY(r), 3)}</span>`;
+        <span class="compact-vals">D:${num(s.desired_ratio)} C:${eff(div.circles_desired)}</span>`;
     } else {
       const grayNote = isGrayLow
         ? `<span class="gray-low-tag" title="1 change (${esc(r.beatenByOne.axis)}→${esc(r.beatenByOne.toVal)}) improves criterion by +${num(r.beatenByOne.delta, 3)}">↑1-step</span>`
@@ -1296,7 +1353,7 @@ function drawNode(container, node, neighborMap) {
         <div class="run-metrics">
           <div class="rm"><span>desired</span><b>${num(s.desired_ratio)}</b></div>
           <div class="rm"><span>unique</span><b class="${uniqCls}">${num(uniq)}</b></div>
-          <div class="rm"><span>eff. scaf</span><b>${eff(div.effective_scaffolds)}</b></div>
+          <div class="rm"><span>#circ des</span><b>${eff(div.circles_desired)}</b></div>
           <div class="rm"><span>EDY</span><b>${num(EDY(r), 3)}</b></div>
         </div>`;
     }
@@ -1341,7 +1398,7 @@ function drawNode(container, node, neighborMap) {
       <div class="node-kpis">
         <span>n=<b>${node.runsCount}</b></span>
         <span>Des <b>${num(node.medDesired, 2)}</b></span>
-        <span>EDY <b>${num(node.medEDY, 3)}</b></span>
+        <span>#C <b>${node.medCircles != null ? Math.round(node.medCircles).toLocaleString() : '—'}</b></span>
       </div>${bar}`;
     el.addEventListener('mouseenter', () => updateBreadcrumb(node.trail, null, neighborMap));
     if (node.factorId !== 'root') {
@@ -1464,6 +1521,16 @@ const MAP_FIELDS = {
     dir: 'none', includeZero: false, prec: 1,
   },
   // Chemical Diversity & Novelty
+  circles_desired: {
+    group: 'Chemical Diversity & Novelty', label: '#Circles Desired (d=0.60, Tc<0.40)', short: '#circ.des',
+    get: r => STOPDIV(r).circles_desired, priorGet: r => PRIORDIV(r).circles_desired,
+    dir: 'max', includeZero: true, prec: 0,
+  },
+  circles_all: {
+    group: 'Chemical Diversity & Novelty', label: '#Circles All (d=0.60, Tc<0.40)', short: '#circ.all',
+    get: r => STOPDIV(r).circles_all, priorGet: r => PRIORDIV(r).circles_all,
+    dir: 'max', includeZero: true, prec: 0,
+  },
   eff: {
     group: 'Chemical Diversity & Novelty', label: 'Effective Scaffolds (log scale)', short: 'eff.scaf',
     get: r => STOPDIV(r).effective_scaffolds, priorGet: r => PRIORDIV(r).effective_scaffolds,
@@ -1601,6 +1668,7 @@ function populateMapAxisSelect(sel) {
 
 const MAP_PRESETS = {
   breadth_yield: { x: 'eff', y: 'desired', color: 'verdict', shape: 'family', size: 'edy', pair: 'none' },
+  circles_yield: { x: 'circles_desired', y: 'desired', color: 'verdict', shape: 'family', size: 'rocs', pair: 'none' },
   dup_yield: { x: 'unique', y: 'desired', color: 'verdict', shape: 'family', size: 'uniform', pair: 'none' },
   rocs_breadth: { x: 'eff', y: 'rocs', color: 'epsilon', shape: 'scheme', size: 'edy', pair: 'none' },
   rocs_gain_breadth: { x: 'eff', y: 'rocs_gain', color: 'scheme', shape: 'family', size: 'edy', pair: 'none' },
@@ -1861,6 +1929,7 @@ function drawScatter() {
   };
   const contGetters = {
     edy: EDY,
+    circles_desired: r => STOPDIV(r).circles_desired,
     rocs: r => STOP(r).rocs_median,
     rocs_gain: ROCS_GAIN,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,
@@ -1896,6 +1965,7 @@ function drawScatter() {
   };
   const sizeGetters = {
     edy: EDY,
+    circles_desired: r => STOPDIV(r).circles_desired,
     rocs: r => STOP(r).rocs_median,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,
     hours: r => r.hours,
@@ -2173,6 +2243,7 @@ function drawScatter() {
         <div style="margin-top:4px;display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;">
           <span>desired: <b>${num(s.desired_ratio, 3)}</b></span>
           <span>unique: <b>${num(s.unique_ratio, 3)}</b></span>
+          <span>#circ (des/all): <b>${div.circles_desired != null ? Math.round(div.circles_desired).toLocaleString() : '—'}</b> / ${div.circles_all != null ? Math.round(div.circles_all).toLocaleString() : '—'}</span>
           <span>eff.scaf: <b>${div.effective_scaffolds != null ? Math.round(div.effective_scaffolds).toLocaleString() : '—'}</b></span>
           <span>EDY: <b>${num(EDY(r), 4)}</b></span>
           <span>ROCS med: <b>${num(s.rocs_median, 3)}</b> <small>(prior ${num(p.rocs_median, 3)})</small></span>
@@ -2182,7 +2253,7 @@ function drawScatter() {
         </div>
         ${r.isBaselineAnchor ? '<div style="margin-top:3px;"><span class="anchor-pill">BASELINE ANCHOR (K1·raw·C20·ε=0.1·default)</span></div>' : ''}
         ${r.beatenByOne ? `<div style="margin-top:3px;color:var(--text-muted);font-size:10px;">↑ 1-change improves criterion: <b>${esc(r.beatenByOne.axis)}=${esc(r.beatenByOne.toVal)}</b> (+${num(r.beatenByOne.delta, 3)})</div>` : ''}
-        ${lead.svg ? lead.svg : ''}
+        ${MOL_SVG(lead)}
         <div style="margin-top:4px;font-size:10px;color:var(--text-soft);">Click: open details · <b>Shift+Click</b>: pin to Compare</div>`;
       tip.style.display = 'block';
       tip.style.left = Math.min(window.innerWidth - 340, e.clientX + 14) + 'px';
@@ -2309,6 +2380,7 @@ function renderHighlights() {
       return [lo, hi > lo ? hi : lo + 1];
     };
     const bDes = normBounds(r => STOP(r).desired_ratio);
+    const bCirc = normBounds(r => STOPDIV(r).circles_desired);
     const bEdy = normBounds(EDY);
     const bScaf = normBounds(r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null);
     const bRocs = normBounds(r => STOP(r).rocs_median);
@@ -2316,7 +2388,7 @@ function renderHighlights() {
 
     const podium = famRuns.filter(r => r.rank && r.rank <= 5).sort((a, b) => a.rank - b.rank);
     const cardsHtml = podium.map(r => {
-      const s = STOP(r), div = STOPDIV(r), lead = r.lead || {};
+      const s = STOP(r), div = STOPDIV(r), lead = r.lead || {}, leadSvg = MOL_SVG(lead);
       const scafLog = div.effective_scaffolds ? Math.log10(Math.max(div.effective_scaffolds, 1)) : null;
       const clsAnchor = state.highlightBlackAnchor && r.isBaselineAnchor ? ' is-baseline-anchor' : '';
       const otherTop5 = Object.entries(r.criteriaRanks || {})
@@ -2340,10 +2412,11 @@ function renderHighlights() {
           · <b>${esc(crit.label)}: ${esc(crit.fmt(r.rankScore))}</b></div>
         ${otherTop5 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">${otherTop5}</div>` : ''}
         <div class="bullet-row"><span>desired</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(s.desired_ratio, bDes)}%;background:#16a34a"></div></div><b>${num(s.desired_ratio, 3)}</b></div>
+        <div class="bullet-row"><span>#circ(des)</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(div.circles_desired, bCirc)}%;background:#0d9488"></div></div><b>${div.circles_desired != null ? Math.round(div.circles_desired).toLocaleString() : '—'}</b></div>
         <div class="bullet-row"><span>EDY</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(EDY(r), bEdy)}%;background:#2563eb"></div></div><b>${num(EDY(r), 3)}</b></div>
         <div class="bullet-row"><span>eff.scaf</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(scafLog, bScaf)}%;background:#0ea5e9"></div></div><b>${div.effective_scaffolds ? Math.round(div.effective_scaffolds).toLocaleString() : '—'}</b></div>
         <div class="bullet-row"><span>ROCS med</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(s.rocs_median, bRocs)}%;background:#9333ea"></div></div><b>${num(s.rocs_median, 3)}</b></div>
-        ${lead.svg ? `<div class="mol-lead">${lead.svg}<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">ROCS ${num(lead.rocs)}: ${esc(lead.smiles)}</div></div>` : ''}
+        ${leadSvg ? `<div class="mol-lead">${leadSvg}<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">ROCS ${num(lead.rocs)}: ${esc(lead.smiles)}</div></div>` : ''}
       </div>`;
     }).join('') || '<div class="dim">No ranked runs match current filters.</div>';
     return `<div class="podium-col"><h3><span>${esc(title)}</span><small style="color:var(--text-muted);font-weight:600;">n=${famRuns.length}</small></h3>${cardsHtml}</div>`;
@@ -2466,7 +2539,7 @@ function renderHighlights() {
   const frontierRuns = filteredRuns.filter(r => r.frontier && !r.rank)
     .sort((a, b) => (crit.get(b) ?? -Infinity) - (crit.get(a) ?? -Infinity));
   $('frontier-cards').innerHTML = frontierRuns.map(r => {
-    const s = STOP(r), lead = r.lead || {}, div = STOPDIV(r), rg = ROCS_GAIN(r);
+    const s = STOP(r), lead = r.lead || {}, leadSvg = MOL_SVG(lead), div = STOPDIV(r), rg = ROCS_GAIN(r);
     return `<div class="frontier-card${state.highlightBlackAnchor && r.isBaselineAnchor ? ' is-baseline-anchor' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;flex-wrap:wrap;">
         <span style="display:flex;gap:5px;align-items:center;">
@@ -2482,9 +2555,9 @@ function renderHighlights() {
       <h3>${esc(r.run_id)}</h3>
       <div class="meta">
         ${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)} · ${esc(r.factors.geometry)} · ${esc(r.factors.budget)} · ${esc(r.factors.color)}<br>
-        desired: <b>${num(s.desired_ratio)}</b> · unique: <b>${num(s.unique_ratio)}</b> · eff.scaf: <b>${div.effective_scaffolds ? Math.round(div.effective_scaffolds).toLocaleString() : '—'}</b> · EDY: <b>${num(EDY(r), 4)}</b> · ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b>
+        desired: <b>${num(s.desired_ratio)}</b> · unique: <b>${num(s.unique_ratio)}</b> · #circ: <b>${div.circles_desired != null ? Math.round(div.circles_desired).toLocaleString() : '—'}</b> · eff.scaf: <b>${div.effective_scaffolds ? Math.round(div.effective_scaffolds).toLocaleString() : '—'}</b> · EDY: <b>${num(EDY(r), 4)}</b> · ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b>
       </div>
-      ${lead.svg ? `<div class="mol-lead">${lead.svg}<div style="font-size:10px;color:var(--text-muted);margin-top:4px;"><b>Lead</b> (ROCS ${num(lead.rocs)}): ${esc(lead.smiles)}</div></div>` : ''}
+      ${leadSvg ? `<div class="mol-lead">${leadSvg}<div style="font-size:10px;color:var(--text-muted);margin-top:4px;"><b>Lead</b> (ROCS ${num(lead.rocs)}): ${esc(lead.smiles)}</div></div>` : ''}
     </div>`;
   }).join('') || '<div class="dim">No additional frontier runs.</div>';
 
@@ -2578,7 +2651,7 @@ function renderHighlights() {
       : '';
     return (r.repeats || []).slice(0, 2).map(m => `
       <div class="collapsed-mol-card">
-        ${m.svg || ''}
+        ${MOL_SVG(m)}
         <div class="meta">
           <b>${m.count}× per 5000 draw</b> · ROCS ${num(m.rocs)}<br>
           <span style="color:var(--v-collapsed);font-weight:700;">${esc(r.run_id)}</span> (unique ${num((r.arms.stop || {}).unique_ratio)})<br>
@@ -2669,6 +2742,8 @@ function updateCompareResult() {
     ['Include QED', esc((ra.axes||{}).include_qed), esc((rb.axes||{}).include_qed), (ra.axes||{}).include_qed !== (rb.axes||{}).include_qed],
     ['Stop Desired Ratio', num(sa.desired_ratio), num(sb.desired_ratio), Math.abs((sa.desired_ratio||0) - (sb.desired_ratio||0)) > 0.05, num((sa.desired_ratio||0) - (sb.desired_ratio||0))],
     ['Stop Unique Ratio', num(sa.unique_ratio), num(sb.unique_ratio), Math.abs((sa.unique_ratio||0) - (sb.unique_ratio||0)) > 0.05, num((sa.unique_ratio||0) - (sb.unique_ratio||0))],
+    ['#Circles Desired (d=0.60)', diva.circles_desired != null ? Math.round(diva.circles_desired).toLocaleString() : '—', divb.circles_desired != null ? Math.round(divb.circles_desired).toLocaleString() : '—', diva.circles_desired !== divb.circles_desired, diva.circles_desired != null && divb.circles_desired != null ? Math.round(diva.circles_desired - divb.circles_desired) : '—'],
+    ['#Circles All (d=0.60)', diva.circles_all != null ? Math.round(diva.circles_all).toLocaleString() : '—', divb.circles_all != null ? Math.round(divb.circles_all).toLocaleString() : '—', diva.circles_all !== divb.circles_all, diva.circles_all != null && divb.circles_all != null ? Math.round(diva.circles_all - divb.circles_all) : '—'],
     ['Effective Scaffolds', diva.effective_scaffolds ? Math.round(diva.effective_scaffolds).toLocaleString() : '—', divb.effective_scaffolds ? Math.round(divb.effective_scaffolds).toLocaleString() : '—', true, diva.effective_scaffolds && divb.effective_scaffolds ? Math.round(diva.effective_scaffolds - divb.effective_scaffolds) : '—'],
     ['Internal Diversity', num(diva.internal_diversity), num(divb.internal_diversity), Math.abs((diva.internal_diversity||0) - (divb.internal_diversity||0)) > 0.05, num((diva.internal_diversity||0) - (divb.internal_diversity||0))],
     ['Scaffold Internal Div', num(diva.scaffold_internal_diversity, 3), num(divb.scaffold_internal_diversity, 3), Math.abs((diva.scaffold_internal_diversity||0) - (divb.scaffold_internal_diversity||0)) > 0.05, num((diva.scaffold_internal_diversity||0) - (divb.scaffold_internal_diversity||0), 3)],
@@ -2733,7 +2808,7 @@ function updateCompareResult() {
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;">
             ${molsA.slice(0, 3).map((m, i) => `
               <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:6px;padding:6px;text-align:center;">
-                ${m.svg || ''}
+                ${MOL_SVG(m)}
                 <div style="font-size:10px;font-weight:700;margin-top:4px;">#${i+1} ROCS ${num(m.rocs)}</div>
                 <button class="btn sm" style="padding:1px 5px;font-size:9px;margin-top:2px;" data-smiles="${esc(m.smiles)}" onclick="copyMolSmiles(this)">Copy</button>
               </div>
@@ -2749,7 +2824,7 @@ function updateCompareResult() {
           <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;">
             ${molsB.slice(0, 3).map((m, i) => `
               <div style="background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:6px;padding:6px;text-align:center;">
-                ${m.svg || ''}
+                ${MOL_SVG(m)}
                 <div style="font-size:10px;font-weight:700;margin-top:4px;">#${i+1} ROCS ${num(m.rocs)}</div>
                 <button class="btn sm" style="padding:1px 5px;font-size:9px;margin-top:2px;" data-smiles="${esc(m.smiles)}" onclick="copyMolSmiles(this)">Copy</button>
               </div>
@@ -2776,6 +2851,14 @@ const COLS = [
     const u = (r.arms.stop||{}).unique_ratio;
     const cls = u == null ? '' : u < .35 ? 'cell-warn' : u >= .7 ? 'cell-good' : '';
     return `<span class="${cls}">${num(u)}</span>`;
+  }, 1],
+  ['circles_desired','#Circ (Des)', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).circles_desired;
+    return v != null ? Math.round(v).toLocaleString() : '—';
+  }, 1],
+  ['circles_all','#Circ (All)', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).circles_all;
+    return v != null ? Math.round(v).toLocaleString() : '—';
   }, 1],
   ['eff_scaffolds','Eff. Scaf', r => {
     const v = (((r.diversity||{}).arms||{}).stop||{}).effective_scaffolds;
@@ -2817,6 +2900,8 @@ function renderTable() {
       if (state.tableKey === 'rank') return r.rank ? (10 - r.rank) : (r.frontier ? 1 : -1);
       if (state.tableKey === 'desired_ratio') return s.desired_ratio ?? -1;
       if (state.tableKey === 'unique_ratio') return s.unique_ratio ?? -1;
+      if (state.tableKey === 'circles_desired') return div.circles_desired ?? -1;
+      if (state.tableKey === 'circles_all') return div.circles_all ?? -1;
       if (state.tableKey === 'eff_scaffolds') return div.effective_scaffolds ?? -1;
       if (state.tableKey === 'internal_div') return div.internal_diversity ?? -1;
       if (state.tableKey === 'scaffold_int_div') return div.scaffold_internal_diversity ?? -1;
@@ -2882,15 +2967,15 @@ function renderRebuild() {
           <td><span class="killed-tag">${esc(r.state)}</span></td>
           <td>${r.epochs_run ?? '—'}</td>
           <td>${esc(r.missing.join(', '))}</td>
-          <td><code>python -m _david.code.score_arms ${esc(r.run_id)}</code></td>
-          <td><button class="btn sm" onclick="navigator.clipboard.writeText('python -m _david.code.score_arms ${r.run_id}')">Copy</button></td>
+          <td><code>python -m _david.code.tools.score_arms ${esc(r.run_id)}</code></td>
+          <td><button class="btn sm" onclick="navigator.clipboard.writeText('python -m _david.code.tools.score_arms ${r.run_id}')">Copy</button></td>
         </tr>
       `).join('')}
     </tbody>
   `;
 
   $('btn-copy-all-rebuild').onclick = () => {
-    const script = incomplete.map(r => `python -m _david.code.score_arms ${r.run_id}`).join('\n');
+    const script = incomplete.map(r => `python -m _david.code.tools.score_arms ${r.run_id}`).join('\n');
     navigator.clipboard.writeText(script);
     alert(`Copied ${incomplete.length} rebuild commands to clipboard!`);
   };
@@ -3062,6 +3147,8 @@ function diversityBlock(run) {
   return `
     <h3>Chemical diversity <small class="dim">stop arm vs prior, unique valid molecules</small></h3>
     <div class="kv">
+      <div><span>#Circles desired (d=0.60)</span><b>${s.circles_desired != null ? Math.round(s.circles_desired).toLocaleString() : '—'} <small>(prior ${p.circles_desired != null ? Math.round(p.circles_desired).toLocaleString() : '—'})</small></b></div>
+      <div><span>#Circles all (d=0.60)</span><b>${s.circles_all != null ? Math.round(s.circles_all).toLocaleString() : '—'} <small>(prior ${p.circles_all != null ? Math.round(p.circles_all).toLocaleString() : '—'})</small></b></div>
       <div><span>effective molecules</span><b>${s.effective_molecules != null ? Math.round(s.effective_molecules).toLocaleString() : '—'} <small>(prior ${p.effective_molecules != null ? Math.round(p.effective_molecules).toLocaleString() : '—'})</small></b></div>
       <div><span>effective scaffolds</span><b>${s.effective_scaffolds != null ? Math.round(s.effective_scaffolds).toLocaleString() : '—'} <small>(prior ${p.effective_scaffolds != null ? Math.round(p.effective_scaffolds).toLocaleString() : '—'})</small></b></div>
       <div><span>internal diversity</span><b>${fmt(s.internal_diversity)} <small>(prior ${fmt(p.internal_diversity)})</small></b></div>
@@ -3155,7 +3242,7 @@ function showRunModal(r) {
 
     ${bestMols.length ? `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-        <h3 style="margin:0;">Best Desired Molecules from Live Policy Stop Arm <small style="font-weight:normal;color:var(--text-muted);">(${bestMols.length} shown, ranked by ROCS)</small></h3>
+        <h3 style="margin:0;">Top Diverse Desired Molecules from Live Policy Stop Arm <small style="font-weight:normal;color:var(--text-muted);">(${bestMols.length} shown · #Circles d=0.60, Tc&lt;0.40, ranked by ROCS)</small></h3>
         <div style="display:flex;gap:6px;">
           <button class="btn sm" onclick="copyAllSmiles('${r.run_id}')">📋 Copy All SMILES</button>
           <button class="btn sm" onclick="downloadSmilesTsv('${r.run_id}')">⬇ TSV</button>
@@ -3163,7 +3250,7 @@ function showRunModal(r) {
       </div>
       <div class="mols">${bestMols.map((m, idx) => `
         <div class="mol">
-          ${m.svg || ''}
+          ${MOL_SVG(m)}
           <div class="meta">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <b>#${idx+1} Desired</b> · ROCS <b>${num(m.rocs)}</b>
@@ -3175,13 +3262,13 @@ function showRunModal(r) {
 
     ${r.repeats && r.repeats.length ? `<h3>What it collapsed onto (${r.repeats.length} modes)</h3>
       <div class="mols">${r.repeats.map(m => `
-        <div class="mol">${m.svg || ''}
+        <div class="mol">${MOL_SVG(m)}
           <div class="meta"><b>${m.count}× per 5000</b> · ROCS ${num(m.rocs)}<br>${esc(m.smiles)}</div>
         </div>`).join('')}</div>` : ''}
 
     ${r.missing && r.missing.length ? `<h3>Incomplete Arms</h3>
       <div class="kv"><div><span>missing</span><b>${esc(r.missing.join(', '))}</b></div></div>
-      <p style="margin-top:8px"><code class="code-block">python -m _david.code.score_arms ${esc(r.run_id)}</code></p>` : ''}
+      <p style="margin-top:8px"><code class="code-block">python -m _david.code.tools.score_arms ${esc(r.run_id)}</code></p>` : ''}
   `;
   $('modal-overlay').classList.add('open');
   $('modal-close').onclick = () => $('modal-overlay').classList.remove('open');
@@ -3192,24 +3279,24 @@ function setupEvents() {
   // Presets
   $('btn-preset-exploration').onclick = () => {
     state.layerOrder = ['epsilon', 'reward', 'budget', 'geometry', 'color', 'shape_color'];
-    renderFloorControls(); renderTree();
+    renderFloorControls(); renderTree({ center: true });
   };
   $('btn-preset-reward').onclick = () => {
     state.layerOrder = ['reward', 'budget', 'geometry', 'epsilon', 'color', 'shape_color'];
-    renderFloorControls(); renderTree();
+    renderFloorControls(); renderTree({ center: true });
   };
   $('btn-preset-geometry').onclick = () => {
     state.layerOrder = ['geometry', 'budget', 'reward', 'epsilon', 'color', 'shape_color'];
-    renderFloorControls(); renderTree();
+    renderFloorControls(); renderTree({ center: true });
   };
   $('btn-preset-budget').onclick = () => {
     state.layerOrder = ['budget', 'geometry', 'reward', 'epsilon', 'color', 'shape_color'];
-    renderFloorControls(); renderTree();
+    renderFloorControls(); renderTree({ center: true });
   };
 
   // Orientation
-  $('btn-lr').onclick = () => { state.layout = 'lr'; renderTree(); };
-  $('btn-td').onclick = () => { state.layout = 'td'; renderTree(); };
+  $('btn-lr').onclick = () => { state.layout = 'lr'; renderTree({ center: true }); };
+  $('btn-td').onclick = () => { state.layout = 'td'; renderTree({ center: true }); };
 
   // Zoom
   $('btn-zoom-in').onclick = () => { state.zoom = Math.min(2.5, state.zoom * 1.2); applyTransform(); };
@@ -3222,6 +3309,7 @@ function setupEvents() {
     const zy = (vp.clientHeight - 40) / canvas.offsetHeight;
     state.zoom = Math.max(0.15, Math.min(1.5, Math.min(zx, zy)));
     state.pan = { x: 20, y: 20 };
+    vp.scrollTop = 0; vp.scrollLeft = 0;
     applyTransform();
   };
 
@@ -3258,23 +3346,8 @@ function setupEvents() {
   }
   document.querySelectorAll('[data-tree-depth]').forEach(btn => {
     btn.onclick = () => {
-      const targetDepth = Number(btn.dataset.treeDepth);
-      state.collapsedPaths.clear();
-      if (targetDepth < 99) {
-        const activeLayers = state.layerOrder.filter(id => state.activeLayers.has(id));
-        const runs = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r));
-        (function walkCollapse(subRuns, idx, prefix) {
-          if (idx >= activeLayers.length) return;
-          const lid = activeLayers[idx];
-          const vals = [...new Set(subRuns.map(r => (r.factors && r.factors[lid]) ?? '—'))];
-          vals.forEach(v => {
-            const p = `${prefix}/${lid}=${v}`;
-            if (idx + 1 >= targetDepth) state.collapsedPaths.add(p);
-            else walkCollapse(subRuns.filter(r => ((r.factors && r.factors[lid]) ?? '—') === v), idx + 1, p);
-          });
-        })(runs, 0, state.family.key);
-      }
-      renderTree();
+      collapseTreeToDepth(Number(btn.dataset.treeDepth));
+      renderTree({ center: true });
     };
   });
   if ($('chk-tree-compact')) {
@@ -3359,7 +3432,11 @@ function setupEvents() {
   };
   window.onkeydown = e => {
     if (e.key === 'Escape') $('modal-overlay').classList.remove('open');
-    if (e.key === 'f' && state.view === 'view-tree') $('btn-zoom-fit').click();
+    const tgt = e.target;
+    const editing = tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(tgt.tagName));
+    if (!editing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'f' && state.view === 'view-tree') {
+      $('btn-zoom-fit').click();
+    }
   };
 
   // Export CSV
@@ -3436,20 +3513,20 @@ function downloadSmilesTsv(runId) {
 }
 
 function exportFilteredTable(isJson) {
-  const runs = DATA.runs.filter(r => state.verdictsOn.has(r.verdict) && matchSearch(r));
+  const runs = DATA.runs.filter(r => passesGlobalFilters(r) && matchSearch(r));
   if (isJson) {
     const blob = new Blob([JSON.stringify(runs, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = 'runs_filtered.json'; a.click();
     URL.revokeObjectURL(url);
   } else {
-    const headers = ['run_id','verdict','rank','state','scheme','budget','geometry','epsilon','color','desired','unique','eff_scaffolds','internal_div','scaffold_int_div','sidechain_int_div','scaffold_entropy','edy','nn_p50','novelty','rocs','peak_epoch','stop_epoch'];
+    const headers = ['run_id','verdict','rank','state','scheme','budget','geometry','epsilon','color','desired','unique','circles_desired','circles_all','eff_scaffolds','internal_div','scaffold_int_div','sidechain_int_div','scaffold_entropy','edy','nn_p50','novelty','rocs','peak_epoch','stop_epoch'];
     const rows = runs.map(r => {
       const s = r.arms.stop || {}, div = ((r.diversity||{}).arms||{}).stop || {}, c = (r.diversity||{}).cross || {};
       return [
         r.run_id, r.verdict, r.rank || '', r.state, r.factors.reward, r.factors.budget,
         r.factors.geometry, r.factors.epsilon, r.factors.color,
-        s.desired_ratio, s.unique_ratio, div.effective_scaffolds,
+        s.desired_ratio, s.unique_ratio, div.circles_desired, div.circles_all, div.effective_scaffolds,
         div.internal_diversity, div.scaffold_internal_diversity,
         div.sidechain_internal_diversity, div.scaffold_entropy_ratio, EDY(r),
         div.nn_sim_p50, c.novelty_rate, s.rocs_median,

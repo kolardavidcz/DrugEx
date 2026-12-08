@@ -171,7 +171,8 @@ def validate_deltas(deltas: list[str]) -> None:
     if malformed:
         raise SystemExit("deltas are bare NAME=VALUE pairs. Offending: " + " ".join(malformed))
     try:
-        reward_scheme(parse_dataclass_overrides(Config, list(deltas)).scheme)
+        cfg = parse_dataclass_overrides(Config, list(deltas))
+        reward_scheme(cfg.scheme, prtd_distance_metric=cfg.prtd_distance_metric)
     except (SystemExit, ValueError, TypeError) as error:
         raise SystemExit(f"delta rejected locally, nothing submitted: {error}") from None
 

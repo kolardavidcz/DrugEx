@@ -13,6 +13,7 @@ from _david.code.rl.config import ROCS_PUBLISHED_MAX, Config
 from _david.code.rl.objectives import build_environment, build_scorers, reward_scheme
 from _david.code.rl.parallel import (
     check_pool,
+    close_scorers,
     components,
     serial_run_refusal,
     use_double_precision_pickling,
@@ -73,23 +74,26 @@ def rebuild(
     env = build_environment(
         build_scorers(cfg, [str(reference)]),
         recorded_thresholds(recorded),
-        reward_scheme(cfg.scheme),
+        reward_scheme(cfg.scheme, prtd_distance_metric=cfg.prtd_distance_metric),
     )
-    _, vocabulary = cfg.pretrained()
-    voc = VocSmiles.fromFile(str(vocabulary), encode_frags=False)
+    try:
+        _, vocabulary = cfg.pretrained()
+        voc = VocSmiles.fromFile(str(vocabulary), encode_frags=False)
 
-    logger.info("rebuilding %s from %s", STOP_ARM, model_path.name)
-    smiles = sample(load_model(voc, model_path), cfg.n_final)
-    scores = env.getScores(smiles)
-    diag = components(env, smiles)
-    ratios = write_arm(
-        run_dir / f"final_{STOP_ARM}.tsv",
-        scores,
-        smiles,
-        diag,
-        origin="rebuilt",
-        seed=cfg.seed,
-    )
+        logger.info("rebuilding %s from %s", STOP_ARM, model_path.name)
+        smiles = sample(load_model(voc, model_path), cfg.n_final)
+        scores = env.getScores(smiles)
+        diag = components(env, smiles)
+        ratios = write_arm(
+            run_dir / f"final_{STOP_ARM}.tsv",
+            scores,
+            smiles,
+            diag,
+            origin="rebuilt",
+            seed=cfg.seed,
+        )
+    finally:
+        close_scorers(env)
     rebuilt = {STOP_ARM: ratios}
     _update_manifest(run_dir, cfg, rebuilt)
     return rebuilt

@@ -44,6 +44,7 @@ from _david.code.rl.objectives import (
 )
 from _david.code.rl.parallel import (
     check_pool,
+    close_scorers,
     components,
     read_sdf,
     resolve_workers,
@@ -230,6 +231,7 @@ class _MetricsMonitor(FileMonitor):
         agent: Any = None,
         sample_size: int = 0,
         seed: int = 42,
+        probe_dir: Path | None = None,
         on_monitor_active: Callable[[bool], None] | None = None,
         on_epoch_logged: Callable[[int, float, float, float], None] | None = None,
     ) -> None:
@@ -237,13 +239,16 @@ class _MetricsMonitor(FileMonitor):
         self.agent = agent
         self.sample_size = int(sample_size)
         self.seed = int(seed)
+        self.probe_dir = probe_dir
         self.on_monitor_active = on_monitor_active
         self.on_epoch_logged = on_epoch_logged
 
     def saveModel(self, model: Any, identifier: Any = None) -> None:
         _ = model, identifier
 
-    def _probe_pure_agent(self, epoch: int) -> tuple[dict[str, float | int], float, float]:
+    def _probe_pure_agent(
+        self, epoch: int
+    ) -> tuple[dict[str, float | int], list[str], float, float]:
         devices = list(range(torch.cuda.device_count())) if torch.cuda.is_available() else []
         was_training = bool(getattr(self.agent, "training", False))
         if self.on_monitor_active is not None:
@@ -268,19 +273,33 @@ class _MetricsMonitor(FileMonitor):
         t_metrics = time.perf_counter()
         div = pure_agent_diversity(probe_smiles)
         metrics_s = time.perf_counter() - t_metrics
-        return div, sample_s, metrics_s
+        return div, probe_smiles, sample_s, metrics_s
+
+    def _write_probe_smiles(self, epoch: int, smiles: list[str]) -> None:
+        if self.probe_dir is None or not smiles:
+            return
+        lines = ["Epoch\tDrawIdx\tSMILES\tCanonical\tValid"]
+        for draw_idx, smi in enumerate(smiles):
+            mol = Chem.MolFromSmiles(smi) if isinstance(smi, str) and smi else None
+            canonical = Chem.MolToSmiles(mol) if mol is not None else ""
+            valid = 1 if mol is not None else 0
+            lines.append(f"{epoch}\t{draw_idx}\t{smi}\t{canonical}\t{valid}")
+        atomic_write_text(self.probe_dir / f"epoch_{epoch:03d}.tsv", "\n".join(lines) + "\n")
 
     def savePerformanceInfo(
         self, performance_dict: dict[str, Any], df_smiles: pd.DataFrame | None = None
     ) -> None:
         epoch = int(performance_dict.get("Epoch", 0))
         sample_s, metrics_s = 0.0, 0.0
+        probe_smiles: list[str] = []
         payload = dict(performance_dict)
         if self.agent is not None and self.sample_size > 0:
-            div, sample_s, metrics_s = self._probe_pure_agent(epoch)
+            div, probe_smiles, sample_s, metrics_s = self._probe_pure_agent(epoch)
             payload.update(div)
         t_io = time.perf_counter()
         super().savePerformanceInfo(payload, df_smiles=df_smiles)
+        if probe_smiles:
+            self._write_probe_smiles(epoch, probe_smiles)
         io_s = time.perf_counter() - t_io
         if self.on_epoch_logged is not None:
             self.on_epoch_logged(epoch, sample_s, metrics_s, io_s)
@@ -961,6 +980,7 @@ def _train_policy(
             agent=agent if cfg.monitor_sample_size > 0 else None,
             sample_size=cfg.monitor_sample_size,
             seed=cfg.seed,
+            probe_dir=run_dir / "eval_probes" if cfg.monitor_sample_size > 0 else None,
             on_monitor_active=telemetry.set_monitor_active,
             on_epoch_logged=telemetry.on_epoch_logged,
         )
@@ -1039,7 +1059,7 @@ def _pipeline(
     cfg: Config, run_dir: Path, resolved: dict[str, Any], manifest: Manifest, started: float
 ) -> int:
     pipeline_timing: dict[str, Any] = {"n_workers": resolve_workers(cfg.n_jobs)}
-    scheme = reward_scheme(cfg.scheme)
+    scheme = reward_scheme(cfg.scheme, prtd_distance_metric=cfg.prtd_distance_metric)
 
     t_load = time.perf_counter()
     _, agent, prior = load_models(cfg)
@@ -1055,51 +1075,55 @@ def _pipeline(
         _prepare_environment(cfg, run_dir, prior_smiles, scheme)
     )
     pipeline_timing["env_prepare_s"] = round(time.perf_counter() - t_env, 3)
-    if (st := scorer_timings(env)) is not None:
-        pipeline_timing["prior_rocs_breakdown"] = st.as_dict()
-        st.clear_samples()
-    objectives = env.getScorerKeys()
+    try:
+        if (st := scorer_timings(env)) is not None:
+            pipeline_timing["prior_rocs_breakdown"] = st.as_dict()
+            st.clear_samples()
+        objectives = env.getScorerKeys()
 
-    resolved.update(
-        force_field=FORCE_FIELD if cfg.minimize else None,
-        reward_scheme=type(scheme).__name__,
-        rocs_reward_scale=ROCS_PUBLISHED_MAX,
-        objectives=objectives,
-        thresholds=thresholds,
-    )
-    atomic_write_text(run_dir / "config.json", json.dumps(resolved, indent=2) + "\n")
-    manifest.update(
-        config=resolved,
-        objectives=objectives,
-        thresholds=dict(zip(objectives, thresholds)),
-        threshold_source="fixed" if cfg.fixed_thresholds else f"p{cfg.threshold_percentile:g}",
-        prior_cache=cache_status,
-        reference_conformers=len(references),
-        reference_sha256=digest(run_dir / "reference.sdf"),
-        reference_energies=[
-            round(float(m.GetDoubleProp("Energy")), 3) for m in references if m.HasProp("Energy")
-        ],
-    )
-
-    arms: dict[str, dict[str, Any]] = {
-        "prior": write_arm(
-            run_dir / "prior.tsv",
-            mark_desired(prior_scores, objectives, thresholds),
-            prior_smiles,
-            prior_diag,
-            origin="prior",
-            seed=cfg.seed,
-            precomputed=precomputed,
+        resolved.update(
+            force_field=FORCE_FIELD if cfg.minimize else None,
+            reward_scheme=type(scheme).__name__,
+            rocs_reward_scale=ROCS_PUBLISHED_MAX,
+            objectives=objectives,
+            thresholds=thresholds,
         )
-    }
+        atomic_write_text(run_dir / "config.json", json.dumps(resolved, indent=2) + "\n")
+        manifest.update(
+            config=resolved,
+            objectives=objectives,
+            thresholds=dict(zip(objectives, thresholds)),
+            threshold_source="fixed" if cfg.fixed_thresholds else f"p{cfg.threshold_percentile:g}",
+            prior_cache=cache_status,
+            reference_conformers=len(references),
+            reference_sha256=digest(run_dir / "reference.sdf"),
+            reference_energies=[
+                round(float(m.GetDoubleProp("Energy")), 3) for m in references if m.HasProp("Energy")
+            ],
+        )
 
-    t_train = time.perf_counter()
-    summary = _train_policy(cfg, run_dir, agent, prior, env)
-    pipeline_timing["train_total_s"] = round(time.perf_counter() - t_train, 3)
+        arms: dict[str, dict[str, Any]] = {
+            "prior": write_arm(
+                run_dir / "prior.tsv",
+                mark_desired(prior_scores, objectives, thresholds),
+                prior_smiles,
+                prior_diag,
+                origin="prior",
+                seed=cfg.seed,
+                precomputed=precomputed,
+            )
+        }
 
-    stop_arms, stop_timing = _evaluate_stop_arm(cfg, run_dir, agent, env)
-    arms.update(stop_arms)
-    pipeline_timing.update(stop_timing)
+        t_train = time.perf_counter()
+        summary = _train_policy(cfg, run_dir, agent, prior, env)
+        pipeline_timing["train_total_s"] = round(time.perf_counter() - t_train, 3)
+
+        stop_arms, stop_timing = _evaluate_stop_arm(cfg, run_dir, agent, env)
+        arms.update(stop_arms)
+        pipeline_timing.update(stop_timing)
+        relaxation_summary = _relaxation_summary(env)
+    finally:
+        close_scorers(env)
 
     resolved.update(summary=summary, arms=arms)
     atomic_write_text(run_dir / "config.json", json.dumps(resolved, indent=2) + "\n")
@@ -1110,7 +1134,7 @@ def _pipeline(
         summary=summary,
         arms=arms,
         timing=pipeline_timing,
-        relaxation=_relaxation_summary(env),
+        relaxation=relaxation_summary,
         checkpoints={
             STOP_ARM: {
                 "file": f"models/{STOP_ARM}.pkg",

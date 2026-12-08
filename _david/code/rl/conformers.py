@@ -14,7 +14,14 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolAlign
 
 from _david.code.rl.config import Config
-from _david.code.rl.parallel import map_tasks, parallel_embed, read_sdf, resolve_workers, write_sdf
+from _david.code.rl.parallel import (
+    map_tasks,
+    parallel_embed,
+    pool_can_run,
+    read_sdf,
+    resolve_workers,
+    write_sdf,
+)
 from drugex.training.scorers.conformer_generators import RDKitConformerGenerator
 
 logger = logging.getLogger(__name__)
@@ -109,6 +116,7 @@ def relax_sdf(
     *,
     strict_stereo: bool = False,
     stats_out: dict[str, float] | None = None,
+    pool: Any = None,
 ) -> tuple[list[Chem.Mol], Counter[str]]:
     """Minimize all conformers in ``path`` in place; return ``(kept_mols, reason_counts)``."""
     t_read = time.perf_counter()
@@ -128,8 +136,25 @@ def relax_sdf(
         return [], Counter()
 
     embedded, names = len(records), {_molecule_of(mol) for mol in records}
+    count = resolve_workers(cfg.n_jobs)
     t_work = time.perf_counter()
-    results = map_tasks(_relax_timed, [(mol, cfg, strict_stereo) for mol in records], cfg.n_jobs)
+    if pool is not None or pool_can_run(count, len(records), min_items=32):
+        order = [
+            i for i, _ in sorted(enumerate(records), key=lambda pair: pair[1].GetNumAtoms(), reverse=True)
+        ]
+        cs = max(1, min(16, len(records) // (max(count, 1) * 16)))
+        mapped = map_tasks(
+            _relax_timed,
+            [(records[i], cfg, strict_stereo) for i in order],
+            cfg.n_jobs,
+            pool=pool,
+            chunksize=cs,
+        )
+        results: list[tuple[Chem.Mol | None, str, float]] = [(None, "", 0.0)] * len(records)
+        for orig_i, res in zip(order, mapped, strict=True):
+            results[orig_i] = res
+    else:
+        results = [_relax_timed((mol, cfg, strict_stereo)) for mol in records]
     workers_s = time.perf_counter() - t_work
     del records
 
@@ -220,7 +245,9 @@ class RelaxingConformerGenerator(RDKitConformerGenerator):
             "show_progress": False,
         }
 
-    def genConformers(self, smiles_list: list[str], out_dir: str | Path) -> str:
+    def genConformers(
+        self, smiles_list: list[str], out_dir: str | Path, *, pool: Any = None
+    ) -> str:
         """Generate conformers into ``out_dir``, relaxing with MMFF94s when ``cfg.minimize``."""
         embed_stats: dict[str, Any] = {}
         t_embed = time.perf_counter()
@@ -231,6 +258,7 @@ class RelaxingConformerGenerator(RDKitConformerGenerator):
             native_kwargs=self._native_kwargs(),
             serial=lambda: RDKitConformerGenerator.genConformers(self, smiles_list, out_dir),
             stats_out=embed_stats,
+            pool=pool,
         )
         self.last_embed_s = time.perf_counter() - t_embed
         self.last_embed_stats = embed_stats or {
@@ -270,7 +298,11 @@ class RelaxingConformerGenerator(RDKitConformerGenerator):
             relax_stats: dict[str, float] = {}
             t_relax = time.perf_counter()
             _, reasons = relax_sdf(
-                path, self.cfg, strict_stereo=self.strict_stereo, stats_out=relax_stats
+                path,
+                self.cfg,
+                strict_stereo=self.strict_stereo,
+                stats_out=relax_stats,
+                pool=pool,
             )
             self.last_relax_s = time.perf_counter() - t_relax
             self.last_relax_stats = relax_stats

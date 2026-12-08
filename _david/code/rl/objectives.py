@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 
-from _david.code.rl.config import MOLECULE_LEVEL, ROCS_PUBLISHED_MAX, SCHEMES, Config
+from _david.code.rl.config import MOLECULE_LEVEL, PRTD_METRICS, ROCS_PUBLISHED_MAX, SCHEMES, Config
 from _david.code.rl.conformers import RelaxingConformerGenerator
 from _david.code.rl.rocs import ComboROCSScorer
 from drugex.training.environment import DrugExEnvironment
@@ -21,12 +21,18 @@ from drugex.training.scorers.properties import Property
 logger = logging.getLogger(__name__)
 
 
-def reward_scheme(name: str) -> Any:
+def reward_scheme(name: str, *, prtd_distance_metric: str = "min") -> Any:
     """Instantiate a DrugEx reward scheme from its short name (``PRCD``, ``PRTD``, ``WS``)."""
     if name not in SCHEMES:
         raise ValueError(
             f"unknown reward scheme {name!r}; expected one of {', '.join(sorted(SCHEMES))}"
         )
+    if prtd_distance_metric not in PRTD_METRICS:
+        raise ValueError(
+            f"unknown prtd_distance_metric {prtd_distance_metric!r}; expected one of {PRTD_METRICS}"
+        )
+    if name == "PRTD":
+        return SCHEMES[name](distance_metric=prtd_distance_metric)
     return SCHEMES[name]()
 
 

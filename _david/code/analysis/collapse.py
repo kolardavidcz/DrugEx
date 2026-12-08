@@ -31,13 +31,14 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem
+from rdkit import Chem, DataStructs
 from rdkit.Chem import Descriptors, Draw
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.code.analysis._helpers import (
     frame_rocs_scale,
     iter_run_dirs,
+    morgan_fp,
     pareto_mask,
     read_table,
     run_date,
@@ -70,7 +71,7 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 3
+COLLAPSE_CACHE_VERSION = 4
 
 #: canonical SMILES -> (heavy atoms, molecular weight, Murcko scaffold).
 _MOLECULES: dict[str, tuple[int, float, str] | None] = {}
@@ -205,10 +206,15 @@ def _top_molecules(
 
 
 def _best_desired_molecules(
-    frame: pd.DataFrame, rocs_column: str | None, scale: float, count: int = 10
+    frame: pd.DataFrame,
+    rocs_column: str | None,
+    scale: float,
+    count: int = 10,
+    *,
+    diverse_sim: float | None = 0.40,
 ) -> list[dict[str, Any]]:
-    """Top N unique desired molecules of an arm, ranked by ROCS."""
-    if not len(frame) or rocs_column is None:
+    """Top N unique desired molecules of an arm, ranked by ROCS (optionally #Circles-diverse)."""
+    if not len(frame) or rocs_column is None or count < 1:
         return []
     valid = frame[_numeric(frame, "Valid").fillna(0) == 1].copy()
     desired_mols = (
@@ -218,17 +224,39 @@ def _best_desired_molecules(
     )
     if not len(desired_mols):
         desired_mols = valid
+    col = "Canonical" if "Canonical" in desired_mols.columns else "SMILES"
+    if col not in desired_mols.columns:
+        return []
     desired_mols["_rocs"] = _numeric(desired_mols, rocs_column) * scale
-    top = (
-        desired_mols.dropna(subset=["_rocs"])
-        .drop_duplicates(subset=["Canonical" if "Canonical" in desired_mols.columns else "SMILES"])
-        .nlargest(count, "_rocs")
+    desired_mols[col] = desired_mols[col].fillna("").astype(str)
+    desired_mols = desired_mols[(desired_mols[col] != "") & desired_mols["_rocs"].notna()]
+    if desired_mols.empty:
+        return []
+    grouped = (
+        desired_mols.groupby(col, sort=False)["_rocs"]
+        .max()
+        .reset_index()
+        .sort_values(by=["_rocs", col], ascending=[False, True])
     )
+    if count <= 1 or diverse_sim is None:
+        return [
+            {"smiles": str(row[col]), "rocs": round(float(row["_rocs"]), 3)}
+            for _, row in grouped.head(count).iterrows()
+        ]
     out: list[dict[str, Any]] = []
-    for _, row in top.iterrows():
-        smi = str(row.get("Canonical") or row.get("SMILES") or "")
-        if smi:
-            out.append({"smiles": smi, "rocs": round(float(row["_rocs"]), 3)})
+    kept_fps: list[Any] = []
+    for _, row in grouped.iterrows():
+        smi = str(row[col])
+        mol = Chem.MolFromSmiles(smi)
+        fp = morgan_fp(mol) if mol is not None else None
+        if fp is None:
+            continue
+        if kept_fps and max(DataStructs.BulkTanimotoSimilarity(fp, kept_fps)) >= diverse_sim:
+            continue
+        kept_fps.append(fp)
+        out.append({"smiles": smi, "rocs": round(float(row["_rocs"]), 3)})
+        if len(out) >= count:
+            break
     return out
 
 
@@ -447,15 +475,13 @@ def _diversity_summary(
 ) -> dict[str, Any]:
     """Attach chemical-diversity metrics for ``run``, computing & caching implicitly if missing."""
     try:
-        from _david.code.analysis.diversity import _sources as _div_sources
-        from _david.code.analysis.diversity import load_profile, profile_run
+        from _david.code.analysis.diversity import ensure_profile, load_profile
 
-        profile = load_profile(run)
-        if profile is None and arms.get("stop") and arms.get("prior"):
-            profile = profile_run(run)
-            if profile is not None:
-                profile["sources"] = _div_sources(run)
-                atomic_write_text(run / "cache_stats" / "diversity.json", json.dumps(profile))
+        profile = (
+            ensure_profile(run)
+            if arms.get("stop") and arms.get("prior")
+            else load_profile(run)
+        )
     except Exception:  # a missing/unreadable arm is not a scan failure
         return {}
     if not profile:
@@ -469,6 +495,10 @@ def _diversity_summary(
         "prior_effective_molecules": prior_div.get("effective_molecules"),
         "effective_scaffolds": stop_div.get("effective_scaffolds"),
         "prior_effective_scaffolds": prior_div.get("effective_scaffolds"),
+        "circles_all": stop_div.get("circles_all"),
+        "circles_desired": stop_div.get("circles_desired"),
+        "prior_circles_all": prior_div.get("circles_all"),
+        "prior_circles_desired": prior_div.get("circles_desired"),
         "internal_diversity": stop_div.get("internal_diversity"),
         "scaffold_internal_diversity": stop_div.get("scaffold_internal_diversity"),
         "sidechain_internal_diversity": stop_div.get("sidechain_internal_diversity"),
@@ -775,6 +805,10 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
                 "desired_prior": (r["arms"].get("prior") or {}).get("desired_ratio"),
                 "eff_molecules": div.get("effective_molecules"),
                 "eff_scaffolds": div.get("effective_scaffolds"),
+                "circles_desired": div.get("circles_desired"),
+                "circles_all": div.get("circles_all"),
+                "circles_desired_prior": div.get("prior_circles_desired"),
+                "circles_all_prior": div.get("prior_circles_all"),
                 "internal_div": div.get("internal_diversity"),
                 "scaffold_internal_div": div.get("scaffold_internal_diversity"),
                 "sidechain_internal_div": div.get("sidechain_internal_diversity"),

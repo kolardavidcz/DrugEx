@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,8 @@ FAMILIES = (
 UNMEDALABLE = ("collapsed", "pilot", "incomplete")
 
 _HIER_KEYS = (
+    "circles_all",
+    "circles_desired",
     "scaffold_internal_diversity",
     "sidechain_internal_diversity",
     "scaffold_entropy_ratio",
@@ -212,6 +215,14 @@ def tree_payload(scan: dict[str, Any]) -> dict[str, Any]:
         )
         if values:
             totals[f"{verdict}_eff_scaffolds"] = values[len(values) // 2]
+        circle_vals = sorted(
+            r["diversity"]["circles_desired"]
+            for r in judged
+            if r.get("verdict") == verdict
+            and (r["diversity"].get("circles_desired") is not None)
+        )
+        if circle_vals:
+            totals[f"{verdict}_circles_desired"] = circle_vals[len(circle_vals) // 2]
     novelties = [
         r["diversity"]["novelty_rate"]
         for r in judged
@@ -242,17 +253,53 @@ def tree_payload(scan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_SVG_STYLE_2PX_RE = re.compile(
+    r"style='fill:none;(?:fill-rule:evenodd;)?stroke:(#[0-9A-Fa-f]{6});stroke-width:2\.0px;"
+    r"stroke-linecap:butt;stroke-linejoin:miter;(?:stroke-miterlimit:10;)?stroke-opacity:1;?'"
+)
+_SVG_STYLE_GEN_RE = re.compile(
+    r"style='fill:none;(?:fill-rule:evenodd;)?stroke:(#[0-9A-Fa-f]{6});stroke-width:([0-9.]+px);"
+    r"stroke-linecap:butt;stroke-linejoin:miter;(?:stroke-miterlimit:10;)?stroke-opacity:1;?'"
+)
+_SVG_CLASS_RE = re.compile(r" class='(?:bond-\d+ atom-\d+(?: atom-\d+)?|atom-\d+)'")
+
+
+def _compact_svg(svg: str) -> str:
+    """Minify RDKit's repeated inline path styles into compact ``class='rdmol'`` SVG."""
+    if not svg:
+        return ""
+    text = re.sub(r"<!--.*?-->", "", svg, flags=re.DOTALL)
+    text = re.sub(r"\s+", " ", text).strip()
+    text = text.replace("> <", "><")
+    text = text.replace("<svg ", "<svg class='rdmol' ", 1)
+    text = _SVG_CLASS_RE.sub("", text)
+    text = _SVG_STYLE_2PX_RE.sub(r"stroke='\1'", text)
+    return _SVG_STYLE_GEN_RE.sub(r"stroke='\1' stroke-width='\2'", text)
+
+
 def render(payload: dict[str, Any], out: Path) -> None:
-    """Attach inline SVG molecule depictions and write the self-contained atlas atomically."""
+    """Attach deduplicated compact inline SVG depictions and write the self-contained atlas."""
+    svgs: dict[str, str] = {}
     for record in payload["runs"]:
-        if record.get("lead") and record["lead"].get("smiles"):
-            record["lead"]["svg"] = _depict(record["lead"]["smiles"])
+        lead = record.get("lead")
+        if lead and lead.get("smiles"):
+            lead.pop("svg", None)
+            smi = lead["smiles"]
+            if smi not in svgs:
+                svgs[smi] = _compact_svg(_depict(smi))
         for mol in (record.get("best_desired") or [])[:10]:
             if mol.get("smiles"):
-                mol["svg"] = _depict(mol["smiles"])
+                mol.pop("svg", None)
+                smi = mol["smiles"]
+                if smi not in svgs:
+                    svgs[smi] = _compact_svg(_depict(smi))
         for repeat in record.get("repeats") or []:
             if repeat.get("smiles"):
-                repeat["svg"] = _depict(repeat["smiles"])
+                repeat.pop("svg", None)
+                smi = repeat["smiles"]
+                if smi not in svgs:
+                    svgs[smi] = _compact_svg(_depict(smi))
+    payload["svgs"] = svgs
     serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     # Escape closing tag prefixes so embedded strings cannot terminate <script>.
     serialized = serialized.replace("</", "<\\/")

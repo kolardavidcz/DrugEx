@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 import time
 from collections import Counter
@@ -50,13 +51,16 @@ from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.code.analysis._helpers import iter_run_dirs, morgan_fp
 from _david.code.analysis._helpers import read_table as _read_table
+from _david.code.analysis.metrics import sphere_exclusion_clusters
 from _david.code.rl.config import PROJECT_ROOT
 from _david.code.rl.provenance import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
 #: Bump when the profile's meaning changes, so every cache invalidates at once.
-DIVERSITY_VERSION = 3
+DIVERSITY_VERSION = 4
+#: ECFP4 similarity cutoff for #Circles (distance d = 0.60 -> Tc < 0.40).
+CIRCLES_SIM = 0.40
 
 #: A neighbour this close is the same finding twice; a prior match this close is an echo.
 NEAR_DUP_SIM = 0.90
@@ -86,6 +90,13 @@ _EMPTY_CROSS: dict[str, Any] = {
 }
 
 
+def _rocs_column(frame: pd.DataFrame) -> str | None:
+    for column in frame.columns:
+        if "TanimotoCombo" in column or column == "ROCS":
+            return column
+    return None
+
+
 class ArmUniques:
     """One arm's unique valid molecules, with everything the profile needs of them.
 
@@ -98,6 +109,7 @@ class ArmUniques:
         self.canonicals: list[str] = []
         self.counts: list[int] = []
         self.desired: list[int] = []
+        self.rocs: list[float] = []
         if frame.empty or "Canonical" not in frame.columns:
             return
         valid = frame[pd.to_numeric(frame.get("Valid"), errors="coerce").fillna(0) == 1].copy()
@@ -105,6 +117,9 @@ class ArmUniques:
         valid = valid[valid["Canonical"] != ""]
         if "Desired" in valid.columns:
             valid["Desired"] = pd.to_numeric(valid["Desired"], errors="coerce").fillna(0)
+        rocs_col = _rocs_column(valid)
+        if rocs_col is not None:
+            valid["_rocs"] = pd.to_numeric(valid[rocs_col], errors="coerce")
         grouped = valid.groupby("Canonical", sort=True)
         self.canonicals = list(grouped.groups.keys())
         self.counts = [int(n) for n in grouped.size()]
@@ -114,6 +129,13 @@ class ArmUniques:
                 grouped["Desired"].max() if "Desired" in valid.columns else grouped.size() * 0
             )
         ]
+        if rocs_col is not None:
+            self.rocs = [
+                float(v) if v is not None and math.isfinite(float(v)) else math.nan
+                for v in grouped["_rocs"].max()
+            ]
+        else:
+            self.rocs = [math.nan] * len(self.canonicals)
 
     def __len__(self) -> int:
         return len(self.canonicals)
@@ -305,6 +327,30 @@ def _thumb_coordinates(stop: ArmUniques, prior: ArmUniques) -> dict[str, Any] | 
     }
 
 
+def _circles_for_arm(
+    uniques: ArmUniques, sim_threshold: float = CIRCLES_SIM
+) -> tuple[int, int]:
+    """Compute unweighted ``(circles_all, circles_desired)`` ordered by ROCS then desired."""
+    n = len(uniques)
+    if n == 0:
+        return 0, 0
+    order = sorted(
+        range(n),
+        key=lambda i: (
+            -uniques.rocs[i] if math.isfinite(uniques.rocs[i]) else math.inf,
+            -uniques.desired[i],
+            uniques.canonicals[i],
+        ),
+    )
+    fps = uniques.fingerprints
+    circles_all = len(sphere_exclusion_clusters([fps[i] for i in order], sim_threshold=sim_threshold))
+    desired_order = [i for i in order if uniques.desired[i] == 1]
+    circles_desired = len(
+        sphere_exclusion_clusters([fps[i] for i in desired_order], sim_threshold=sim_threshold)
+    )
+    return circles_all, circles_desired
+
+
 def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
     """Compute all per-arm diversity statistics over ``uniques``."""
     effective = _entropy_shannon(uniques.counts)
@@ -314,6 +360,7 @@ def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
         round(_entropy_shannon(list(scaffolds.values())), 1) if scaffolds else None
     )
     scaffold_fps, sidechain_fps = _hierarchical_fingerprints(uniques.canonicals)
+    circles_all, circles_desired = _circles_for_arm(uniques)
     total_draws = float(sum(uniques.counts))
     desired = float(sum(1 for flag in uniques.desired if flag == 1))
     desired_ratio = desired / total_draws if total_draws else 0.0
@@ -322,6 +369,8 @@ def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
         "effective_molecules": effective_molecules,
         "scaffolds": len(scaffolds),
         "effective_scaffolds": effective_scaffolds,
+        "circles_all": circles_all,
+        "circles_desired": circles_desired,
         "scaffold_entropy_ratio": (
             round(effective_scaffolds / max(effective_molecules, 1.0), 4)
             if effective_scaffolds is not None and effective_molecules is not None
@@ -382,20 +431,57 @@ def load_profile(run: Path) -> dict[str, Any] | None:
     return data
 
 
+def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
+    """Return a fresh v4 diversity profile for ``run``, upgrading fresh v3 caches in-place."""
+    if not force:
+        fresh = load_profile(run)
+        if fresh is not None:
+            return fresh
+        cache = run / "cache_stats" / "diversity.json"
+        sources = _sources(run)
+        try:
+            data = json.loads(cache.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if (
+            isinstance(data, dict)
+            and data.get("version") == 3
+            and (data.get("sources") or {}) == sources
+            and isinstance(data.get("arms"), dict)
+            and "prior" in data["arms"]
+        ):
+            for arm_name, filename in (("prior", PRIOR_ARM), ("stop", STOP_ARM)):
+                arm_dict = data["arms"].get(arm_name)
+                arm_path = run / filename
+                if isinstance(arm_dict, dict) and arm_path.is_file():
+                    uniques = ArmUniques(_read_table(arm_path))
+                    c_all, c_des = _circles_for_arm(uniques)
+                    arm_dict["circles_all"] = c_all
+                    arm_dict["circles_desired"] = c_des
+            data["version"] = DIVERSITY_VERSION
+            atomic_write_text(cache, json.dumps(data))
+            return data
+
+    profile = profile_run(run)
+    if profile is None:
+        return None
+    profile["sources"] = _sources(run)
+    atomic_write_text(run / "cache_stats" / "diversity.json", json.dumps(profile))
+    return profile
+
+
 def profile_is_fresh(run: Path) -> bool:
     """Return ``True`` when the cached profile exists and every source table is unchanged."""
     return load_profile(run) is not None
 
 
-def _worker(run: Path) -> tuple[str, str, float]:
+def _worker(run: Path, force: bool = False) -> tuple[str, str, float]:
     """Compute and cache one run's profile; returns ``(name, status, seconds)``."""
     started = time.monotonic()
     try:
-        profile = profile_run(run)
+        profile = ensure_profile(run, force=force)
         if profile is None:
             return run.name, "no readable prior arm", 0.0
-        profile["sources"] = _sources(run)
-        atomic_write_text(run / "cache_stats" / "diversity.json", json.dumps(profile))
         return run.name, "ok", time.monotonic() - started
     except Exception as error:  # keep the batch alive; report and move on
         return run.name, f"failed: {error!r}", time.monotonic() - started
@@ -422,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
     statuses: list[tuple[str, str, float]] = []
     if todo:
         with ProcessPoolExecutor(max_workers=args.workers) as pool:
-            futures = {pool.submit(_worker, run): run for run in todo}
+            futures = {pool.submit(_worker, run, args.force): run for run in todo}
             for i, future in enumerate(as_completed(futures), start=1):
                 result = future.result()
                 statuses.append(result)

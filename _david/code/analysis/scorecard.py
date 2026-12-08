@@ -21,6 +21,7 @@ import os
 from collections import defaultdict
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
-from rdkit.Chem import QED, MACCSkeys
+from rdkit.Chem import QED, FilterCatalog, MACCSkeys
 
 from _david.code.analysis import _helpers
 from _david.code.analysis._helpers import read_table as _read_table
@@ -340,6 +341,8 @@ def evaluate_arm(
     valid_ratio = round(n_valid / n_total, 4)
 
     circles_all = len(sphere_exclusion_clusters(fps, sim_threshold=cluster_sim))
+    desired_fps = [fp for fp, d in zip(fps, desired_vals, strict=True) if d == 1]
+    circles_desired = len(sphere_exclusion_clusters(desired_fps, sim_threshold=cluster_sim))
     sediv_1k = sediv_at_k(fps, k=1000, sim_threshold=cluster_sim, seed=seed)
     n_substructs = len(all_substruct_keys)
     scaf_stats = scaffold_entropy_metrics(canonicals, scaffolds=scaffolds)
@@ -510,6 +513,7 @@ def evaluate_arm(
         "qed_med": round(float(np.median(qed_clean)), 3) if qed_clean else None,
         "sa_med": round(float(np.median(sa_clean)), 3) if sa_clean else None,
         "circles_all": circles_all,
+        "circles_desired": circles_desired,
         "sediv_1k": sediv_1k,
         "substructures": n_substructs,
         **scaf_stats,
@@ -1639,6 +1643,280 @@ def select_stage1_series(
     return centroids_df, clustered_df
 
 
+@lru_cache(maxsize=1)
+def _extended_filter_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
+    """Lazily construct extended RDKit industry structural-alert catalogs."""
+    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
+    specs = {
+        "pains_a": enums.PAINS_A,
+        "pains_b": enums.PAINS_B,
+        "brenk": enums.BRENK,
+        "glaxo": enums.CHEMBL_Glaxo,
+        "surechembl": enums.CHEMBL_SureChEMBL,
+        "bms": enums.CHEMBL_BMS,
+        "nih": enums.NIH,
+    }
+    out: dict[str, FilterCatalog.FilterCatalog] = {}
+    for key, enum in specs.items():
+        params = FilterCatalog.FilterCatalogParams()
+        params.AddCatalog(enum)
+        out[key] = FilterCatalog.FilterCatalog(params)
+    return out
+
+
+def audit_medchem_catalogs(
+    canonicals: Sequence[str],
+    *,
+    use_medchem_pkg: bool = False,
+) -> pd.DataFrame:
+    """Compute non-destructive RDKit (and optional ``medchem``) alert flags per canonical SMILES."""
+    cats = _extended_filter_catalogs()
+    mols = [Chem.MolFromSmiles(str(s)) for s in canonicals]
+    data: dict[str, list[Any]] = {"Canonical": [str(s) for s in canonicals]}
+    for key, cat in cats.items():
+        data[key] = [bool(cat.HasMatch(m)) if m is not None else False for m in mols]
+    data["pains_ab"] = [a or b for a, b in zip(data["pains_a"], data["pains_b"], strict=True)]
+    data["consec_rotb"] = [max_consecutive_rotatable_bonds(m) if m is not None else 0 for m in mols]
+    data["alert_summary"] = [
+        ";".join(
+            k
+            for k in ("pains_a", "pains_b", "glaxo", "brenk", "surechembl", "bms", "nih")
+            if data[k][i]
+        )
+        for i in range(len(mols))
+    ]
+    if use_medchem_pkg and len(mols):
+        try:
+            import datamol as dm
+            from medchem.structural import NIBRFilters
+
+            dm_mols = [dm.to_mol(str(s)) for s in canonicals]
+            nibr = NIBRFilters()(dm_mols)
+            data["nibr_pass"] = nibr["pass_filter"].fillna(False).astype(bool).tolist()
+            data["nibr_severity"] = (
+                pd.to_numeric(nibr["severity"], errors="coerce").fillna(0).astype(int).tolist()
+            )
+            try:
+                from medchem.structural.lilly_demerits import LillyDemeritsFilters
+
+                lilly = LillyDemeritsFilters()(dm_mols)
+                data["lilly_pass"] = lilly["pass_filter"].fillna(False).astype(bool).tolist()
+                data["lilly_demerits"] = (
+                    pd.to_numeric(lilly["demerit_score"], errors="coerce").fillna(0.0).tolist()
+                )
+            except Exception:
+                pass
+        except Exception:
+            pass
+    return pd.DataFrame(data)
+
+
+def select_dual_mode_series(
+    desired_df: pd.DataFrame,
+    *,
+    config: dict[str, Any] | None = None,
+    cluster_sim: float = 0.40,
+    filter_profile: str = "tiered",
+    qed_gate: float = 0.50,
+    sa_gate: float = 3.74,
+    max_consec_rotb: int | None = None,
+    use_medchem_pkg: bool = False,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Run dual-mode selection: Mode A (unfiltered ``#Circles``) + Mode B (filtered + member rescue).
+
+    - **Mode A (``mode_a_clustered``):** Clusters all unique ``Desired == 1`` molecules strictly
+      by ``#Circles`` (``ECFP4 < cluster_sim``) in Pareto-first ``(ROCS, SA, QED)`` order with
+      ZERO MedChem filtering, retaining every cluster member plus non-destructive alert flags.
+    - **Mode B (``mode_b_circles``):** Evaluates every member inside each Mode A circle against
+      ``filter_profile`` (``"tiered"`` or ``"strict_gate0"``), keeping clean centroids or
+      promoting the highest-ranked passing member inside the same circle when the centroid fails.
+    - **Waterfall (``waterfall_df``):** Exact accounting from Mode A total circles through per-
+      filter centroid failures to ``centroid_clean + member_promoted + all_flagged == modeA``.
+    """
+    if desired_df.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+    if filter_profile not in ("tiered", "strict_gate0"):
+        raise ValueError(f"Unknown filter_profile {filter_profile!r}; expected 'tiered' or 'strict_gate0'")
+
+    work = desired_df.copy()
+    if "Valid" in work.columns:
+        work = work[pd.to_numeric(work["Valid"], errors="coerce").fillna(0) == 1].copy()
+    if "Desired" in work.columns:
+        work = work[pd.to_numeric(work["Desired"], errors="coerce").fillna(0) == 1].copy()
+    if work.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+
+    if "Canonical" not in work.columns:
+        src_col = "SMILES" if "SMILES" in work.columns else None
+        if src_col is None:
+            raise ValueError("Input frame must contain 'Canonical' or 'SMILES'")
+        work["Canonical"] = [
+            Chem.MolToSmiles(m) if (m := Chem.MolFromSmiles(str(s))) is not None else ""
+            for s in work[src_col]
+        ]
+    work["Canonical"] = work["Canonical"].fillna("").astype(str)
+    work = work[work["Canonical"] != ""].copy()
+
+    rocs_col = "ROCS" if "ROCS" in work.columns else _helpers.rocs_column(work)
+    if rocs_col is not None:
+        scale = 1.0 if rocs_col == "ROCS" else _helpers.frame_rocs_scale(work, rocs_col, config or {})
+        work["_rocs"] = pd.to_numeric(work[rocs_col], errors="coerce") * scale
+    else:
+        work["_rocs"] = math.nan
+
+    sa_col = "SA_raw" if "SA_raw" in work.columns else ("Raw_SA" if "Raw_SA" in work.columns else None)
+    agg: dict[str, tuple[str, str]] = {"ROCS": ("_rocs", "max")}
+    if "QED" in work.columns:
+        work["_qed"] = pd.to_numeric(work["QED"], errors="coerce")
+        agg["QED"] = ("_qed", "first")
+    if sa_col is not None:
+        work["_sa"] = pd.to_numeric(work[sa_col], errors="coerce")
+        agg["SA_raw"] = ("_sa", "first")
+
+    grouped = work.groupby("Canonical", sort=False).agg(**agg).reset_index()
+    mols = [Chem.MolFromSmiles(s) for s in grouped["Canonical"]]
+    if "QED" not in grouped.columns:
+        grouped["QED"] = [round(float(QED.qed(m)), 4) if m is not None else math.nan for m in mols]
+    else:
+        grouped["QED"] = [
+            round(float(q), 4)
+            if (q is not None and math.isfinite(float(q)))
+            else (round(float(QED.qed(m)), 4) if m is not None else math.nan)
+            for q, m in zip(grouped["QED"], mols, strict=True)
+        ]
+    if "SA_raw" not in grouped.columns:
+        grouped["SA_raw"] = [round(float(_clean_sa_raw(m, None)), 4) if m is not None else math.nan for m in mols]
+    else:
+        grouped["SA_raw"] = [
+            round(float(s), 4)
+            if (s is not None and math.isfinite(float(s)) and 0.5 < float(s) < 9.99)
+            else (round(float(_clean_sa_raw(m, None)), 4) if m is not None else math.nan)
+            for s, m in zip(grouped["SA_raw"], mols, strict=True)
+        ]
+
+    pts = normalized_objectives_3d(
+        grouped["ROCS"].tolist(), grouped["SA_raw"].tolist(), grouped["QED"].tolist(), config=config
+    )
+    grouped["pareto_rank"] = fast_pareto_ranks_3d(pts)
+    grouped = grouped.sort_values(
+        by=["pareto_rank", "ROCS", "QED", "SA_raw", "Canonical"],
+        ascending=[True, False, False, True, True],
+        na_position="last",
+    ).reset_index(drop=True)
+
+    # Mode A: unfiltered #Circles clustering with full cluster retention
+    fps = [
+        _helpers.morgan_fp(m) if (m := Chem.MolFromSmiles(str(c))) is not None else None
+        for c in grouped["Canonical"]
+    ]
+    centroid_offsets = sphere_exclusion_clusters(fps, sim_threshold=cluster_sim)
+    centroid_fps = [fps[i] for i in centroid_offsets]
+    centroid_map = {idx: pos for pos, idx in enumerate(centroid_offsets)}
+
+    cluster_ids: list[str] = []
+    is_centroid: list[bool] = []
+    sim_to_centroid: list[float] = []
+    for idx, fp in enumerate(fps):
+        if idx in centroid_map:
+            pos = centroid_map[idx]
+            cluster_ids.append(f"C{pos + 1:04d}")
+            is_centroid.append(True)
+            sim_to_centroid.append(1.0)
+        elif fp is not None and centroid_fps:
+            sims = DataStructs.BulkTanimotoSimilarity(fp, centroid_fps)
+            best_j = int(np.argmax(sims))
+            cluster_ids.append(f"C{best_j + 1:04d}")
+            is_centroid.append(False)
+            sim_to_centroid.append(round(float(sims[best_j]), 4))
+        else:
+            cluster_ids.append("C0000")
+            is_centroid.append(False)
+            sim_to_centroid.append(0.0)
+
+    grouped["cluster_id"] = cluster_ids
+    grouped["is_centroid"] = is_centroid
+    grouped["sim_to_centroid"] = sim_to_centroid
+    grouped["cluster_size"] = grouped.groupby("cluster_id")["Canonical"].transform("count").astype(int)
+
+    audit = audit_medchem_catalogs(grouped["Canonical"].tolist(), use_medchem_pkg=use_medchem_pkg)
+    mode_a = pd.concat([grouped, audit.drop(columns=["Canonical"])], axis=1)
+    mode_a = mode_a.sort_values(
+        by=["cluster_id", "is_centroid", "pareto_rank", "ROCS", "Canonical"],
+        ascending=[True, False, True, False, True],
+    ).reset_index(drop=True)
+    mode_a["cluster_member_rank"] = mode_a.groupby("cluster_id").cumcount() + 1
+
+    # Mode B: evaluate every member and promote highest-ranked passing member inside each circle
+    rotb_limit = 3 if (filter_profile == "strict_gate0" and max_consec_rotb is None) else max_consec_rotb
+    passes = (
+        (mode_a["QED"] >= qed_gate)
+        & (mode_a["SA_raw"] <= sa_gate)
+        & (~mode_a["pains_ab"])
+        & (~mode_a["glaxo"])
+    )
+    if filter_profile == "strict_gate0":
+        passes = passes & (~mode_a["brenk"])
+    if rotb_limit is not None:
+        passes = passes & (mode_a["consec_rotb"] <= rotb_limit)
+    if use_medchem_pkg and "nibr_pass" in mode_a.columns:
+        passes = passes & mode_a["nibr_pass"]
+    mode_a["passes_filter"] = passes.astype(bool)
+
+    mode_b_rows: list[dict[str, Any]] = []
+    for _cid, grp in mode_a.groupby("cluster_id", sort=True):
+        centroid_row = grp.iloc[0]
+        passing_grp = grp[grp["passes_filter"]]
+        n_pass = len(passing_grp)
+        if bool(centroid_row["passes_filter"]):
+            chosen = centroid_row
+            status = "centroid_clean"
+            promoted_rank = 1
+        elif n_pass > 0:
+            chosen = passing_grp.iloc[0]
+            status = "member_promoted"
+            promoted_rank = int(chosen["cluster_member_rank"])
+        else:
+            chosen = centroid_row
+            status = "all_flagged"
+            promoted_rank = 0
+        rec = chosen.to_dict()
+        rec["circle_status"] = status
+        rec["promoted_from_rank"] = promoted_rank
+        rec["n_passing_in_circle"] = n_pass
+        rec["centroid_canonical"] = str(centroid_row["Canonical"])
+        rec["centroid_alerts"] = str(centroid_row["alert_summary"])
+        rec["selected_alerts"] = str(chosen["alert_summary"])
+        mode_b_rows.append(rec)
+
+    mode_b = pd.DataFrame(mode_b_rows).sort_values(
+        by=["passes_filter", "pareto_rank", "ROCS", "QED", "SA_raw", "Canonical"],
+        ascending=[False, True, False, False, True, True],
+    ).reset_index(drop=True)
+
+    cents_a = mode_a[mode_a["is_centroid"]]
+    n_mode_a = len(cents_a)
+    n_clean = int((mode_b["circle_status"] == "centroid_clean").sum())
+    n_promoted = int((mode_b["circle_status"] == "member_promoted").sum())
+    n_flagged = int((mode_b["circle_status"] == "all_flagged").sum())
+    waterfall = pd.DataFrame(
+        [
+            {"stage": "modeA_unfiltered_desired_mols", "count": len(mode_a), "pct_of_modeA_circles": math.nan},
+            {"stage": "modeA_unfiltered_circles", "count": n_mode_a, "pct_of_modeA_circles": 100.0},
+            {"stage": "centroid_fail_qed", "count": int((cents_a["QED"] < qed_gate).sum()), "pct_of_modeA_circles": round(100.0 * (cents_a["QED"] < qed_gate).mean(), 2)},
+            {"stage": "centroid_fail_sa", "count": int((cents_a["SA_raw"] > sa_gate).sum()), "pct_of_modeA_circles": round(100.0 * (cents_a["SA_raw"] > sa_gate).mean(), 2)},
+            {"stage": "centroid_fail_pains_ab", "count": int(cents_a["pains_ab"].sum()), "pct_of_modeA_circles": round(100.0 * cents_a["pains_ab"].mean(), 2)},
+            {"stage": "centroid_fail_glaxo", "count": int(cents_a["glaxo"].sum()), "pct_of_modeA_circles": round(100.0 * cents_a["glaxo"].mean(), 2)},
+            {"stage": "centroid_fail_brenk", "count": int(cents_a["brenk"].sum()), "pct_of_modeA_circles": round(100.0 * cents_a["brenk"].mean(), 2)},
+            {"stage": "centroid_fail_consec_rotb_gt3", "count": int((cents_a["consec_rotb"] > 3).sum()), "pct_of_modeA_circles": round(100.0 * (cents_a["consec_rotb"] > 3).mean(), 2)},
+            {"stage": "modeB_centroid_clean", "count": n_clean, "pct_of_modeA_circles": round(100.0 * n_clean / max(n_mode_a, 1), 2)},
+            {"stage": "modeB_member_promoted", "count": n_promoted, "pct_of_modeA_circles": round(100.0 * n_promoted / max(n_mode_a, 1), 2)},
+            {"stage": "modeB_surviving_circles", "count": n_clean + n_promoted, "pct_of_modeA_circles": round(100.0 * (n_clean + n_promoted) / max(n_mode_a, 1), 2)},
+            {"stage": "modeB_all_flagged_circles", "count": n_flagged, "pct_of_modeA_circles": round(100.0 * n_flagged / max(n_mode_a, 1), 2)},
+        ]
+    )
+    return mode_a, mode_b, waterfall
+
+
 def _egcg_reference_row() -> dict[str, Any]:
     """Reference EGCG row prepended to Stage-1 visual gallery and browser tables."""
     mol = Chem.MolFromSmiles(EGCG)
@@ -1779,6 +2057,26 @@ def run_preset_stage1(
     fl_clustered.to_csv(fl_clust_path, sep="\t", index=False)
     exported["flagship_centroids"] = fl_cents_path
     exported["flagship_clustered"] = fl_clust_path
+
+    # 1b. Dual-mode Flagship export: Mode A (unfiltered #Circles) + Mode B (filtered + member rescue)
+    fl_raw = _read_table(flagship_dir / "final_desired_ratio_at_stop.tsv")
+    fl_cfg = (
+        json.loads((flagship_dir / "config.json").read_text(encoding="utf-8"))
+        if (flagship_dir / "config.json").is_file()
+        else {}
+    )
+    fl_mode_a, fl_mode_b, fl_wf = select_dual_mode_series(
+        fl_raw, config=fl_cfg, cluster_sim=cluster_sim, filter_profile="tiered"
+    )
+    mode_a_path = out_dir / "flagship_modeA_unfiltered_circles.tsv"
+    mode_b_path = out_dir / "flagship_modeB_promoted_circles.tsv"
+    wf_path = out_dir / "flagship_filter_waterfall.tsv"
+    fl_mode_a.to_csv(mode_a_path, sep="\t", index=False)
+    fl_mode_b.to_csv(mode_b_path, sep="\t", index=False)
+    fl_wf.to_csv(wf_path, sep="\t", index=False)
+    exported["flagship_modeA"] = mode_a_path
+    exported["flagship_modeB"] = mode_b_path
+    exported["flagship_waterfall"] = wf_path
 
     # 2. Matched-regime K=4 MMFF94s pooled Stage-1 handoff
     pooled_clean = pd.concat(pool_tables, ignore_index=True) if pool_tables else flagship_clean
