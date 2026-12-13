@@ -20,6 +20,7 @@ import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem import QED, FilterCatalog, MACCSkeys, rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
+from scipy import sparse
 
 from _david.code.analysis import _helpers
 from _david.code.rl.config import PROJECT_ROOT
@@ -27,6 +28,13 @@ from _david.code.rl.config import PROJECT_ROOT
 RDLogger.DisableLog("rdApp.*")
 
 _SPARSE_MORGAN_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2)
+
+#: Calibrated unfolded ECFP4 Tanimoto threshold for #Circles (Papyrus p99=0.225, RL ROC AUC=0.960).
+UNFOLDED_CIRCLES_SIM = 0.30
+#: Calibrated unfolded Murcko ECFP4 Tanimoto threshold for #Scaffold-Circles (Brancale ROC AUC=0.843).
+SCAFFOLD_CIRCLES_SIM = 0.40
+#: Default number of seeded random permutations for order-invariant #Circles packing.
+CIRCLES_N_SHUFFLES = 20
 
 # Exact RDKit CalcNumRotatableBonds(..., Strict) SMARTS: excludes rigid planar
 # amide/ester/thioamide/amidine bonds and symmetric terminal CX3/t-Bu groups.
@@ -145,6 +153,209 @@ def sparse_morgan_keys(mol: Chem.Mol) -> set[int]:
         return set()
     fp = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol)
     return set(fp.GetNonzeroElements().keys())
+
+
+def murcko_sparse_keys(mol_or_smiles: Chem.Mol | str | None) -> tuple[str, set[int]]:
+    """Return ``(murcko_smiles, unfolded_ecfp4_keys)`` for a molecule's Bemis-Murcko scaffold.
+
+    Acyclic or unparseable inputs return ``("", set())``.
+    """
+    if mol_or_smiles is None:
+        return "", set()
+    mol = (
+        mol_or_smiles
+        if isinstance(mol_or_smiles, Chem.Mol)
+        else Chem.MolFromSmiles(str(mol_or_smiles))
+    )
+    if mol is None:
+        return "", set()
+    try:
+        bm_smi = MurckoScaffold.MurckoScaffoldSmiles(mol=mol) or ""
+    except Exception:
+        return "", set()
+    if not bm_smi:
+        return "", set()
+    bm_mol = Chem.MolFromSmiles(bm_smi)
+    if bm_mol is None:
+        return "", set()
+    return bm_smi, sparse_morgan_keys(bm_mol)
+
+
+def sparse_sphere_exclusion(
+    key_sets: Sequence[set[int] | frozenset[int] | Sequence[int] | None],
+    *,
+    sim_threshold: float = UNFOLDED_CIRCLES_SIM,
+    n_shuffles: int = CIRCLES_N_SHUFFLES,
+    seed: int = 42,
+    chunk_size: int = 1024,
+) -> dict[str, Any]:
+    """Exact CSR-accelerated sphere-exclusion (#Circles) over unfolded Morgan key sets.
+
+    Builds the exact binary Tanimoto adjacency graph via chunked ``scipy.sparse.csr_matrix``
+    dot products (bit-for-bit identical to RDKit ``SparseBitVect`` Tanimoto comparisons) and
+    evaluates both deterministic input-order packing and ``n_shuffles`` seeded random
+    permutations to eliminate greedy order bias. ``None`` and empty key sets are skipped.
+    """
+    orig_idx: list[int] = []
+    normalized: list[set[int]] = []
+    for idx, ks in enumerate(key_sets):
+        if not ks:
+            continue
+        kset = ks if isinstance(ks, set) else set(ks)
+        if not kset:
+            continue
+        orig_idx.append(idx)
+        normalized.append(kset)
+
+    m = len(normalized)
+    if m == 0:
+        return {
+            "mean": 0.0,
+            "sd": 0.0,
+            "min": 0,
+            "max": 0,
+            "deterministic_count": 0,
+            "deterministic_indices": [],
+            "n_items": 0,
+        }
+
+    key_to_col: dict[int, int] = {}
+    rows: list[int] = []
+    cols: list[int] = []
+    sizes = np.empty(m, dtype=np.int32)
+    for row_i, kset in enumerate(normalized):
+        sizes[row_i] = len(kset)
+        for k in kset:
+            col_j = key_to_col.get(k)
+            if col_j is None:
+                col_j = len(key_to_col)
+                key_to_col[k] = col_j
+            rows.append(row_i)
+            cols.append(col_j)
+
+    n_cols = len(key_to_col)
+    data = np.ones(len(rows), dtype=np.int32)
+    mat = sparse.csr_matrix((data, (rows, cols)), shape=(m, n_cols), dtype=np.int32)
+    mat_t = mat.T.tocsc()
+
+    adj: list[list[int]] = [[] for _ in range(m)]
+    step = max(1, int(chunk_size))
+    for start in range(0, m, step):
+        end = min(start + step, m)
+        sub = (mat[start:end] @ mat_t).tocoo()
+        if sub.nnz == 0:
+            continue
+        r_idx = sub.row + start
+        c_idx = sub.col
+        inter = sub.data
+        denom = sizes[r_idx] + sizes[c_idx] - inter
+        # Exact float64 division matches RDKit SparseBitVect::TanimotoSimilarity
+        mask = (r_idx != c_idx) & (
+            inter.astype(np.float64) / denom.astype(np.float64) >= sim_threshold
+        )
+        if np.any(mask):
+            for u, v in zip(r_idx[mask].tolist(), c_idx[mask].tolist(), strict=True):
+                adj[u].append(v)
+
+    # Deterministic input-order greedy packing (matches sphere_exclusion_clusters order)
+    blocked = bytearray(m)
+    det_chosen: list[int] = []
+    for u in range(m):
+        if not blocked[u]:
+            det_chosen.append(orig_idx[u])
+            blocked[u] = 1
+            for v in adj[u]:
+                blocked[v] = 1
+
+    if n_shuffles <= 0:
+        cnt = len(det_chosen)
+        return {
+            "mean": float(cnt),
+            "sd": 0.0,
+            "min": cnt,
+            "max": cnt,
+            "deterministic_count": cnt,
+            "deterministic_indices": det_chosen,
+            "n_items": m,
+        }
+
+    rng = np.random.default_rng(seed)
+    base = np.arange(m, dtype=np.int32)
+    shuf_counts: list[int] = []
+    for _ in range(n_shuffles):
+        perm = rng.permutation(base)
+        blocked = bytearray(m)
+        cnt = 0
+        for u in perm.tolist():
+            if not blocked[u]:
+                cnt += 1
+                blocked[u] = 1
+                for v in adj[u]:
+                    blocked[v] = 1
+        shuf_counts.append(cnt)
+
+    return {
+        "mean": round(float(np.mean(shuf_counts)), 2),
+        "sd": round(float(np.std(shuf_counts, ddof=1)), 2) if len(shuf_counts) > 1 else 0.0,
+        "min": int(min(shuf_counts)),
+        "max": int(max(shuf_counts)),
+        "deterministic_count": len(det_chosen),
+        "deterministic_indices": det_chosen,
+        "n_items": m,
+    }
+
+
+def scaffold_circles_unfolded(
+    mols_or_canonicals: Sequence[Chem.Mol | str | None] = (),
+    *,
+    sim_threshold: float = SCAFFOLD_CIRCLES_SIM,
+    n_shuffles: int = CIRCLES_N_SHUFFLES,
+    seed: int = 42,
+    scaffolds: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Compute #Scaffold-Circles over unique non-empty Bemis-Murcko scaffolds (unfolded ECFP4).
+
+    Deduplicates unique cyclic Bemis-Murcko scaffolds before sphere-exclusion packing so
+    each distinct ring-system core receives equal weight in random shuffles and acyclic
+    molecules are excluded cleanly.
+    """
+    seen: set[str] = set()
+    unique_scaf_keys: list[set[int]] = []
+    acyclic_count = 0
+
+    if scaffolds is not None:
+        for bm_smi in scaffolds:
+            if not bm_smi:
+                acyclic_count += 1
+                continue
+            if bm_smi in seen:
+                continue
+            seen.add(bm_smi)
+            bm_mol = Chem.MolFromSmiles(bm_smi)
+            if bm_mol is not None:
+                keys = sparse_morgan_keys(bm_mol)
+                if keys:
+                    unique_scaf_keys.append(keys)
+    else:
+        for item in mols_or_canonicals:
+            bm_smi, keys = murcko_sparse_keys(item)
+            if not bm_smi or not keys:
+                acyclic_count += 1
+                continue
+            if bm_smi in seen:
+                continue
+            seen.add(bm_smi)
+            unique_scaf_keys.append(keys)
+
+    res = sparse_sphere_exclusion(
+        unique_scaf_keys,
+        sim_threshold=sim_threshold,
+        n_shuffles=n_shuffles,
+        seed=seed,
+    )
+    res["unique_scaffolds"] = len(unique_scaf_keys)
+    res["acyclic_count"] = acyclic_count
+    return res
 
 
 def alien_ecfp4_bit_ratio(

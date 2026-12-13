@@ -196,6 +196,106 @@ class DiversityProfile(unittest.TestCase):
             stop_all, stop_des = diversity._circles_for_arm(diversity.ArmUniques(df.iloc[:4]))
             self.assertEqual(upgraded["arms"]["stop"]["circles_all"], stop_all)
             self.assertEqual(upgraded["arms"]["stop"]["circles_desired"], stop_des)
+            self.assertIn("circles_unfolded_desired", upgraded["arms"]["stop"])
+            self.assertIn("scaffold_circles_desired", upgraded["arms"]["stop"])
+
+    def test_sparse_unfolded_circles_parity_shuffles_scaffolds_and_v4_upgrade(self):
+        from rdkit.Chem import rdFingerprintGenerator
+
+        smis = [
+            "c1ccccc1C(=O)Nc1ccccc1",
+            "c1ccccc1C(=O)Nc1ccc(C)cc1",
+            "c1ccccc1C(=O)Nc1ccc(OC)cc1",
+            "COc1ccc(C(=O)N2CCOCC2)cc1",
+            "CCc1ccc(C(=O)N2CCOCC2)cc1",
+            "c1ccc2ccccc2c1C(=O)O",
+            "c1ccncc1NC(=O)C1CCCCC1",
+            "c1ccc2[nH]ccc2c1CC(=O)N1CCN(C)CC1",
+            "CCCCCC(=O)OCC",  # acyclic
+        ]
+        mols = [Chem.MolFromSmiles(s) for s in smis]
+        gen = rdFingerprintGenerator.GetMorganGenerator(radius=2)
+        rd_fps = [gen.GetSparseFingerprint(m) for m in mols]
+        key_sets = [metrics.sparse_morgan_keys(m) for m in mols]
+
+        # 1. Exact bit-for-bit parity vs RDKit SparseBitVect deterministic packing (with chunking + None)
+        for thr in (0.30, 0.40):
+            rd_idx = metrics.sphere_exclusion_clusters(rd_fps, sim_threshold=thr)
+            res = metrics.sparse_sphere_exclusion(
+                [None, *key_sets, set()], sim_threshold=thr, n_shuffles=20, seed=7, chunk_size=3
+            )
+            self.assertEqual([i - 1 for i in res["deterministic_indices"]], rd_idx)
+            self.assertEqual(res["deterministic_count"], len(rd_idx))
+            res_repeat = metrics.sparse_sphere_exclusion(
+                key_sets, sim_threshold=thr, n_shuffles=20, seed=7, chunk_size=3
+            )
+            self.assertEqual(res["mean"], res_repeat["mean"])
+            self.assertEqual(res["sd"], res_repeat["sd"])
+
+        # 2. Disjoint-clique invariance: 3 disconnected cliques -> exact mean=3.0, sd=0.0 across shuffles
+        cliques = [
+            {1, 2, 3, 4}, {1, 2, 3, 5}, {1, 2, 3, 6},      # clique A (pairwise Tc=3/5=0.60)
+            {101, 102, 103, 104}, {101, 102, 103, 105},     # clique B
+            {201, 202, 203, 204}, {201, 202, 203, 205},     # clique C
+        ]
+        c_res = metrics.sparse_sphere_exclusion(cliques, sim_threshold=0.50, n_shuffles=20, seed=42)
+        self.assertEqual(c_res["mean"], 3.0)
+        self.assertEqual(c_res["sd"], 0.0)
+        self.assertEqual(c_res["min"], 3)
+        self.assertEqual(c_res["max"], 3)
+
+        # 3. #Scaffold-Circles: R-group analogs share 1 Murcko scaffold; acyclic molecules excluded
+        r_group_analogs = [
+            "Fc1ccc(C(=O)Nc2ccc(Cl)cc2)cc1",
+            "COc1ccc(C(=O)Nc2ccc(C(F)(F)F)cc2)cc1",
+            "CCc1ccc(C(=O)Nc2ccc(N(C)C)cc2)cc1",
+            "CCCCCC(=O)O",  # acyclic
+            "CCCCCCCCN",    # acyclic
+        ]
+        sc_res = metrics.scaffold_circles_unfolded(r_group_analogs, sim_threshold=0.40, n_shuffles=20)
+        self.assertEqual(sc_res["unique_scaffolds"], 1)
+        self.assertEqual(sc_res["acyclic_count"], 2)
+        self.assertEqual(sc_res["mean"], 1.0)
+        self.assertEqual(sc_res["sd"], 0.0)
+
+        # 4. Incremental v4 -> v5 diversity cache upgrade preserves existing v4 fields
+        rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
+        df = pd.DataFrame(
+            [(s, 1, 1 if i < 6 else 0, 1.4 - 0.05 * i) for i, s in enumerate(smis)],
+            columns=["SMILES", "Valid", "Desired", rocs_col],
+        ).assign(Canonical=[Chem.MolToSmiles(m) for m in mols])
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run_v4"
+            (run_dir / "cache_stats").mkdir(parents=True)
+            df.to_csv(run_dir / diversity.PRIOR_ARM, sep="\t", index=False)
+            df.iloc[:6].to_csv(run_dir / diversity.STOP_ARM, sep="\t", index=False)
+            v4_payload = {
+                "version": 4,
+                "sources": diversity._sources(run_dir),
+                "arms": {
+                    "prior": {"internal_diversity": 0.812, "circles_all": 99, "circles_desired": 88},
+                    "stop": {"internal_diversity": 0.701, "circles_all": 77, "circles_desired": 66},
+                },
+                "cross": {"novelty_rate": 0.4},
+                "thumb": {"sentinel": 456},
+            }
+            (run_dir / "cache_stats" / "diversity.json").write_text(
+                json.dumps(v4_payload), encoding="utf-8"
+            )
+            upgraded = diversity.ensure_profile(run_dir)
+            self.assertIsNotNone(upgraded)
+            self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
+            self.assertEqual(upgraded["arms"]["stop"]["circles_desired"], 66)  # untouched v4 sentinel
+            self.assertEqual(upgraded["thumb"], {"sentinel": 456})
+            expected = diversity._calibrated_circles_for_arm(diversity.ArmUniques(df.iloc[:6]))
+            self.assertEqual(
+                upgraded["arms"]["stop"]["circles_unfolded_desired"],
+                expected["circles_unfolded_desired"],
+            )
+            self.assertEqual(
+                upgraded["arms"]["stop"]["scaffold_circles_desired"],
+                expected["scaffold_circles_desired"],
+            )
 
 
 class Tier1Scorecard(unittest.TestCase):

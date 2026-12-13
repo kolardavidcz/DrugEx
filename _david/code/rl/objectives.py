@@ -61,6 +61,12 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
         n_jobs=cfg.n_jobs,
         show_progress=False,
         alignment_shape_weight=cfg.alignment_shape_weight,
+        shape_weight=cfg.rocs_shape_weight,
+        color_weight=cfg.rocs_color_weight,
+        shape_alpha=cfg.rocs_shape_alpha,
+        shape_beta=cfg.rocs_shape_beta,
+        color_alpha=cfg.rocs_color_alpha,
+        color_beta=cfg.rocs_color_beta,
     )
     # Scale ROCS [0, 2] -> [0, 1] so WeightedSum weights every objective on the same range.
     rocs.setModifier(ClippedScore(lower_x=0.0, upper_x=ROCS_PUBLISHED_MAX))

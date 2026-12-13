@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import logging
+import math
 import os
 import tempfile
 import time
@@ -37,12 +38,31 @@ from drugex.training.scorers.rocs_rdkit import (
     _annotate_color_features,
     _canonicalize_conformer_inplace,
     _flip_conformer,
+    _self_overlaps,
+    _tversky_from_tanimoto,
 )
 
 logger = logging.getLogger(__name__)
 
 NO_OVERLAY = (0.0, 0.0)
+NO_OVERLAY_QUAD = (0.0, 0.0, 0.0, 0.0)
 _T = TypeVar("_T")
+
+
+def combo_score(
+    shape: float,
+    colour: float,
+    *,
+    shape_weight: float = 1.0,
+    color_weight: float = 1.0,
+) -> float:
+    """Weighted combo score bounded on ``[0, 2]`` (maps to ``[0, 1]`` under ``ClippedScore(0, 2)``).
+
+    Returns ``shape + colour`` directly at equal ``1:1`` weights to preserve bit-exact parity.
+    """
+    if shape_weight == 1.0 and color_weight == 1.0:
+        return shape + colour
+    return 2.0 * (shape_weight * shape + color_weight * colour) / (shape_weight + color_weight)
 
 
 def lookup_by_smiles(mapping: Mapping[str, _T], value: Any) -> _T | None:
@@ -67,7 +87,14 @@ def prepare_reference(
     return prepared
 
 
-def pair_components(
+def _mol_self_overlaps(mol: Chem.Mol, *, use_colors: bool) -> dict[int, tuple[float, float]]:
+    """Precompute pose-invariant ``(sov, sof)`` self-overlaps for every conformer of ``mol``."""
+    opts = rdShapeAlign.ShapeInputOptions()
+    opts.useColors = use_colors
+    return {conf.GetId(): _self_overlaps(mol, conf.GetId(), opts) for conf in mol.GetConformers()}
+
+
+def pair_scores(
     query: Chem.Mol,
     reference: Chem.Mol,
     *,
@@ -75,16 +102,24 @@ def pair_components(
     use_colors: bool = True,
     color_ff: str = "fdef",
     ref_prepared: bool = False,
-) -> tuple[float, float]:
-    """Align ``query`` onto ``reference`` and return winning ``(ShapeTanimoto, ColorTanimoto)``.
+    shape_weight: float = 1.0,
+    color_weight: float = 1.0,
+    shape_alpha: float = 1.0,
+    shape_beta: float = 1.0,
+    color_alpha: float = 1.0,
+    color_beta: float = 1.0,
+    ref_self_overlaps: Mapping[int, tuple[float, float]] | None = None,
+) -> tuple[float, float, float, float]:
+    """Align ``query`` onto ``reference`` and return winning ``(shape_tan, color_tan, shape_tvr, color_tvr)``.
 
-    The winning overlay maximizes ``ShapeTanimoto + ColorTanimoto`` over all conformer pairs
-    and RDKit #8513 inertial-axis flips; ``opt_param`` sets ``rdShapeAlign``'s pose objective.
+    The winning overlay maximizes ``combo_score(shape_tvr, color_tvr, shape_weight, color_weight)``
+    over all conformer pairs and RDKit #8513 inertial-axis flips; ``opt_param`` sets
+    ``rdShapeAlign``'s pose objective.
     """
     if query is None or reference is None:
-        return NO_OVERLAY
+        return NO_OVERLAY_QUAD
     if query.GetNumConformers() == 0 or reference.GetNumConformers() == 0:
-        return NO_OVERLAY
+        return NO_OVERLAY_QUAD
 
     if use_colors and color_ff != "default" and not query.HasProp("PUBCHEM_PHARMACOPHORE_FEATURES"):
         _annotate_color_features(query, color_ff=color_ff)
@@ -94,30 +129,88 @@ def pair_components(
         else prepare_reference(reference, use_colors=use_colors, color_ff=color_ff)
     )
 
-    best, best_total = NO_OVERLAY, 0.0
+    need_shape_tvr = not (shape_alpha == 1.0 and shape_beta == 1.0)
+    need_color_tvr = not (color_alpha == 1.0 and color_beta == 1.0)
+    need_tvr = need_shape_tvr or need_color_tvr
+    ref_self: Mapping[int, tuple[float, float]] | None = None
+    qry_self: dict[int, tuple[float, float]] | None = None
+    if need_tvr:
+        ref_self = (
+            ref_self_overlaps
+            if ref_self_overlaps is not None
+            else _mol_self_overlaps(ref_canon, use_colors=use_colors)
+        )
+        qry_self = _mol_self_overlaps(query, use_colors=use_colors)
+
+    best, best_total = NO_OVERLAY_QUAD, 0.0
     for q_conf in query.GetConformers():
+        q_cid = q_conf.GetId()
         probe_canon = Chem.Mol(query)
-        _canonicalize_conformer_inplace(probe_canon, q_conf.GetId())
+        _canonicalize_conformer_inplace(probe_canon, q_cid)
         for r_conf in ref_canon.GetConformers():
+            r_cid = r_conf.GetId()
             for signs in _AXIS_SIGN_FLIPS:
-                probe = _flip_conformer(probe_canon, q_conf.GetId(), signs)
+                probe = _flip_conformer(probe_canon, q_cid, signs)
                 try:
-                    shape, colour = map(
+                    shape_tan, colour_tan = map(
                         float,
                         rdShapeAlign.AlignMol(
                             ref_canon,
                             probe,
-                            refConfId=r_conf.GetId(),
-                            probeConfId=q_conf.GetId(),
+                            refConfId=r_cid,
+                            probeConfId=q_cid,
                             useColors=use_colors,
                             opt_param=opt_param,
                         ),
                     )
                 except (RuntimeError, ValueError, TypeError):
                     continue
-                if shape + colour > best_total:
-                    best, best_total = (shape, colour), shape + colour
+                if need_tvr and ref_self is not None and qry_self is not None:
+                    sov_r, sof_r = ref_self[r_cid]
+                    sov_q, sof_q = qry_self[q_cid]
+                    shape_tvr = (
+                        _tversky_from_tanimoto(shape_tan, sov_r, sov_q, shape_alpha, shape_beta)
+                        if need_shape_tvr
+                        else shape_tan
+                    )
+                    colour_tvr = (
+                        _tversky_from_tanimoto(colour_tan, sof_r, sof_q, color_alpha, color_beta)
+                        if need_color_tvr
+                        else colour_tan
+                    )
+                else:
+                    shape_tvr, colour_tvr = shape_tan, colour_tan
+                total = combo_score(
+                    shape_tvr,
+                    colour_tvr,
+                    shape_weight=shape_weight,
+                    color_weight=color_weight,
+                )
+                if total > best_total:
+                    best = (shape_tan, colour_tan, shape_tvr, colour_tvr)
+                    best_total = total
     return best
+
+
+def pair_components(
+    query: Chem.Mol,
+    reference: Chem.Mol,
+    *,
+    opt_param: float,
+    use_colors: bool = True,
+    color_ff: str = "fdef",
+    ref_prepared: bool = False,
+) -> tuple[float, float]:
+    """Align ``query`` onto ``reference`` and return winning ``(ShapeTanimoto, ColorTanimoto)``."""
+    shape_tan, colour_tan, _, _ = pair_scores(
+        query,
+        reference,
+        opt_param=opt_param,
+        use_colors=use_colors,
+        color_ff=color_ff,
+        ref_prepared=ref_prepared,
+    )
+    return shape_tan, colour_tan
 
 
 @dataclass(frozen=True)
@@ -130,9 +223,18 @@ class PoseSearch:
     use_colors: bool = True
     color_ff: str = "fdef"
     refs_prepared: bool = True
+    shape_weight: float = 1.0
+    color_weight: float = 1.0
+    shape_alpha: float = 1.0
+    shape_beta: float = 1.0
+    color_alpha: float = 1.0
+    color_beta: float = 1.0
+    ref_self_overlaps: list[dict[int, tuple[float, float]]] | None = None
 
-    def best_timed(self, conformers: list[Chem.Mol]) -> tuple[list[tuple[float, float]], float, bool]:
-        """Return ``(group_scores, elapsed_s, timed_out)`` within the per-molecule time limit."""
+    def best_timed(
+        self, conformers: list[Chem.Mol]
+    ) -> tuple[list[tuple[float, float, float, float]], float, bool]:
+        """Return ``(group_quads, elapsed_s, timed_out)`` within the per-molecule time limit."""
         t0 = time.perf_counter()
         try:
             with molecule_time_limit(mol_timeout()):
@@ -140,31 +242,46 @@ class PoseSearch:
             return out, time.perf_counter() - t0, False
         except ScoreTimeout as error:
             logger.warning("scoring timed out for one molecule (%s); scored 0.0", error)
-            return [NO_OVERLAY for _ in self.groups], time.perf_counter() - t0, True
+            return [NO_OVERLAY_QUAD for _ in self.groups], time.perf_counter() - t0, True
         except (RuntimeError, ValueError, AttributeError, TypeError) as error:
             logger.warning("scoring failed for one molecule (%s); scored 0.0", error)
-            return [NO_OVERLAY for _ in self.groups], time.perf_counter() - t0, False
+            return [NO_OVERLAY_QUAD for _ in self.groups], time.perf_counter() - t0, False
 
-    def best(self, conformers: list[Chem.Mol]) -> list[tuple[float, float]]:
-        """Best ``(shape, colour)`` per reference group within the per-molecule time limit."""
+    def best(self, conformers: list[Chem.Mol]) -> list[tuple[float, float, float, float]]:
+        """Best ``(shape_tan, colour_tan, shape_tvr, colour_tvr)`` per reference group."""
         return self.best_timed(conformers)[0]
 
     def _best_of_group(
         self, conformers: list[Chem.Mol], indices: list[int]
-    ) -> tuple[float, float]:
-        best = NO_OVERLAY
+    ) -> tuple[float, float, float, float]:
+        best, best_total = NO_OVERLAY_QUAD, 0.0
         for conf in conformers:
             for idx in indices:
-                found = pair_components(
+                found = pair_scores(
                     conf,
                     self.references[idx],
                     opt_param=self.opt_param,
                     use_colors=self.use_colors,
                     color_ff=self.color_ff,
                     ref_prepared=self.refs_prepared,
+                    shape_weight=self.shape_weight,
+                    color_weight=self.color_weight,
+                    shape_alpha=self.shape_alpha,
+                    shape_beta=self.shape_beta,
+                    color_alpha=self.color_alpha,
+                    color_beta=self.color_beta,
+                    ref_self_overlaps=(
+                        self.ref_self_overlaps[idx] if self.ref_self_overlaps is not None else None
+                    ),
                 )
-                if sum(found) > sum(best):
-                    best = found
+                total = combo_score(
+                    found[2],
+                    found[3],
+                    shape_weight=self.shape_weight,
+                    color_weight=self.color_weight,
+                )
+                if total > best_total:
+                    best, best_total = found, total
         return best
 
 
@@ -195,7 +312,7 @@ def _worker_init(search: PoseSearch) -> None:
 
 def _worker_score(
     task: tuple[int, list[Chem.Mol]],
-) -> tuple[int, list[tuple[float, float]], float, bool]:
+) -> tuple[int, list[tuple[float, float, float, float]], float, bool]:
     if _SEARCH is None:
         raise RuntimeError("ROCS worker pool was not initialized")
     mol_id, conformers = task
@@ -220,21 +337,70 @@ def _group_conformers_by_mol(sdf_path: str) -> dict[int, list[Chem.Mol]]:
 
 
 class ComboROCSScorer(RDKitROCSScorer):
-    """``RDKitROCSScorer`` with configurable ``alignment_shape_weight`` and shape/colour diagnostics."""
+    """``RDKitROCSScorer`` with configurable pose weighting, decoupled Tversky, and diagnostics."""
 
-    def __init__(self, *args: Any, alignment_shape_weight: float = 0.5, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        alignment_shape_weight: float = 0.5,
+        shape_weight: float = 1.0,
+        color_weight: float = 1.0,
+        shape_alpha: float = 1.0,
+        shape_beta: float = 1.0,
+        color_alpha: float = 1.0,
+        color_beta: float = 1.0,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
         if not 0.0 <= alignment_shape_weight <= 1.0:
             raise ValueError(
                 f"alignment_shape_weight must lie in [0, 1], got {alignment_shape_weight!r}"
             )
+        for name, val in (
+            ("shape_weight", shape_weight),
+            ("color_weight", color_weight),
+            ("shape_alpha", shape_alpha),
+            ("shape_beta", shape_beta),
+            ("color_alpha", color_alpha),
+            ("color_beta", color_beta),
+        ):
+            if not math.isfinite(val) or val < 0.0:
+                raise ValueError(f"{name} must be finite and >= 0, got {val!r}")
+        if shape_weight + color_weight <= 0.0:
+            raise ValueError("shape_weight + color_weight must be positive")
+        if shape_alpha + shape_beta <= 0.0:
+            raise ValueError("shape_alpha + shape_beta must be positive")
+        if color_alpha + color_beta <= 0.0:
+            raise ValueError("color_alpha + color_beta must be positive")
+
         self.alignment_shape_weight = float(alignment_shape_weight)
+        self.shape_weight = float(shape_weight)
+        self.color_weight = float(color_weight)
+        self.shape_alpha = float(shape_alpha)
+        self.shape_beta = float(shape_beta)
+        self.color_alpha = float(color_alpha)
+        self.color_beta = float(color_beta)
+        self.uses_tversky = not (
+            self.shape_alpha == 1.0
+            and self.shape_beta == 1.0
+            and self.color_alpha == 1.0
+            and self.color_beta == 1.0
+        )
+        self.uses_non_default_combo = self.uses_tversky or not (
+            self.shape_weight == 1.0 and self.color_weight == 1.0
+        )
         self.components: dict[str, tuple[float, float]] = {}
+        self.tversky_components: dict[str, tuple[float, float]] = {}
         self.timings = ScorerTimings()
         self._prepared_refs = [
             prepare_reference(ref, use_colors=self.use_colors, color_ff=self.color_ff)
             for ref in self.reference_mols
         ]
+        ref_overlaps = (
+            [_mol_self_overlaps(ref, use_colors=self.use_colors) for ref in self._prepared_refs]
+            if self.uses_tversky
+            else None
+        )
         self._search = PoseSearch(
             self._prepared_refs,
             self.group_to_indices,
@@ -242,6 +408,13 @@ class ComboROCSScorer(RDKitROCSScorer):
             self.use_colors,
             self.color_ff,
             refs_prepared=True,
+            shape_weight=self.shape_weight,
+            color_weight=self.color_weight,
+            shape_alpha=self.shape_alpha,
+            shape_beta=self.shape_beta,
+            color_alpha=self.color_alpha,
+            color_beta=self.color_beta,
+            ref_self_overlaps=ref_overlaps,
         )
         self._pool: Any = None
         self._pool_workers: int = 0
@@ -282,10 +455,13 @@ class ComboROCSScorer(RDKitROCSScorer):
         if pool is not None:
             _shutdown_pool(pool, terminate=True)
 
-    def _score_chunk(self, unique_smiles: list[str]) -> tuple[np.ndarray, dict[int, tuple[float, float]]]:
+    def _score_chunk(
+        self, unique_smiles: list[str]
+    ) -> tuple[np.ndarray, dict[int, tuple[float, float]], dict[int, tuple[float, float]]]:
         num_groups = len(self.group_to_indices)
         scores = np.zeros((len(unique_smiles), num_groups))
-        by_id: dict[int, tuple[float, float]] = {}
+        by_id_tan: dict[int, tuple[float, float]] = {}
+        by_id_tvr: dict[int, tuple[float, float]] = {}
         t_chunk = time.perf_counter()
 
         worker_count = resolve_workers(self.n_jobs)
@@ -364,7 +540,7 @@ class ComboROCSScorer(RDKitROCSScorer):
             chunk_wall = time.perf_counter() - t_chunk
             known = emb_w + emb_m + rel_r + rel_w + rel_wr + sdf_read_s
             self.timings.rocs_overhead_s += max(0.0, chunk_wall - known)
-            return scores, by_id
+            return scores, by_id_tan, by_id_tvr
 
         tasks = [(mol_id, conformers_by_mol.get(mol_id, [])) for mol_id in range(len(unique_smiles))]
         t_rocs = time.perf_counter()
@@ -388,14 +564,24 @@ class ComboROCSScorer(RDKitROCSScorer):
         self.timings.rocs_timeouts += n_timeouts
 
         for mol_id, groups, _, _ in results:
-            for g_idx, (shape, colour) in enumerate(groups):
-                scores[mol_id, g_idx] = shape + colour
-            by_id[mol_id] = groups[0] if groups else NO_OVERLAY
+            for g_idx, (_shape_tan, _colour_tan, shape_tvr, colour_tvr) in enumerate(groups):
+                scores[mol_id, g_idx] = combo_score(
+                    shape_tvr,
+                    colour_tvr,
+                    shape_weight=self.shape_weight,
+                    color_weight=self.color_weight,
+                )
+            if groups:
+                by_id_tan[mol_id] = (groups[0][0], groups[0][1])
+                by_id_tvr[mol_id] = (groups[0][2], groups[0][3])
+            else:
+                by_id_tan[mol_id] = NO_OVERLAY
+                by_id_tvr[mol_id] = NO_OVERLAY
 
         chunk_wall = time.perf_counter() - t_chunk
         known = emb_w + emb_m + rel_r + rel_w + rel_wr + sdf_read_s + rocs_workers_s
         self.timings.rocs_overhead_s += max(0.0, chunk_wall - known)
-        return scores, by_id
+        return scores, by_id_tan, by_id_tvr
 
     def getScores(self, mols: Any, frags: Any = None) -> np.ndarray:
         """Deduplicate once, score in memory-bounded chunks, and record shape/colour splits."""
@@ -404,6 +590,7 @@ class ComboROCSScorer(RDKitROCSScorer):
         if num_groups == 0:
             raise ValueError("No reference groups configured")
         self.components = {}
+        self.tversky_components = {}
         if not mols:
             return np.zeros((0, num_groups))
 
@@ -417,26 +604,37 @@ class ComboROCSScorer(RDKitROCSScorer):
             self.timings.rocs_overhead_s += max(0.0, time.perf_counter() - t_outer)
             return scores
 
-        all_components: dict[str, tuple[float, float]] = {}
+        all_tan: dict[str, tuple[float, float]] = {}
+        all_tvr: dict[str, tuple[float, float]] = {}
         for start in range(0, len(unique), SCORE_CHUNK):
             piece = unique[start : start + SCORE_CHUNK]
-            piece_scores, piece_comp = self._score_chunk(piece)
+            piece_scores, piece_tan, piece_tvr = self._score_chunk(piece)
             for local_id, smi in enumerate(piece):
-                all_components[smi] = piece_comp.get(local_id, NO_OVERLAY)
+                all_tan[smi] = piece_tan.get(local_id, NO_OVERLAY)
+                all_tvr[smi] = piece_tvr.get(local_id, NO_OVERLAY)
                 for orig_idx in unique_to_original[start + local_id]:
                     scores[orig_idx] = piece_scores[local_id]
             if len(unique) > SCORE_CHUNK:
                 gc.collect()
-        self.components = all_components
+        self.components = all_tan
+        self.tversky_components = all_tvr
         outer_wall = time.perf_counter() - t_outer
         inner_wall = self.timings.total_wall_s - before_wall
         self.timings.rocs_overhead_s += max(0.0, outer_wall - inner_wall)
         return scores
 
     def component_frame(self, smiles: list[str]) -> dict[str, list[float]]:
-        """Aligned ``ShapeTanimoto`` and ``ColorTanimoto`` lists for ``smiles``."""
-        found = [lookup_by_smiles(self.components, smi) or NO_OVERLAY for smi in smiles]
-        return {
-            "ShapeTanimoto": [shape for shape, _ in found],
-            "ColorTanimoto": [colour for _, colour in found],
+        """Aligned Tanimoto (and Tversky when non-default) shape/colour lists for ``smiles``."""
+        found_tan = [lookup_by_smiles(self.components, smi) or NO_OVERLAY for smi in smiles]
+        out: dict[str, list[float]] = {
+            "ShapeTanimoto": [shape for shape, _ in found_tan],
+            "ColorTanimoto": [colour for _, colour in found_tan],
         }
+        if self.uses_non_default_combo:
+            found_tvr = [
+                lookup_by_smiles(self.tversky_components, smi) or NO_OVERLAY for smi in smiles
+            ]
+            out["ShapeTversky"] = [shape for shape, _ in found_tvr]
+            out["ColorTversky"] = [colour for _, colour in found_tvr]
+            out["TanimotoCombo_1to1"] = [shape + colour for shape, colour in found_tan]
+        return out

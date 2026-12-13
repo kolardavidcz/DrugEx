@@ -45,7 +45,10 @@ from _david.code.analysis.metrics import (
     _MOTIF_SMARTS,
     _ROTB_SMARTS,
     _SPARSE_MORGAN_GEN,
+    CIRCLES_N_SHUFFLES,
     DEFAULT_SILLY_REF_PATH,
+    SCAFFOLD_CIRCLES_SIM,
+    UNFOLDED_CIRCLES_SIM,
     _clean_sa_raw,
     _filter_catalogs,
     _flags_to_mask,
@@ -64,10 +67,13 @@ from _david.code.analysis.metrics import (
     load_silly_walks_keys,
     max_consecutive_rotatable_bonds,
     medchem_flags,
+    murcko_sparse_keys,
     normalized_objectives_3d,
+    scaffold_circles_unfolded,
     scaffold_entropy_metrics,
     sediv_at_k,
     sparse_morgan_keys,
+    sparse_sphere_exclusion,
     sphere_exclusion_clusters,
     top_fused_core_metrics,
     unfolded_substructure_count,
@@ -79,7 +85,10 @@ RDLogger.DisableLog("rdApp.*")
 
 # Re-exported metric helpers kept in module namespace for backwards compatibility.
 _METRICS_EXPORTS = (
+    CIRCLES_N_SHUFFLES,
     DEFAULT_SILLY_REF_PATH,
+    SCAFFOLD_CIRCLES_SIM,
+    UNFOLDED_CIRCLES_SIM,
     _FLAG_KEYS,
     _HOP_FP_CACHE,
     _MOL_INTRINSIC_CACHE,
@@ -88,6 +97,9 @@ _METRICS_EXPORTS = (
     _SPARSE_MORGAN_GEN,
     _filter_catalogs,
     _flags_to_mask,
+    murcko_sparse_keys,
+    scaffold_circles_unfolded,
+    sparse_sphere_exclusion,
     _fused_bicyclic_cores,
     _scaled_shannon_entropy,
     alien_ecfp4_bit_ratio,
@@ -278,6 +290,7 @@ def evaluate_arm(
     ref_gen_fp = _generic_murcko_fp(ref_mol) if ref_mol is not None else None
 
     fps: list[Any] = []
+    sparse_key_sets: list[tuple[int, ...]] = []
     canonicals: list[str] = []
     scaffolds: list[str] = []
     core_sets: list[frozenset[str]] = []
@@ -311,6 +324,7 @@ def evaluate_arm(
             continue
         fp, s_keys, fused_cores, consec_rotb, scaf, fl_mask, q_calc, sa_calc = intrinsic
         fps.append(fp)
+        sparse_key_sets.append(s_keys)
         canonicals.append(can)
         scaffolds.append(scaf)
         core_sets.append(fused_cores)
@@ -343,6 +357,24 @@ def evaluate_arm(
     circles_all = len(sphere_exclusion_clusters(fps, sim_threshold=cluster_sim))
     desired_fps = [fp for fp, d in zip(fps, desired_vals, strict=True) if d == 1]
     circles_desired = len(sphere_exclusion_clusters(desired_fps, sim_threshold=cluster_sim))
+    unf_all = sparse_sphere_exclusion(
+        sparse_key_sets,
+        sim_threshold=UNFOLDED_CIRCLES_SIM,
+        n_shuffles=CIRCLES_N_SHUFFLES,
+        seed=seed,
+    )
+    unf_des = sparse_sphere_exclusion(
+        [ks for ks, d in zip(sparse_key_sets, desired_vals, strict=True) if d == 1],
+        sim_threshold=UNFOLDED_CIRCLES_SIM,
+        n_shuffles=CIRCLES_N_SHUFFLES,
+        seed=seed,
+    )
+    scaf_des = scaffold_circles_unfolded(
+        scaffolds=[scaffolds[i] for i, d in enumerate(desired_vals) if d == 1],
+        sim_threshold=SCAFFOLD_CIRCLES_SIM,
+        n_shuffles=CIRCLES_N_SHUFFLES,
+        seed=seed,
+    )
     sediv_1k = sediv_at_k(fps, k=1000, sim_threshold=cluster_sim, seed=seed)
     n_substructs = len(all_substruct_keys)
     scaf_stats = scaffold_entropy_metrics(canonicals, scaffolds=scaffolds)
@@ -418,6 +450,18 @@ def evaluate_arm(
     clean_fps = [fps[i] for i in clean_indices]
     clean_centroid_offsets = sphere_exclusion_clusters(clean_fps, sim_threshold=cluster_sim)
     clean_series_indices = [clean_indices[off] for off in clean_centroid_offsets]
+    unf_clean = sparse_sphere_exclusion(
+        [sparse_key_sets[i] for i in clean_indices],
+        sim_threshold=UNFOLDED_CIRCLES_SIM,
+        n_shuffles=CIRCLES_N_SHUFFLES,
+        seed=seed,
+    )
+    scaf_clean = scaffold_circles_unfolded(
+        scaffolds=[scaffolds[i] for i in clean_indices],
+        sim_threshold=SCAFFOLD_CIRCLES_SIM,
+        n_shuffles=CIRCLES_N_SHUFFLES,
+        seed=seed,
+    )
 
     true_hop_fps = [fps[i] for i in true_hop_indices]
     true_hop_series_count = len(sphere_exclusion_clusters(true_hop_fps, sim_threshold=cluster_sim))
@@ -514,6 +558,11 @@ def evaluate_arm(
         "sa_med": round(float(np.median(sa_clean)), 3) if sa_clean else None,
         "circles_all": circles_all,
         "circles_desired": circles_desired,
+        "circles_unfolded_all": unf_all["mean"],
+        "circles_unfolded_desired": unf_des["mean"],
+        "circles_unfolded_clean": unf_clean["mean"],
+        "scaffold_circles_desired": scaf_des["mean"],
+        "scaffold_circles_clean": scaf_clean["mean"],
         "sediv_1k": sediv_1k,
         "substructures": n_substructs,
         **scaf_stats,
@@ -1898,6 +1947,19 @@ def select_dual_mode_series(
     n_clean = int((mode_b["circle_status"] == "centroid_clean").sum())
     n_promoted = int((mode_b["circle_status"] == "member_promoted").sum())
     n_flagged = int((mode_b["circle_status"] == "all_flagged").sum())
+    mols_a = [Chem.MolFromSmiles(str(c)) for c in mode_a["Canonical"]]
+    unf_a = sparse_sphere_exclusion(
+        [sparse_morgan_keys(m) if m is not None else set() for m in mols_a],
+        sim_threshold=UNFOLDED_CIRCLES_SIM,
+        n_shuffles=CIRCLES_N_SHUFFLES,
+        seed=42,
+    )
+    scaf_a = scaffold_circles_unfolded(
+        mols_a,
+        sim_threshold=SCAFFOLD_CIRCLES_SIM,
+        n_shuffles=CIRCLES_N_SHUFFLES,
+        seed=42,
+    )
     waterfall = pd.DataFrame(
         [
             {"stage": "modeA_unfiltered_desired_mols", "count": len(mode_a), "pct_of_modeA_circles": math.nan},
@@ -1912,6 +1974,8 @@ def select_dual_mode_series(
             {"stage": "modeB_member_promoted", "count": n_promoted, "pct_of_modeA_circles": round(100.0 * n_promoted / max(n_mode_a, 1), 2)},
             {"stage": "modeB_surviving_circles", "count": n_clean + n_promoted, "pct_of_modeA_circles": round(100.0 * (n_clean + n_promoted) / max(n_mode_a, 1), 2)},
             {"stage": "modeB_all_flagged_circles", "count": n_flagged, "pct_of_modeA_circles": round(100.0 * n_flagged / max(n_mode_a, 1), 2)},
+            {"stage": "modeA_unfolded30_shuf20", "count": unf_a["mean"], "pct_of_modeA_circles": round(100.0 * unf_a["mean"] / max(n_mode_a, 1), 2)},
+            {"stage": "modeA_scaffold_circles40_shuf20", "count": scaf_a["mean"], "pct_of_modeA_circles": round(100.0 * scaf_a["mean"] / max(n_mode_a, 1), 2)},
         ]
     )
     return mode_a, mode_b, waterfall

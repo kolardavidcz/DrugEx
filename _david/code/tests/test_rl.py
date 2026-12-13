@@ -461,6 +461,91 @@ class Rocs(unittest.TestCase):
         self.assertEqual(par_comp_a, ser_comp_a)
         self.assertEqual(par_comp_b, ser_comp_b)
 
+    def test_decoupled_tversky_and_weights_bound_to_unit_interval_and_match_serial(self):
+        with tempfile.TemporaryDirectory() as directory:
+            # Polyhydroxylated catechol reference vs smaller phenol/benzene queries so ref color > query color.
+            cfg_base = replace(
+                small(),
+                reference_smiles="Oc1cc(O)c(O)cc1O",
+                reference_attempts=3,
+                reference_conformers=2,
+                max_conformers=3,
+                minimize=False,
+                n_jobs=1,
+            )
+            path = Path(directory) / "ref.sdf"
+            conformers.build_reference(cfg_base, path)
+            batch = [
+                "Oc1ccccc1",
+                "c1ccccc1",
+                "COc1ccccc1",
+                "CC(=O)Nc1ccccc1",
+                "Oc1ccc(O)cc1",
+                "CN1CCCC1",
+                "CCO",
+                "CCN",
+                "CC(O)CC",
+                "not_a_smiles",
+            ]
+
+            cfg_mod = replace(
+                cfg_base,
+                alignment_shape_weight=0.3,
+                rocs_shape_weight=0.6,
+                rocs_color_weight=1.4,
+                rocs_shape_alpha=1.0,
+                rocs_shape_beta=1.0,
+                rocs_color_alpha=0.5,
+                rocs_color_beta=1.0,
+            )
+            refs = parallel.read_sdf(path)
+            ser_scorers = objectives.build_scorers(cfg_mod, refs)
+            ser_rocs = ser_scorers[0]
+            ser_raw = ser_rocs.getScores(batch).ravel()
+            ser_diag = ser_rocs.component_frame(batch)
+            ser_mod = np.asarray(ser_rocs.getModifier()(ser_raw), dtype=float)
+
+            self.assertEqual(
+                set(ser_diag.keys()),
+                {
+                    "ShapeTanimoto",
+                    "ColorTanimoto",
+                    "ShapeTversky",
+                    "ColorTversky",
+                    "TanimotoCombo_1to1",
+                },
+            )
+            # Strict [0, 2] raw / [0, 1] modified bounds for any parameter combination.
+            self.assertTrue(np.all((ser_raw >= 0.0) & (ser_raw <= 2.0)))
+            self.assertTrue(np.all((ser_mod >= 0.0) & (ser_mod <= 1.0)))
+            # Symmetric shape Tversky == native ShapeTanimoto; TanimotoCombo_1to1 == Shape + Color.
+            np.testing.assert_allclose(ser_diag["ShapeTversky"], ser_diag["ShapeTanimoto"], atol=1e-12)
+            np.testing.assert_allclose(
+                ser_diag["TanimotoCombo_1to1"],
+                np.asarray(ser_diag["ShapeTanimoto"]) + np.asarray(ser_diag["ColorTanimoto"]),
+                atol=1e-12,
+            )
+            # Reconstructed weighted combo matches raw score identically.
+            expected_raw = [
+                rocs.combo_score(s, c, shape_weight=0.6, color_weight=1.4)
+                for s, c in zip(ser_diag["ShapeTversky"], ser_diag["ColorTversky"])
+            ]
+            np.testing.assert_allclose(ser_raw, expected_raw, atol=1e-9)
+            # Relaxing C_alpha to 0.5 strictly raises ColorTversky above ColorTanimoto on smaller-color phenol.
+            self.assertGreater(ser_diag["ColorTversky"][0], ser_diag["ColorTanimoto"][0])
+
+            # Parallel persistent pool matches serial bit-for-bit on decoupled Tversky.
+            par_scorers = objectives.build_scorers(replace(cfg_mod, n_jobs=2), refs)
+            par_rocs = par_scorers[0]
+            try:
+                par_raw = par_rocs.getScores(batch).ravel()
+                par_diag = par_rocs.component_frame(batch)
+            finally:
+                par_rocs.close()
+            np.testing.assert_allclose(par_raw, ser_raw, atol=0)
+            for key in ser_diag:
+                np.testing.assert_allclose(par_diag[key], ser_diag[key], atol=0)
+
 class _WedgedPool:
     def __init__(self):
         self.terminated = False
@@ -620,10 +705,16 @@ class PriorCacheTests(unittest.TestCase):
             replace(base, color_ff="fdef"),
             replace(base, max_conformers=4),
             replace(base, alignment_shape_weight=0.2),
+            replace(base, rocs_color_weight=1.2, rocs_shape_weight=0.8),
+            replace(base, rocs_color_alpha=0.5),
+            replace(base, rocs_shape_alpha=0.8),
         ):
             self.assertNotEqual(
                 prior_cache.prior_cache_key(base), prior_cache.prior_cache_key(mutated)
             )
+        # Default all-1.0 ROCS fields must not alter legacy prior cache axes/key.
+        self.assertTrue(base.uses_default_rocs_combo())
+        self.assertNotIn("rocs_color_alpha", prior_cache.prior_cache_axes(base) or {})
         with patch.object(Config, "pretrained", return_value=(Path("missing.pkg"), Path("missing.vocab"))):
             self.assertIsNone(prior_cache.prior_cache_axes(base))
             self.assertIsNone(prior_cache.prior_cache_key(base))
@@ -672,6 +763,39 @@ class PriorCacheTests(unittest.TestCase):
             self.assertIsNone(
                 prior_cache.load_prior_bundle(cfg_qed, list(reversed(smiles)), cache_root=cache_dir)
             )
+
+            # Decoupled Tversky + C:S weighted prior bundle roundtrips identically to live scoring.
+            cfg_tvr = small(
+                minimize=False,
+                include_qed=True,
+                n_prior=len(smiles),
+                alignment_shape_weight=0.4,
+                rocs_shape_weight=0.8,
+                rocs_color_weight=1.2,
+                rocs_color_alpha=0.5,
+                rocs_color_beta=1.0,
+            )
+            scorers_tvr = objectives.build_scorers(cfg_tvr, refs)
+            live_t_tvr, live_s_tvr = objectives.calibrate_thresholds(cfg_tvr, scorers_tvr, smiles)
+            env_tvr = objectives.build_environment(
+                scorers_tvr, live_t_tvr, objectives.reward_scheme("PRCD")
+            )
+            diag_tvr = parallel.components(env_tvr, smiles)
+            bundle_tvr = prior_cache.save_prior_bundle(
+                cfg_tvr, ref_sdf, smiles, live_s_tvr, diag_tvr, origin="test_tvr", cache_root=cache_dir
+            )
+            self.assertIsNotNone(bundle_tvr)
+            loaded_tvr = prior_cache.load_prior_bundle(cfg_tvr, smiles, cache_root=cache_dir)
+            self.assertIsNotNone(loaded_tvr)
+            self.assertNotEqual(loaded_tvr.key, bundle.key)
+            proj_tvr = prior_cache.project_prior_scores(loaded_tvr.scores, cfg_tvr, scorers_tvr)
+            proj_diag_tvr = prior_cache.project_prior_diagnostics(loaded_tvr.scores)
+            self.assertIn("ColorTversky", proj_diag_tvr)
+            self.assertIn("TanimotoCombo_1to1", proj_diag_tvr)
+            for col in ("Valid", *objectives.scorer_keys(scorers_tvr)):
+                np.testing.assert_allclose(
+                    proj_tvr[col].to_numpy(), live_s_tvr[col].to_numpy(), atol=1e-6
+                )
 
     def test_pipeline_hits_prior_cache_and_atomic_publish_is_safe(self):
         smiles = ["CCO", "CCN", "c1ccccc1O", "CC(=O)O"]

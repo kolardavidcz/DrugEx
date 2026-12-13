@@ -49,6 +49,12 @@ class Config:
     include_qed: bool = True  # include QED alongside ROCS and SA (prevents PAINS/polyphenol hacking)
     color_ff: str = "fdef"  # default | fdef | oe_mills_dean
     alignment_shape_weight: float = 0.5  # rdShapeAlign pose-optimizer weight [0, 1]
+    rocs_shape_weight: float = 1.0  # shape weight in combo scoring (>= 0; normalized by w_s + w_c)
+    rocs_color_weight: float = 1.0  # colour weight in combo scoring (>= 0; normalized by w_s + w_c)
+    rocs_shape_alpha: float = 1.0  # shape Tversky alpha (uncovered reference volume)
+    rocs_shape_beta: float = 1.0  # shape Tversky beta (excess candidate volume)
+    rocs_color_alpha: float = 1.0  # colour Tversky alpha (uncovered reference colour)
+    rocs_color_beta: float = 1.0  # colour Tversky beta (excess candidate colour)
     minimize: bool = True  # relax reference and candidate conformers with MMFF94s
     reference_conformers: int = 4  # K: poses kept in reference.sdf
     max_conformers: int = 20  # C: candidate conformers per stereoisomer
@@ -101,6 +107,23 @@ class Config:
             raise ValueError(f"fixed_thresholds must be finite, not {self.fixed_thresholds!r}")
         if not 0 <= self.alignment_shape_weight <= 1:
             raise ValueError("alignment_shape_weight must be in [0, 1]")
+        for name in (
+            "rocs_shape_weight",
+            "rocs_color_weight",
+            "rocs_shape_alpha",
+            "rocs_shape_beta",
+            "rocs_color_alpha",
+            "rocs_color_beta",
+        ):
+            val = getattr(self, name)
+            if not math.isfinite(val) or val < 0.0:
+                raise ValueError(f"{name} must be finite and >= 0, got {val!r}")
+        if self.rocs_shape_weight + self.rocs_color_weight <= 0.0:
+            raise ValueError("rocs_shape_weight + rocs_color_weight must be positive")
+        if self.rocs_shape_alpha + self.rocs_shape_beta <= 0.0:
+            raise ValueError("rocs_shape_alpha + rocs_shape_beta must be positive")
+        if self.rocs_color_alpha + self.rocs_color_beta <= 0.0:
+            raise ValueError("rocs_color_alpha + rocs_color_beta must be positive")
         if not 0 < self.threshold_percentile < 100:
             raise ValueError("threshold_percentile must be in (0, 100)")
         if min(self.n_samples, self.epochs) < 1:
@@ -111,6 +134,17 @@ class Config:
             raise ValueError("sa_reward_one must be below sa_reward_zero")
         if self.monitor_sample_size < 0:
             raise ValueError("monitor_sample_size must be non-negative")
+
+    def uses_default_rocs_combo(self) -> bool:
+        """Whether ROCS scoring uses standard symmetric 1:1 TanimotoCombo."""
+        return (
+            self.rocs_shape_weight == 1.0
+            and self.rocs_color_weight == 1.0
+            and self.rocs_shape_alpha == 1.0
+            and self.rocs_shape_beta == 1.0
+            and self.rocs_color_alpha == 1.0
+            and self.rocs_color_beta == 1.0
+        )
 
     @classmethod
     def from_dict(cls, recorded: Mapping[str, Any]) -> Config:

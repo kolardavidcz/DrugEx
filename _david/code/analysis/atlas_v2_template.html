@@ -367,6 +367,8 @@
         <option value="desired">Desired Ratio (stop)</option>
         <option value="circles_desired">#Circles Desired (d=0.60)</option>
         <option value="circles_all">#Circles All (d=0.60)</option>
+        <option value="circles_unfolded_desired">#Circles Unf@0.30 (20-shuf)</option>
+        <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (20-shuf)</option>
         <option value="edy">EDY (Desired × Eff. Scaffolds)</option>
         <option value="desired_sqrt_eff">Desired × √(Eff. Scaffolds)</option>
         <option value="eff_scaffolds">Effective Scaffolds</option>
@@ -450,6 +452,8 @@
             <option value="alignment_shape_weight">Shape Weight w</option>
             <option value="edy">Continuous: EDY</option>
             <option value="circles_desired">Continuous: #Circles (Des)</option>
+            <option value="circles_unfolded_desired">Continuous: #Circles Unf@0.30</option>
+            <option value="scaffold_circles_desired">Continuous: #Scaffold-Circles@0.40</option>
             <option value="rocs">Continuous: ROCS Median</option>
             <option value="rocs_gain">Continuous: ROCS Gain</option>
             <option value="eff">Continuous: Eff. Scaffolds</option>
@@ -468,6 +472,8 @@
             <option value="uniform">Uniform</option>
             <option value="edy">EDY</option>
             <option value="circles_desired">#Circles (Des)</option>
+            <option value="circles_unfolded_desired">#Circles Unf@0.30</option>
+            <option value="scaffold_circles_desired">#Scaffold-Circles@0.40</option>
             <option value="rocs">ROCS Median</option>
             <option value="eff">Eff. Scaffolds</option>
             <option value="hours">Walltime (hours)</option>
@@ -631,6 +637,16 @@ const RANK_CRITERIA = {
     label: '#Circles All (d=0.60)',
     get: r => STOPDIV(r).circles_all,
     fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
+  },
+  circles_unfolded_desired: {
+    label: '#Circles Unf@0.30 (20-shuf)',
+    get: r => STOPDIV(r).circles_unfolded_desired,
+    fmt: v => v == null ? '—' : Number(v).toFixed(1),
+  },
+  scaffold_circles_desired: {
+    label: '#Scaffold-Circles@0.40 (20-shuf)',
+    get: r => STOPDIV(r).scaffold_circles_desired,
+    fmt: v => v == null ? '—' : Number(v).toFixed(1),
   },
   edy: {
     label: 'EDY (Desired × Eff. Scaffolds)',
@@ -1531,6 +1547,16 @@ const MAP_FIELDS = {
     get: r => STOPDIV(r).circles_all, priorGet: r => PRIORDIV(r).circles_all,
     dir: 'max', includeZero: true, prec: 0,
   },
+  circles_unfolded_desired: {
+    group: 'Chemical Diversity & Novelty', label: '#Circles Unf@0.30 Desired (20-shuf)', short: '#unf@0.30',
+    get: r => STOPDIV(r).circles_unfolded_desired, priorGet: r => PRIORDIV(r).circles_unfolded_desired,
+    dir: 'max', includeZero: true, prec: 1,
+  },
+  scaffold_circles_desired: {
+    group: 'Chemical Diversity & Novelty', label: '#Scaffold-Circles@0.40 Desired (20-shuf)', short: '#scaf@0.40',
+    get: r => STOPDIV(r).scaffold_circles_desired, priorGet: r => PRIORDIV(r).scaffold_circles_desired,
+    dir: 'max', includeZero: true, prec: 1,
+  },
   eff: {
     group: 'Chemical Diversity & Novelty', label: 'Effective Scaffolds (log scale)', short: 'eff.scaf',
     get: r => STOPDIV(r).effective_scaffolds, priorGet: r => PRIORDIV(r).effective_scaffolds,
@@ -1930,6 +1956,8 @@ function drawScatter() {
   const contGetters = {
     edy: EDY,
     circles_desired: r => STOPDIV(r).circles_desired,
+    circles_unfolded_desired: r => STOPDIV(r).circles_unfolded_desired,
+    scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
     rocs: r => STOP(r).rocs_median,
     rocs_gain: ROCS_GAIN,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,
@@ -1966,6 +1994,8 @@ function drawScatter() {
   const sizeGetters = {
     edy: EDY,
     circles_desired: r => STOPDIV(r).circles_desired,
+    circles_unfolded_desired: r => STOPDIV(r).circles_unfolded_desired,
+    scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
     rocs: r => STOP(r).rocs_median,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,
     hours: r => r.hours,
@@ -2744,6 +2774,8 @@ function updateCompareResult() {
     ['Stop Unique Ratio', num(sa.unique_ratio), num(sb.unique_ratio), Math.abs((sa.unique_ratio||0) - (sb.unique_ratio||0)) > 0.05, num((sa.unique_ratio||0) - (sb.unique_ratio||0))],
     ['#Circles Desired (d=0.60)', diva.circles_desired != null ? Math.round(diva.circles_desired).toLocaleString() : '—', divb.circles_desired != null ? Math.round(divb.circles_desired).toLocaleString() : '—', diva.circles_desired !== divb.circles_desired, diva.circles_desired != null && divb.circles_desired != null ? Math.round(diva.circles_desired - divb.circles_desired) : '—'],
     ['#Circles All (d=0.60)', diva.circles_all != null ? Math.round(diva.circles_all).toLocaleString() : '—', divb.circles_all != null ? Math.round(divb.circles_all).toLocaleString() : '—', diva.circles_all !== divb.circles_all, diva.circles_all != null && divb.circles_all != null ? Math.round(diva.circles_all - divb.circles_all) : '—'],
+    ['#Circles Unf@0.30 (20-shuf)', diva.circles_unfolded_desired != null ? num(diva.circles_unfolded_desired, 1) : '—', divb.circles_unfolded_desired != null ? num(divb.circles_unfolded_desired, 1) : '—', diva.circles_unfolded_desired !== divb.circles_unfolded_desired, diva.circles_unfolded_desired != null && divb.circles_unfolded_desired != null ? num(diva.circles_unfolded_desired - divb.circles_unfolded_desired, 1) : '—'],
+    ['#Scaffold-Circles@0.40 (20-shuf)', diva.scaffold_circles_desired != null ? num(diva.scaffold_circles_desired, 1) : '—', divb.scaffold_circles_desired != null ? num(divb.scaffold_circles_desired, 1) : '—', diva.scaffold_circles_desired !== divb.scaffold_circles_desired, diva.scaffold_circles_desired != null && divb.scaffold_circles_desired != null ? num(diva.scaffold_circles_desired - divb.scaffold_circles_desired, 1) : '—'],
     ['Effective Scaffolds', diva.effective_scaffolds ? Math.round(diva.effective_scaffolds).toLocaleString() : '—', divb.effective_scaffolds ? Math.round(divb.effective_scaffolds).toLocaleString() : '—', true, diva.effective_scaffolds && divb.effective_scaffolds ? Math.round(diva.effective_scaffolds - divb.effective_scaffolds) : '—'],
     ['Internal Diversity', num(diva.internal_diversity), num(divb.internal_diversity), Math.abs((diva.internal_diversity||0) - (divb.internal_diversity||0)) > 0.05, num((diva.internal_diversity||0) - (divb.internal_diversity||0))],
     ['Scaffold Internal Div', num(diva.scaffold_internal_diversity, 3), num(divb.scaffold_internal_diversity, 3), Math.abs((diva.scaffold_internal_diversity||0) - (divb.scaffold_internal_diversity||0)) > 0.05, num((diva.scaffold_internal_diversity||0) - (divb.scaffold_internal_diversity||0), 3)],
@@ -2860,6 +2892,14 @@ const COLS = [
     const v = (((r.diversity||{}).arms||{}).stop||{}).circles_all;
     return v != null ? Math.round(v).toLocaleString() : '—';
   }, 1],
+  ['circles_unfolded_desired','#Unf@0.30', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).circles_unfolded_desired;
+    return v != null ? Number(v).toFixed(1) : '—';
+  }, 1],
+  ['scaffold_circles_desired','#Scaf@0.40', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).scaffold_circles_desired;
+    return v != null ? Number(v).toFixed(1) : '—';
+  }, 1],
   ['eff_scaffolds','Eff. Scaf', r => {
     const v = (((r.diversity||{}).arms||{}).stop||{}).effective_scaffolds;
     const cls = (v != null && v < 100) ? 'cell-warn' : '';
@@ -2902,6 +2942,8 @@ function renderTable() {
       if (state.tableKey === 'unique_ratio') return s.unique_ratio ?? -1;
       if (state.tableKey === 'circles_desired') return div.circles_desired ?? -1;
       if (state.tableKey === 'circles_all') return div.circles_all ?? -1;
+      if (state.tableKey === 'circles_unfolded_desired') return div.circles_unfolded_desired ?? -1;
+      if (state.tableKey === 'scaffold_circles_desired') return div.scaffold_circles_desired ?? -1;
       if (state.tableKey === 'eff_scaffolds') return div.effective_scaffolds ?? -1;
       if (state.tableKey === 'internal_div') return div.internal_diversity ?? -1;
       if (state.tableKey === 'scaffold_int_div') return div.scaffold_internal_diversity ?? -1;
@@ -3149,6 +3191,8 @@ function diversityBlock(run) {
     <div class="kv">
       <div><span>#Circles desired (d=0.60)</span><b>${s.circles_desired != null ? Math.round(s.circles_desired).toLocaleString() : '—'} <small>(prior ${p.circles_desired != null ? Math.round(p.circles_desired).toLocaleString() : '—'})</small></b></div>
       <div><span>#Circles all (d=0.60)</span><b>${s.circles_all != null ? Math.round(s.circles_all).toLocaleString() : '—'} <small>(prior ${p.circles_all != null ? Math.round(p.circles_all).toLocaleString() : '—'})</small></b></div>
+      <div><span>#Circles Unf@0.30 (20-shuf)</span><b>${s.circles_unfolded_desired != null ? num(s.circles_unfolded_desired, 1) : '—'} <small>(prior ${p.circles_unfolded_desired != null ? num(p.circles_unfolded_desired, 1) : '—'})</small></b></div>
+      <div><span>#Scaffold-Circles@0.40 (20-shuf)</span><b>${s.scaffold_circles_desired != null ? num(s.scaffold_circles_desired, 1) : '—'} <small>(prior ${p.scaffold_circles_desired != null ? num(p.scaffold_circles_desired, 1) : '—'})</small></b></div>
       <div><span>effective molecules</span><b>${s.effective_molecules != null ? Math.round(s.effective_molecules).toLocaleString() : '—'} <small>(prior ${p.effective_molecules != null ? Math.round(p.effective_molecules).toLocaleString() : '—'})</small></b></div>
       <div><span>effective scaffolds</span><b>${s.effective_scaffolds != null ? Math.round(s.effective_scaffolds).toLocaleString() : '—'} <small>(prior ${p.effective_scaffolds != null ? Math.round(p.effective_scaffolds).toLocaleString() : '—'})</small></b></div>
       <div><span>internal diversity</span><b>${fmt(s.internal_diversity)} <small>(prior ${fmt(p.internal_diversity)})</small></b></div>
@@ -3520,13 +3564,14 @@ function exportFilteredTable(isJson) {
     const a = document.createElement('a'); a.href = url; a.download = 'runs_filtered.json'; a.click();
     URL.revokeObjectURL(url);
   } else {
-    const headers = ['run_id','verdict','rank','state','scheme','budget','geometry','epsilon','color','desired','unique','circles_desired','circles_all','eff_scaffolds','internal_div','scaffold_int_div','sidechain_int_div','scaffold_entropy','edy','nn_p50','novelty','rocs','peak_epoch','stop_epoch'];
+    const headers = ['run_id','verdict','rank','state','scheme','budget','geometry','epsilon','color','desired','unique','circles_desired','circles_all','circles_unfolded_desired','scaffold_circles_desired','eff_scaffolds','internal_div','scaffold_int_div','sidechain_int_div','scaffold_entropy','edy','nn_p50','novelty','rocs','peak_epoch','stop_epoch'];
     const rows = runs.map(r => {
       const s = r.arms.stop || {}, div = ((r.diversity||{}).arms||{}).stop || {}, c = (r.diversity||{}).cross || {};
       return [
         r.run_id, r.verdict, r.rank || '', r.state, r.factors.reward, r.factors.budget,
         r.factors.geometry, r.factors.epsilon, r.factors.color,
-        s.desired_ratio, s.unique_ratio, div.circles_desired, div.circles_all, div.effective_scaffolds,
+        s.desired_ratio, s.unique_ratio, div.circles_desired, div.circles_all,
+        div.circles_unfolded_desired, div.scaffold_circles_desired, div.effective_scaffolds,
         div.internal_diversity, div.scaffold_internal_diversity,
         div.sidechain_internal_diversity, div.scaffold_entropy_ratio, EDY(r),
         div.nn_sim_p50, c.novelty_rate, s.rocs_median,

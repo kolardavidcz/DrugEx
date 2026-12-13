@@ -71,7 +71,7 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 4
+COLLAPSE_CACHE_VERSION = 6
 
 #: canonical SMILES -> (heavy atoms, molecular weight, Murcko scaffold).
 _MOLECULES: dict[str, tuple[int, float, str] | None] = {}
@@ -294,6 +294,7 @@ def _axes(config: dict[str, Any]) -> dict[str, Any]:
         key: config.get(key)
         for key in (
             "scheme",
+            "prtd_distance_metric",
             "epsilon",
             "minimize",
             "reference_conformers",
@@ -301,6 +302,12 @@ def _axes(config: dict[str, Any]) -> dict[str, Any]:
             "include_qed",
             "color_ff",
             "alignment_shape_weight",
+            "rocs_shape_weight",
+            "rocs_color_weight",
+            "rocs_shape_alpha",
+            "rocs_shape_beta",
+            "rocs_color_alpha",
+            "rocs_color_beta",
         )
     }
 
@@ -499,6 +506,14 @@ def _diversity_summary(
         "circles_desired": stop_div.get("circles_desired"),
         "prior_circles_all": prior_div.get("circles_all"),
         "prior_circles_desired": prior_div.get("circles_desired"),
+        "circles_unfolded_all": stop_div.get("circles_unfolded_all"),
+        "circles_unfolded_desired": stop_div.get("circles_unfolded_desired"),
+        "prior_circles_unfolded_all": prior_div.get("circles_unfolded_all"),
+        "prior_circles_unfolded_desired": prior_div.get("circles_unfolded_desired"),
+        "scaffold_circles_all": stop_div.get("scaffold_circles_all"),
+        "scaffold_circles_desired": stop_div.get("scaffold_circles_desired"),
+        "prior_scaffold_circles_all": prior_div.get("scaffold_circles_all"),
+        "prior_scaffold_circles_desired": prior_div.get("scaffold_circles_desired"),
         "internal_diversity": stop_div.get("internal_diversity"),
         "scaffold_internal_diversity": stop_div.get("scaffold_internal_diversity"),
         "sidechain_internal_diversity": stop_div.get("sidechain_internal_diversity"),
@@ -809,6 +824,10 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
                 "circles_all": div.get("circles_all"),
                 "circles_desired_prior": div.get("prior_circles_desired"),
                 "circles_all_prior": div.get("prior_circles_all"),
+                "circles_unfolded_desired": div.get("circles_unfolded_desired"),
+                "circles_unfolded_all": div.get("circles_unfolded_all"),
+                "scaffold_circles_desired": div.get("scaffold_circles_desired"),
+                "scaffold_circles_all": div.get("scaffold_circles_all"),
                 "internal_div": div.get("internal_diversity"),
                 "scaffold_internal_div": div.get("scaffold_internal_diversity"),
                 "sidechain_internal_div": div.get("sidechain_internal_diversity"),

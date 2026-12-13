@@ -350,8 +350,16 @@ def _organized_complete_runs(
         if manifest.get("state") == "complete":
             skip.add(run_dir.name)
 
-    if studies_root is not None and studies_root.is_dir():
-        for category in studies_root.iterdir():
+    roots: list[Path] = []
+    if studies_root is not None:
+        roots.append(studies_root)
+        moved = studies_root.parent / "results" / "studies"
+        if moved != studies_root:
+            roots.append(moved)
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for category in root.iterdir():
             if not category.is_dir():
                 continue
             for study_dir in category.iterdir():

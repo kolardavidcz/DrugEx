@@ -27,6 +27,7 @@ from _david.code.rl.config import PROJECT_ROOT, Config
 from _david.code.rl.conformers import CANONICALIZE_TAUTOMER, FORCE_FIELD, PROTONATE
 from _david.code.rl.objectives import scorer_key
 from _david.code.rl.provenance import digest
+from _david.code.rl.rocs import combo_score
 from drugex.training.scorers.properties import FAILURE_VALUES, Property
 from drugex.training.scorers.sascorer import calculateScore
 
@@ -43,6 +44,7 @@ PRIOR_SCORE_COLUMNS = (
     "SA_raw",
     "QED",
 )
+_OPTIONAL_DIAG_COLUMNS = ("ShapeTversky", "ColorTversky", "TanimotoCombo_1to1")
 _COLOR_FF_TOKENS = {"default": "fd", "fdef": "ff", "oe_mills_dean": "fo"}
 _DISABLE_TOKENS = frozenset({"0", "false", "off", "no"})
 
@@ -105,7 +107,7 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
     pkg_sha, vocab_sha = digest(Path(pkg)), digest(Path(vocab))
     if not pkg_sha or not vocab_sha:
         return None
-    return {
+    axes: dict[str, object] = {
         "schema_version": PRIOR_CACHE_SCHEMA_VERSION,
         "reference_smiles": str(cfg.reference_smiles),
         "reference_attempts": int(cfg.reference_attempts),
@@ -130,6 +132,18 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
         "pretrained_pkg_sha256": pkg_sha,
         "pretrained_vocab_sha256": vocab_sha,
     }
+    if not cfg.uses_default_rocs_combo():
+        axes.update(
+            {
+                "rocs_shape_weight": round(float(cfg.rocs_shape_weight), 6),
+                "rocs_color_weight": round(float(cfg.rocs_color_weight), 6),
+                "rocs_shape_alpha": round(float(cfg.rocs_shape_alpha), 6),
+                "rocs_shape_beta": round(float(cfg.rocs_shape_beta), 6),
+                "rocs_color_alpha": round(float(cfg.rocs_color_alpha), 6),
+                "rocs_color_beta": round(float(cfg.rocs_color_beta), 6),
+            }
+        )
+    return axes
 
 
 def _key_from_axes(cfg: Config, axes: dict[str, object]) -> str:
@@ -140,9 +154,16 @@ def _key_from_axes(cfg: Config, axes: dict[str, object]) -> str:
         cfg.color_ff, re.sub(r"[^A-Za-z0-9]+", "", str(cfg.color_ff))[:6] or "ff"
     )
     s_tok = f"s{round(float(cfg.alignment_shape_weight) * 100):02d}"
+    extra = ""
+    if not cfg.uses_default_rocs_combo():
+        extra = (
+            f"_cs{round(float(cfg.rocs_color_weight) * 10):02d}x"
+            f"{round(float(cfg.rocs_shape_weight) * 10):02d}"
+            f"_ca{round(float(cfg.rocs_color_alpha) * 10):02d}"
+        )
     return (
         f"{m_tok}_r{int(cfg.reference_conformers)}_c{int(cfg.max_conformers)}_"
-        f"{ff_tok}_{s_tok}_n{int(cfg.n_prior)}_seed{int(cfg.seed)}_{digest_12}"
+        f"{ff_tok}_{s_tok}{extra}_n{int(cfg.n_prior)}_seed{int(cfg.seed)}_{digest_12}"
     )
 
 
@@ -213,12 +234,16 @@ def project_prior_scores(df: pd.DataFrame, cfg: Config, scorers: Sequence[Any]) 
 
 
 def project_prior_diagnostics(df: pd.DataFrame) -> dict[str, list[float]]:
-    """Extract validity-masked ``ShapeTanimoto`` and ``ColorTanimoto`` lists from cached scores."""
+    """Extract validity-masked ROCS diagnostic columns from cached prior scores."""
     mask = df["Valid"].to_numpy(dtype=int) == 1
-    return {
+    out: dict[str, list[float]] = {
         "ShapeTanimoto": np.where(mask, df["ShapeTanimoto"].to_numpy(dtype=float), 0.0).tolist(),
         "ColorTanimoto": np.where(mask, df["ColorTanimoto"].to_numpy(dtype=float), 0.0).tolist(),
     }
+    for col in _OPTIONAL_DIAG_COLUMNS:
+        if col in df.columns:
+            out[col] = np.where(mask, df[col].to_numpy(dtype=float), 0.0).tolist()
+    return out
 
 
 def _publish_bundle(
@@ -246,7 +271,8 @@ def _publish_bundle(
     }
     try:
         shutil.copy2(reference_sdf, tmp_dir / "reference.sdf")
-        raw_df = raw_df.loc[:, list(PRIOR_SCORE_COLUMNS)]
+        extra_cols = [c for c in _OPTIONAL_DIAG_COLUMNS if c in raw_df.columns]
+        raw_df = raw_df.loc[:, [*PRIOR_SCORE_COLUMNS, *extra_cols]]
         raw_df.to_csv(tmp_dir / "prior_scores.tsv", sep="\t", index=False)
         (tmp_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         try:
@@ -297,18 +323,40 @@ def save_prior_bundle(
     )
     qed = [float(v) if int(ok) == 1 else 0.0 for v, ok in zip(raw_qed, valid)]
 
-    raw_df = pd.DataFrame(
-        {
-            "SMILES": list(prior_smiles),
-            "Canonical": canonical,
-            "Valid": valid,
-            "ShapeTanimoto": shape,
-            "ColorTanimoto": color,
-            "TanimotoCombo_raw": shape + color,
-            "SA_raw": sa_raw,
-            "QED": qed,
-        }
-    )
+    raw_cols: dict[str, object] = {
+        "SMILES": list(prior_smiles),
+        "Canonical": canonical,
+        "Valid": valid,
+        "ShapeTanimoto": shape,
+        "ColorTanimoto": color,
+        "TanimotoCombo_raw": shape + color,
+        "SA_raw": sa_raw,
+        "QED": qed,
+    }
+    if not cfg.uses_default_rocs_combo():
+        shape_tvr = np.where(
+            mask, np.asarray(diagnostics.get("ShapeTversky", shape), dtype=float), 0.0
+        )
+        color_tvr = np.where(
+            mask, np.asarray(diagnostics.get("ColorTversky", color), dtype=float), 0.0
+        )
+        raw_cols["TanimotoCombo_raw"] = np.where(
+            mask,
+            [
+                combo_score(
+                    float(s),
+                    float(c),
+                    shape_weight=cfg.rocs_shape_weight,
+                    color_weight=cfg.rocs_color_weight,
+                )
+                for s, c in zip(shape_tvr, color_tvr)
+            ],
+            0.0,
+        )
+        for col in _OPTIONAL_DIAG_COLUMNS:
+            if col in diagnostics:
+                raw_cols[col] = np.where(mask, np.asarray(diagnostics[col], dtype=float), 0.0)
+    raw_df = pd.DataFrame(raw_cols)
     return _publish_bundle(
         (cache_root or prior_cache_root()) / key,
         key=key,

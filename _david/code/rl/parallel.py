@@ -67,16 +67,17 @@ def _identity(value: _T) -> _T:
     return value
 
 
-def check_pool(timeout: float = 30.0) -> str:
+def check_pool(timeout: float = 180.0) -> str:
     """Verify worker-pool startup once before expensive stages; return the context status."""
     global _POOL_BROKEN
     _POOL_BROKEN = False
     context = pool_context()
     method = context.get_start_method()
     pool = None
+    t0 = time.perf_counter()
     try:
-        pool = context.Pool(2)
-        pool.map_async(_identity, (1, 2)).get(timeout=timeout)
+        pool = context.Pool(1)
+        pool.map_async(_identity, (1,)).get(timeout=timeout)
     except Exception as error:
         _POOL_BROKEN = True
         logger.error(
@@ -91,7 +92,7 @@ def check_pool(timeout: float = 30.0) -> str:
         if pool is not None:
             pool.terminate()
             pool.join()
-    logger.info("multiprocessing %r ready", method)
+    logger.info("multiprocessing %r ready (%.1fs)", method, time.perf_counter() - t0)
     return method
 
 

@@ -58,6 +58,10 @@ UNMEDALABLE = ("collapsed", "pilot", "incomplete")
 _HIER_KEYS = (
     "circles_all",
     "circles_desired",
+    "circles_unfolded_all",
+    "circles_unfolded_desired",
+    "scaffold_circles_all",
+    "scaffold_circles_desired",
     "scaffold_internal_diversity",
     "sidechain_internal_diversity",
     "scaffold_entropy_ratio",
@@ -71,15 +75,37 @@ def _factors(axes: dict[str, Any]) -> dict[str, str]:
     epsilon = axes.get("epsilon")
     refs, cons = axes.get("reference_conformers"), axes.get("max_conformers")
     weight = axes.get("alignment_shape_weight")
+    scheme = str(axes.get("scheme") or "—")
+    if scheme == "PRTD":
+        metric = str(axes.get("prtd_distance_metric") or "min")
+        reward = f"PRTD ({metric})"
+    else:
+        reward = scheme
+    shape_color = "—" if weight is None else f"w {weight:g}"
+    sw = axes.get("rocs_shape_weight")
+    cw = axes.get("rocs_color_weight")
+    sa = axes.get("rocs_shape_alpha")
+    sb = axes.get("rocs_shape_beta")
+    ca = axes.get("rocs_color_alpha")
+    cb = axes.get("rocs_color_beta")
+    extra_bits: list[str] = []
+    if (cw is not None and cw != 1.0) or (sw is not None and sw != 1.0):
+        extra_bits.append(f"CS {1.0 if cw is None else cw:g}:{1.0 if sw is None else sw:g}")
+    if (sa is not None and sa != 1.0) or (sb is not None and sb != 1.0):
+        extra_bits.append(f"S({1.0 if sa is None else sa:g},{1.0 if sb is None else sb:g})")
+    if (ca is not None and ca != 1.0) or (cb is not None and cb != 1.0):
+        extra_bits.append(f"C({1.0 if ca is None else ca:g},{1.0 if cb is None else cb:g})")
+    if extra_bits:
+        shape_color = f"{shape_color} · {' '.join(extra_bits)}"
     return {
-        "reward": str(axes.get("scheme") or "—"),
+        "reward": reward,
         "epsilon": "—" if epsilon is None else f"{epsilon:g}",
         "geometry": (
             "—" if refs is None else f"K{refs:g} · {'opt' if axes.get('minimize') else 'raw'}"
         ),
         "budget": "—" if cons is None else f"C{cons:g}",
         "color": str(axes.get("color_ff") or "—"),
-        "shape_color": "—" if weight is None else f"w {weight:g}",
+        "shape_color": shape_color,
     }
 
 
