@@ -226,9 +226,19 @@ def project_prior_scores(df: pd.DataFrame, cfg: Config, scorers: Sequence[Any]) 
         invalid_input=float(FAILURE_VALUES["SA"]),
     )
     cols: dict[str, object] = {"Valid": valid.astype(float), rocs_key: rocs_vals, sa_key: sa_vals}
-    if cfg.include_qed and len(scorers) >= 3:
-        qed_key, qed_vals = _project_column(scorers[2], df["QED"].to_numpy(dtype=float), mask)
+    next_idx = 2
+    if cfg.include_qed and len(scorers) > next_idx:
+        qed_key, qed_vals = _project_column(scorers[next_idx], df["QED"].to_numpy(dtype=float), mask)
         cols[qed_key] = qed_vals
+        next_idx += 1
+    if cfg.uses_2d_dissimilarity() and len(scorers) > next_idx:
+        dissim_scorer = scorers[next_idx]
+        mols = [
+            Chem.MolFromSmiles(smi) if (ok and isinstance(smi, str) and smi) else None
+            for smi, ok in zip(df["SMILES"].tolist(), mask.tolist())
+        ]
+        raw_dissim = np.asarray(dissim_scorer(mols), dtype=float)
+        cols[scorer_key(dissim_scorer)] = np.where(mask, raw_dissim, 0.0)
     cols["Desired"] = np.zeros(len(df), dtype=int)
     return pd.DataFrame(cols)
 

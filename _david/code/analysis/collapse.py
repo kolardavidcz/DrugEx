@@ -308,6 +308,11 @@ def _axes(config: dict[str, Any]) -> dict[str, Any]:
             "rocs_shape_beta",
             "rocs_color_alpha",
             "rocs_color_beta",
+            "beta",
+            "dissim_fp",
+            "dissim_reward_one",
+            "dissim_reward_zero",
+            "dissim_threshold",
         )
     }
 

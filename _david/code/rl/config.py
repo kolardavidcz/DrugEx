@@ -28,6 +28,16 @@ SCHEMES = {
 COLOR_FFS = ("default", "fdef", "oe_mills_dean")
 #: Supported Tanimoto distance aggregation modes for ``ParetoTanimotoDistance`` (``PRTD``).
 PRTD_METRICS = ("min", "mean", "mutual")
+#: Supported 2D dissimilarity fingerprint modes (empty string disables the 4th objective).
+DISSIM_FPS = ("", "murcko_ecfp4", "gen_murcko_ecfp4", "rdkfp")
+#: Calibrated unfolded sparse-count ``(reward_one, reward_zero)`` hinge bounds per 2D FP mode
+#: (at midpoint 0.50: murcko_ecfp4 & gen_murcko_ecfp4 preserve 95% [38/40] and rdkfp preserves
+#: 97.5% [39/40] of non-EGCG wet-lab NMNAT2 actives while demoting EGCG/flavan/isostere clones).
+DISSIM_DEFAULTS: dict[str, tuple[float, float]] = {
+    "murcko_ecfp4": (0.35, 0.65),
+    "rdkfp": (0.15, 0.45),
+    "gen_murcko_ecfp4": (0.55, 0.85),
+}
 #: Published TanimotoCombo ceiling [0, 2]; rewards are scaled onto [0, 1].
 ROCS_PUBLISHED_MAX = 2.0
 #: Objectives scored from 2D structure alone (reference value can stand in for a prior percentile).
@@ -58,6 +68,10 @@ class Config:
     minimize: bool = True  # relax reference and candidate conformers with MMFF94s
     reference_conformers: int = 4  # K: poses kept in reference.sdf
     max_conformers: int = 20  # C: candidate conformers per stereoisomer
+    dissim_fp: str = ""  # "" (off) | murcko_ecfp4 | gen_murcko_ecfp4 | rdkfp
+    dissim_reward_one: float = -1.0  # raw 2D sim <= this maps to 1.0 (-1 = calibrated fp default)
+    dissim_reward_zero: float = -1.0  # raw 2D sim >= this maps to 0.0 (-1 = calibrated fp default)
+    dissim_threshold: float = 0.5  # [0, 1] Desired threshold on modified 2D dissimilarity
 
     # RL schedule & calibration protocol
     epochs: int = 100  # hard cap; patience normally stops earlier
@@ -134,6 +148,34 @@ class Config:
             raise ValueError("sa_reward_one must be below sa_reward_zero")
         if self.monitor_sample_size < 0:
             raise ValueError("monitor_sample_size must be non-negative")
+        if self.dissim_fp not in DISSIM_FPS:
+            raise ValueError(
+                f"unknown dissim_fp {self.dissim_fp!r}; expected one of {DISSIM_FPS}"
+            )
+        if not math.isfinite(self.dissim_threshold) or not 0.0 <= self.dissim_threshold <= 1.0:
+            raise ValueError(
+                f"dissim_threshold must be finite in [0, 1], got {self.dissim_threshold!r}"
+            )
+        if self.uses_2d_dissimilarity():
+            r_one, r_zero = self.resolved_dissim_bounds()
+            if not (math.isfinite(r_one) and math.isfinite(r_zero)):
+                raise ValueError(f"dissim bounds must be finite, got {(r_one, r_zero)!r}")
+            if not (0.0 <= r_one < r_zero <= 1.0):
+                raise ValueError(
+                    f"dissim bounds must satisfy 0 <= reward_one < reward_zero <= 1, "
+                    f"got {(r_one, r_zero)!r}"
+                )
+
+    def uses_2d_dissimilarity(self) -> bool:
+        """Whether the Phase-2 2D-dissimilarity scaffold-hopping objective is enabled."""
+        return bool(self.dissim_fp)
+
+    def resolved_dissim_bounds(self) -> tuple[float, float]:
+        """Return ``(reward_one, reward_zero)`` using calibrated per-FP defaults when ``< 0``."""
+        default_one, default_zero = DISSIM_DEFAULTS[self.dissim_fp]
+        r_one = default_one if self.dissim_reward_one < 0.0 else float(self.dissim_reward_one)
+        r_zero = default_zero if self.dissim_reward_zero < 0.0 else float(self.dissim_reward_zero)
+        return r_one, r_zero
 
     def uses_default_rocs_combo(self) -> bool:
         """Whether ROCS scoring uses standard symmetric 1:1 TanimotoCombo."""

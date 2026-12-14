@@ -456,6 +456,49 @@ class Tier1Scorecard(unittest.TestCase):
             self.assertIn("scaffold_circles_all", cached["arms"]["stop"])
             self.assertFalse((run_b / "cache_stats" / "diversity.json").exists())
 
+    def test_dominated_volume_4d_exact_and_fast(self):
+        import time
+
+        # Exact inclusion-exclusion check on 3 non-dominated 4D boxes.
+        pts = np.array(
+            [
+                [0.8, 0.5, 0.6, 1.0],
+                [0.6, 0.9, 0.5, 1.0],
+                [0.7, 0.7, 0.8, 0.5],
+            ]
+        )
+        # Union of [0, p_i] via inclusion-exclusion over 3 boxes:
+        def _box_vol(p):
+            return float(np.prod(p))
+
+        expected = (
+            _box_vol(pts[0])
+            + _box_vol(pts[1])
+            + _box_vol(pts[2])
+            - _box_vol(np.minimum(pts[0], pts[1]))
+            - _box_vol(np.minimum(pts[0], pts[2]))
+            - _box_vol(np.minimum(pts[1], pts[2]))
+            + _box_vol(np.minimum(np.minimum(pts[0], pts[1]), pts[2]))
+        )
+        self.assertAlmostEqual(analysis_helpers.dominated_volume(pts), expected, places=9)
+
+        # Must stay fast on 5,000 realistic 4D objective rows (flat-top 4th axis like Dissim2D).
+        rng = np.random.default_rng(42)
+        big = np.column_stack(
+            [
+                rng.uniform(0.1, 0.9, 5000),
+                rng.uniform(0.3, 1.0, 5000),
+                rng.uniform(0.2, 0.95, 5000),
+                np.where(rng.random(5000) < 0.85, 1.0, rng.uniform(0.0, 1.0, 5000)),
+            ]
+        )
+        t0 = time.perf_counter()
+        vol = analysis_helpers.dominated_volume(big)
+        dt = time.perf_counter() - t0
+        self.assertGreater(vol, 0.0)
+        self.assertLessEqual(vol, 1.0)
+        self.assertLess(dt, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

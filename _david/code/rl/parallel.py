@@ -35,11 +35,14 @@ SCORE_CHUNK = 1000
 
 
 def components(env: Any, smiles: list[str]) -> dict[str, list[float]]:
-    """Return winning ``ShapeTanimoto``/``ColorTanimoto`` lists if any scorer records them."""
+    """Merge per-scorer diagnostic columns (ROCS splits and optional 2D raw similarity)."""
+    merged: dict[str, list[float]] = {}
     for scorer in getattr(env, "scorers", ()):
         if hasattr(scorer, "component_frame"):
-            return scorer.component_frame(smiles)
-    return {}
+            merged.update(scorer.component_frame(smiles))
+        if hasattr(scorer, "raw_frame"):
+            merged.update(scorer.raw_frame(smiles))
+    return merged
 
 
 def close_scorers(env: Any) -> None:

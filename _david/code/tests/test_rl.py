@@ -22,6 +22,7 @@ from rdkit.Chem import AllChem
 
 from _david.code.rl import (
     conformers,
+    dissimilarity,
     objectives,
     parallel,
     prior_cache,
@@ -1166,6 +1167,123 @@ class TelemetryAndMonitorTests(unittest.TestCase):
             self.assertEqual(len(delta.rocs_mol_times), 1)
             self.assertAlmostEqual(delta.rocs_mol_max_s, delta.rocs_mol_times[0], places=6)
             self.assertLessEqual(abs(wall2 - delta.total_wall_s), 0.25)
+
+
+class Phase2DissimilarityAndCache(unittest.TestCase):
+    def test_dissim2d_failure_is_worst_value_not_best(self):
+        egcg = Config().reference_smiles
+        for fp_type in ("murcko_ecfp4", "gen_murcko_ecfp4", "rdkfp"):
+            cfg = small(dissim_fp=fp_type)
+            r_one, r_zero = cfg.resolved_dissim_bounds()
+            scorer = dissimilarity.Dissimilarity2DScorer(
+                egcg, fp_type=fp_type, modifier=ClippedScore(lower_x=r_zero, upper_x=r_one)
+            )
+            self.assertIn("SparseIntVect", type(scorer._ref_fp).__name__)
+            mols = [
+                Chem.MolFromSmiles(egcg),
+                Chem.MolFromSmiles("CCCCCC"),
+                Chem.MolFromSmiles("C"),
+                None,
+            ]
+            raw = scorer.getScores(mols)
+            mod = scorer(mols)
+            # Self-similarity = 1.0 -> desirability 0.0; None/failure = 1.0 -> desirability 0.0.
+            self.assertAlmostEqual(raw[0], 1.0, places=6)
+            self.assertAlmostEqual(mod[0], 0.0, places=6)
+            self.assertAlmostEqual(raw[3], dissimilarity.DISSIM_FAILURE_VALUE, places=6)
+            self.assertAlmostEqual(mod[3], 0.0, places=6)
+            # Single-atom edge case ("C") -> raw 0.0, desirability 1.0 under all unfolded modes.
+            self.assertAlmostEqual(raw[2], 0.0, places=6)
+            self.assertAlmostEqual(mod[2], 1.0, places=6)
+            # Acyclic molecule: raw 0.0 under scaffold modes (<= r_one under all modes) -> 1.0.
+            if fp_type != "rdkfp":
+                self.assertAlmostEqual(raw[1], 0.0, places=6)
+            self.assertLessEqual(raw[1], r_one)
+            self.assertAlmostEqual(mod[1], 1.0, places=6)
+
+    def test_dissim2d_prior_cache_parity(self):
+        base_cfg = small(n_prior=4, include_qed=True, minimize=False)
+        prior_smis = [
+            "c1ccccc1O",
+            "CC(=O)Nc1ccc(O)cc1",
+            Config().reference_smiles,
+            "not_a_smiles",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache_root = root / "cache"
+            ref_sdf = root / "ref.sdf"
+            refs = conformers.build_reference(base_cfg, ref_sdf)
+            base_scorers = objectives.build_scorers(base_cfg, refs)
+            _, base_scores = objectives.calibrate_thresholds(base_cfg, base_scorers, prior_smis)
+            base_diag = base_scorers[0].component_frame(prior_smis)
+            saved = prior_cache.save_prior_bundle(
+                base_cfg,
+                ref_sdf,
+                prior_smis,
+                base_scores,
+                base_diag,
+                origin="test",
+                cache_root=cache_root,
+            )
+            self.assertIsNotNone(saved)
+
+            for fp_type in ("murcko_ecfp4", "rdkfp"):
+                cfg = small(n_prior=4, include_qed=True, minimize=False, dissim_fp=fp_type)
+                # Key stays identical to the 3-objective baseline so existing caches hit immediately.
+                self.assertEqual(prior_cache.prior_cache_key(cfg), prior_cache.prior_cache_key(base_cfg))
+                loaded = prior_cache.load_prior_bundle(cfg, prior_smis, cache_root=cache_root)
+                self.assertIsNotNone(loaded)
+                scorers_cached = objectives.build_scorers(cfg, refs)
+                proj = prior_cache.project_prior_scores(loaded.scores, cfg, scorers_cached)
+                thr_cached = objectives.thresholds_from_scores(
+                    cfg, scorers_cached, proj, objectives.scorer_keys(scorers_cached)
+                )
+
+                scorers_live = objectives.build_scorers(cfg, refs)
+                thr_live, live = objectives.calibrate_thresholds(cfg, scorers_live, prior_smis)
+
+                self.assertEqual(thr_cached, thr_live)
+                self.assertAlmostEqual(thr_live[-1], cfg.dissim_threshold, places=9)
+                for col in objectives.scorer_keys(scorers_live):
+                    np.testing.assert_allclose(proj[col].to_numpy(), live[col].to_numpy(), atol=1e-12)
+                self.assertEqual(
+                    scorers_cached[-1].raw_frame(prior_smis),
+                    scorers_live[-1].raw_frame(prior_smis),
+                )
+
+    def test_rocs_cross_epoch_cache_bit_exact_and_skips_timeout(self):
+        cfg = small(n_jobs=1, minimize=False, max_conformers=2, max_isomers=1)
+        ref = Chem.MolFromSmiles("c1ccccc1")
+        AllChem.EmbedMolecule(ref, randomSeed=42)
+        with tempfile.TemporaryDirectory() as tmp:
+            ref_sdf = Path(tmp) / "ref.sdf"
+            parallel.write_sdf(ref_sdf, [ref])
+            scorer = rocs.ComboROCSScorer(
+                conformer_generator=conformers.RelaxingConformerGenerator(cfg),
+                references=[str(ref_sdf)],
+                n_jobs=1,
+            )
+            mols = [Chem.MolFromSmiles("CCO"), Chem.MolFromSmiles("c1ccccc1O")]
+            first = scorer.getScores(mols)
+            first_tan = dict(scorer.components)
+            self.assertEqual(scorer.cache_hits, 0)
+            self.assertEqual(scorer.cache_misses, 2)
+
+            with patch.object(scorer, "_score_chunk", side_effect=AssertionError("should hit cache")):
+                second = scorer.getScores(mols)
+            np.testing.assert_array_equal(first, second)
+            self.assertEqual(scorer.components, first_tan)
+            self.assertEqual(scorer.cache_hits, 2)
+
+            # A timed-out molecule must NOT enter the cross-epoch cache.
+            def _fake_timeout_chunk(piece):
+                scorer._last_chunk_timeouts = {0}
+                return np.zeros((len(piece), 1)), {0: (0.0, 0.0)}, {0: (0.0, 0.0)}
+
+            with patch.object(scorer, "_score_chunk", side_effect=_fake_timeout_chunk):
+                scorer.getScores([Chem.MolFromSmiles("CCC")])
+            self.assertNotIn("CCC", scorer._score_cache)
 
 
 if __name__ == "__main__":

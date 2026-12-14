@@ -392,6 +392,12 @@ class ComboROCSScorer(RDKitROCSScorer):
         self.components: dict[str, tuple[float, float]] = {}
         self.tversky_components: dict[str, tuple[float, float]] = {}
         self.timings = ScorerTimings()
+        self._score_cache: dict[
+            str, tuple[np.ndarray, tuple[float, float], tuple[float, float]]
+        ] = {}
+        self._last_chunk_timeouts: set[int] = set()
+        self.cache_hits: int = 0
+        self.cache_misses: int = 0
         self._prepared_refs = [
             prepare_reference(ref, use_colors=self.use_colors, color_ff=self.color_ff)
             for ref in self.reference_mols
@@ -536,6 +542,7 @@ class ComboROCSScorer(RDKitROCSScorer):
         self.timings.n_confs += n_confs
         self.timings.n_workers = worker_count
 
+        self._last_chunk_timeouts = set()
         if not conformers_by_mol:
             chunk_wall = time.perf_counter() - t_chunk
             known = emb_w + emb_m + rel_r + rel_w + rel_wr + sdf_read_s
@@ -557,7 +564,9 @@ class ComboROCSScorer(RDKitROCSScorer):
         rocs_workers_s = time.perf_counter() - t_rocs
 
         mol_times = [dt for _, _, dt, _ in results]
-        n_timeouts = sum(1 for _, _, _, timed_out in results if timed_out)
+        timed_out_ids = {mol_id for mol_id, _, _, timed_out in results if timed_out}
+        self._last_chunk_timeouts = timed_out_ids
+        n_timeouts = len(timed_out_ids)
         self.timings.rocs_workers_s += rocs_workers_s
         self.timings.rocs_cpu_s += sum(mol_times)
         self.timings.rocs_mol_times.extend(mol_times)
@@ -606,15 +615,35 @@ class ComboROCSScorer(RDKitROCSScorer):
 
         all_tan: dict[str, tuple[float, float]] = {}
         all_tvr: dict[str, tuple[float, float]] = {}
-        for start in range(0, len(unique), SCORE_CHUNK):
-            piece = unique[start : start + SCORE_CHUNK]
+        missing: list[tuple[int, str]] = []
+        for u_idx, smi in enumerate(unique):
+            cached = self._score_cache.get(smi)
+            if cached is not None:
+                row_scores, tan_pair, tvr_pair = cached
+                self.cache_hits += 1
+                all_tan[smi] = tan_pair
+                all_tvr[smi] = tvr_pair
+                for orig_idx in unique_to_original[u_idx]:
+                    scores[orig_idx] = row_scores
+            else:
+                missing.append((u_idx, smi))
+
+        for start in range(0, len(missing), SCORE_CHUNK):
+            piece_pairs = missing[start : start + SCORE_CHUNK]
+            piece = [smi for _, smi in piece_pairs]
+            self.cache_misses += len(piece)
             piece_scores, piece_tan, piece_tvr = self._score_chunk(piece)
-            for local_id, smi in enumerate(piece):
-                all_tan[smi] = piece_tan.get(local_id, NO_OVERLAY)
-                all_tvr[smi] = piece_tvr.get(local_id, NO_OVERLAY)
-                for orig_idx in unique_to_original[start + local_id]:
+            timed_out = self._last_chunk_timeouts
+            for local_id, (u_idx, smi) in enumerate(piece_pairs):
+                tan_pair = piece_tan.get(local_id, NO_OVERLAY)
+                tvr_pair = piece_tvr.get(local_id, NO_OVERLAY)
+                all_tan[smi] = tan_pair
+                all_tvr[smi] = tvr_pair
+                if local_id not in timed_out:
+                    self._score_cache[smi] = (piece_scores[local_id].copy(), tan_pair, tvr_pair)
+                for orig_idx in unique_to_original[u_idx]:
                     scores[orig_idx] = piece_scores[local_id]
-            if len(unique) > SCORE_CHUNK:
+            if len(missing) > SCORE_CHUNK:
                 gc.collect()
         self.components = all_tan
         self.tversky_components = all_tvr

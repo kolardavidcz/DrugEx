@@ -12,6 +12,7 @@ from rdkit import Chem
 
 from _david.code.rl.config import MOLECULE_LEVEL, PRTD_METRICS, ROCS_PUBLISHED_MAX, SCHEMES, Config
 from _david.code.rl.conformers import RelaxingConformerGenerator
+from _david.code.rl.dissimilarity import Dissimilarity2DScorer
 from _david.code.rl.rocs import ComboROCSScorer
 from drugex.training.environment import DrugExEnvironment
 from drugex.training.rewards import ParetoCrowdingDistance
@@ -77,6 +78,15 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
     ]
     if cfg.include_qed:
         scorers.append(Property("QED"))
+    if cfg.uses_2d_dissimilarity():
+        r_one, r_zero = cfg.resolved_dissim_bounds()
+        scorers.append(
+            Dissimilarity2DScorer(
+                cfg.reference_smiles,
+                fp_type=cfg.dissim_fp,
+                modifier=ClippedScore(lower_x=r_zero, upper_x=r_one),
+            )
+        )
     return scorers
 
 
@@ -119,7 +129,11 @@ def thresholds_from_scores(
     from_ref = _reference_thresholds(cfg, scorers, keys)
     thresholds: list[float] = []
     for key in keys:
-        if key in from_ref:
+        if key.startswith("Dissim2D_"):
+            cut = float(cfg.dissim_threshold)
+            thresholds.append(cut)
+            logger.info("%s threshold %.4f taken from config dissim_threshold", key, cut)
+        elif key in from_ref:
             thresholds.append(from_ref[key])
             logger.info("%s threshold %.4f taken from reference", key, from_ref[key])
         else:

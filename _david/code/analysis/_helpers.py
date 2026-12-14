@@ -430,13 +430,23 @@ def scored_points(
 
 def pareto_mask(points: np.ndarray) -> np.ndarray:
     """Boolean mask of non-dominated points (all columns maximized; ties kept)."""
-    points = np.asarray(points, dtype=float)
-    if not points.size:
-        return np.zeros(len(points), dtype=bool)
-    mask = np.ones(len(points), dtype=bool)
-    for i, pt in enumerate(points):
-        better = np.all(points >= pt, axis=1) & np.any(points > pt, axis=1)
-        mask[i] = not bool(better.any())
+    pts = np.asarray(points, dtype=float)
+    n = len(pts)
+    if not pts.size:
+        return np.zeros(n, dtype=bool)
+    order = np.argsort(-np.nansum(pts, axis=1))
+    work = pts[order]
+    idx = order
+    pos = 0
+    while pos < len(work):
+        cur = work[pos]
+        dominated = np.all(cur >= work, axis=1) & np.any(cur > work, axis=1)
+        keep = ~dominated
+        work = work[keep]
+        idx = idx[keep]
+        pos = int(keep[:pos].sum()) + 1
+    mask = np.zeros(n, dtype=bool)
+    mask[idx] = True
     return mask
 
 
@@ -448,14 +458,19 @@ def dominated_volume(points: np.ndarray) -> float:
     points = points[np.all(np.isfinite(points), axis=1)]
     if not points.size:
         return 0.0
-    return _volume(np.clip(points, 0.0, None))
+    clipped = np.clip(points, 0.0, None)
+    return _volume(clipped[pareto_mask(clipped)])
 
 
 def _volume(points: np.ndarray) -> float:
+    if not len(points):
+        return 0.0
     if points.shape[1] == 1:
         return float(points[:, 0].max())
     if points.shape[1] == 2:
         return _area(points)
+    if len(points) > 1:
+        points = points[pareto_mask(points)]
     points = points[np.argsort(-points[:, -1])]
     vol, prev = 0.0, 0.0
     for idx in range(len(points)):

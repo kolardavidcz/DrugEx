@@ -94,6 +94,15 @@ def seed_everything(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
+def _configure_cpu_threads(cfg: Config) -> int:
+    """Use up to 4 intra-op CPU threads for parent PyTorch RNN work (workers keep OMP=1)."""
+    if DEFAULT_DEVICE.type == "cpu":
+        target = min(4, resolve_workers(cfg.n_jobs))
+        if target > 1:
+            torch.set_num_threads(target)
+    return int(torch.get_num_threads())
+
+
 def _run_directory(cfg: Config, tag: str | None) -> Path:
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     name = f"{stamp}_{tag}" if tag else stamp
@@ -917,6 +926,9 @@ def _prepare_environment(
         scorers = build_scorers(cfg, references)
         prior_scores = project_prior_scores(cached.scores, cfg, scorers)
         prior_diag = project_prior_diagnostics(cached.scores)
+        for scorer in scorers:
+            if hasattr(scorer, "raw_frame"):
+                prior_diag.update(scorer.raw_frame(prior_smiles))
         precomputed = (
             cached.scores["Canonical"].tolist(),
             cached.scores["SA_raw"].astype(float).tolist(),
@@ -1173,12 +1185,19 @@ def main(argv: list[str] | None = None) -> int:
         force=True,
     )
     seed_everything(cfg.seed)
+    cpu_threads = _configure_cpu_threads(cfg)
     use_double_precision_pickling()
 
     resolved: dict[str, Any] = {
         k: str(v) if isinstance(v, Path) else v for k, v in dataclasses.asdict(cfg).items()
     }
-    logger.info("run directory %s (device=%s, gpus=%s)", run_dir, DEFAULT_DEVICE, DEFAULT_GPUS)
+    logger.info(
+        "run directory %s (device=%s, gpus=%s, torch_threads=%d)",
+        run_dir,
+        DEFAULT_DEVICE,
+        DEFAULT_GPUS,
+        cpu_threads,
+    )
 
     manifest = Manifest(
         run_dir / "manifest.json",
