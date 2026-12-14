@@ -1,0 +1,58 @@
+{
+  "sampling_funnel": {
+    "raw_draws": 1063,
+    "valid_smiles": 1020,
+    "unique_canonical": 1019,
+    "out_of_pipeline_bounds": 19,
+    "accepted": 1000,
+    "invalid_smiles": 43,
+    "duplicate_canonical": 1
+  },
+  "flexibility_counts_1000": {
+    "rigid": 120,
+    "intermediate": 626,
+    "flexible": 254
+  },
+  "flexibility_counts_refs": {
+    "rigid": 8,
+    "intermediate": 28,
+    "flexible": 14
+  },
+  "representative_cell": {
+    "K": 4,
+    "C": 20
+  },
+  "workers": 48,
+  "methods": {
+    "ETKDG": {
+      "ref_phase_wall_s": 94.602,
+      "cand_phase_wall_s": 283.498,
+      "rocs_phase_wall_s": 2248.611,
+      "ref_parameterised_confs": 8985,
+      "ref_embedded_confs": 8985,
+      "zero_bank_refs": 1,
+      "cand_zero_confs": 4,
+      "cand_iso_timeouts": 60
+    },
+    "MMFF94s_e78.4": {
+      "ref_phase_wall_s": 96.35,
+      "cand_phase_wall_s": 229.717,
+      "rocs_phase_wall_s": 2338.063,
+      "ref_parameterised_confs": 8185,
+      "ref_embedded_confs": 8985,
+      "zero_bank_refs": 1,
+      "cand_zero_confs": 4,
+      "cand_iso_timeouts": 60
+    },
+    "UFF": {
+      "ref_phase_wall_s": 96.239,
+      "cand_phase_wall_s": 222.713,
+      "rocs_phase_wall_s": 2251.899,
+      "ref_parameterised_confs": 8185,
+      "ref_embedded_confs": 8985,
+      "zero_bank_refs": 1,
+      "cand_zero_confs": 4,
+      "cand_iso_timeouts": 60
+    }
+  }
+}

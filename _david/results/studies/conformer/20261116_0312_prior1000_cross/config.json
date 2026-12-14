@@ -1,0 +1,58 @@
+{
+  "name": "prior1000_cross",
+  "n_molecules": 1000,
+  "n_references": 50,
+  "methods": [
+    "ETKDG",
+    "MMFF94s_e78.4",
+    "UFF"
+  ],
+  "reference_caps": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "candidate_counts": [
+    5,
+    10,
+    20,
+    30
+  ],
+  "sample_seed": 42,
+  "ref_select_seed": 42,
+  "reference_seed": 104729,
+  "reference_attempts": 200,
+  "reference_rmsd": 0.5,
+  "max_isomers": 4,
+  "max_iterations": 500,
+  "prune_rms": 0.5,
+  "max_heavy_atoms": 45,
+  "max_rotatable_bonds": 15,
+  "embed_timeout": 30,
+  "alignment_shape_weight": 0.5,
+  "color_ff": "default",
+  "rigid_max_rot": 2,
+  "flexible_min_rot": 7,
+  "representative_k": 4,
+  "representative_c": 20,
+  "n_jobs": -1,
+  "output_root": "/home/kolarv/DrugEx/_david/output/conformer",
+  "methods_resolved": {
+    "ETKDG": {
+      "force_field": null,
+      "dielectric": 1.0,
+      "dielectric_model": 1
+    },
+    "MMFF94s_e78.4": {
+      "force_field": "MMFF94s",
+      "dielectric": 78.4,
+      "dielectric_model": 1
+    },
+    "UFF": {
+      "force_field": "UFF",
+      "dielectric": 1.0,
+      "dielectric_model": 1
+    }
+  }
+}

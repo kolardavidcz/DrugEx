@@ -1,6 +1,6 @@
 # Run outputs, raw data, legacy studies, and regenerable machine caches are not tracked.
-output/
-data/
-studies/
-results/run_audit/collapse_scan.json
-results/**/*.npz
+/output/
+/data/
+/studies/
+/results/run_audit/collapse_scan.json
+/results/**/*.npz

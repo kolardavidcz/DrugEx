@@ -1,0 +1,16 @@
+arm	short_arm	group	desired_unique	unfilt_centers	dirty_centers_rejected	dirty_centers_pct	dirty_centers_shadowing_clean	surviving_clean_centers	filter_first_series	net_series_lost	net_series_lost_pct
+Prior (fdef, MMFF94s)	Prior (fdef, M1)	prior	646	585	350	59.83	7	235	241	6	2.49
+Prior (default, ETKDG)	Prior (def, M0)	prior	640	575	371	64.52	14	204	215	11	5.12
+Flagship ★ PRCD fdef MMFF94s K4 ε0.10 +QED	★ Flagship (fdef M1 K4 +Q)	flagship	3082	1079	446	41.33	218	633	672	39	5.8
+PRCD fdef MMFF94s K4 ε0.10 (no QED)	fdef M1 K4 noQ	no_qed	4053	1362	997	73.2	418	365	451	86	19.07
+PRCD fdef ETKDG K4 ε0.10 +QED	fdef M0 K4 +Q	qed_clean	3173	1216	549	45.15	213	667	714	47	6.58
+PRCD fdef ETKDG K4 ε0.10 (no QED)	fdef M0 K4 noQ	no_qed	3990	1073	825	76.89	339	248	307	59	19.22
+Opt K=1 Trap (PRCD fdef MMFF94s +QED)	fdef M1 K1 +Q	k1_trap	3108	1024	417	40.72	198	607	649	42	6.47
+ETKDG K=1 (PRCD fdef +QED)	fdef M0 K1 +Q	k1_trap	3261	1089	511	46.92	250	578	628	50	7.96
+PRCD default MMFF94s K4 ε0.10 +QED	def M1 K4 +Q	qed_clean	2664	1016	428	42.13	167	588	612	24	3.92
+PRCD default MMFF94s K4 ε0.10 (no QED)	def M1 K4 noQ	no_qed	3836	1029	757	73.57	281	272	315	43	13.65
+PRCD default ETKDG K4 ε0.10 +QED	def M0 K4 +Q	qed_clean	2709	965	398	41.24	152	567	603	36	5.97
+PRCD default ETKDG K4 ε0.10 (no QED)	def M0 K4 noQ	no_qed	3609	1455	1054	72.44	339	401	469	68	14.5
+EGCG Copy (default ETKDG K4 ε0.05 no QED)	EGCG Copy (collapsed)	collapsed	3551	313	220	70.29	105	93	108	15	13.89
+OE_Mills_Dean MMFF94s K4 ε0.05 +QED	OE_Mills_Dean (catechol)	other	3406	434	151	34.79	115	283	317	34	10.73
+WS default MMFF94s K4 ε0.02 +QED	WS def M1 K4 +Q	other	1943	1074	800	74.49	174	274	305	31	10.16

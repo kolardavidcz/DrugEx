@@ -1,0 +1,40 @@
+{
+  "ref_meta": {
+    "ETKDG": {
+      "pool_confs": 14,
+      "embedded": 14,
+      "parameterised": 14,
+      "bank_sizes": {
+        "1": 1,
+        "2": 2,
+        "4": 4,
+        "8": 8
+      },
+      "lowest_energy": null
+    },
+    "MMFF94s_e78.4": {
+      "pool_confs": 14,
+      "embedded": 14,
+      "parameterised": 14,
+      "bank_sizes": {
+        "1": 1,
+        "2": 2,
+        "4": 4,
+        "8": 6
+      },
+      "lowest_energy": 90.7213
+    },
+    "UFF": {
+      "pool_confs": 14,
+      "embedded": 14,
+      "parameterised": 14,
+      "bank_sizes": {
+        "1": 1,
+        "2": 2,
+        "4": 4,
+        "8": 7
+      },
+      "lowest_energy": 54.222
+    }
+  }
+}

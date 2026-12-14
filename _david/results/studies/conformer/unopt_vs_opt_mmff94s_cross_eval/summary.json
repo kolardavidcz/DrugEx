@@ -1,0 +1,109 @@
+{
+  "mode": "stratified_sample",
+  "elapsed_s": 672.3,
+  "n_jobs": 4,
+  "thresholds": {
+    "opt_mmff94s_p85": 0.814241,
+    "unopt_self_p85": 0.830499
+  },
+  "calibration_opt": {
+    "n": 20,
+    "mean_bias": 0.0,
+    "median_abs_diff": 0.0,
+    "max_abs_diff": 0.0,
+    "frac_within_1e-5": 1.0
+  },
+  "opt_exact": {
+    "n_clean_circles": 921,
+    "ge_p85": 921,
+    "ge_090": 473,
+    "ge_100": 112,
+    "top20_rocs": 1.1624,
+    "top40_rocs": 1.1128,
+    "median_rocs": 0.9036,
+    "strict_rotb3_circles": 817
+  },
+  "unopt_self_exact": {
+    "n_clean_circles": 973,
+    "ge_p85": 973,
+    "ge_090": 596,
+    "ge_100": 167,
+    "top20_rocs": 1.1657,
+    "top40_rocs": 1.1316,
+    "median_rocs": 0.9208,
+    "strict_rotb3_circles": 844
+  },
+  "unopt_mmff_est": {
+    "n_scored": 140,
+    "ge_p85": {
+      "est": 861.4,
+      "pct": 88.53,
+      "se": 23.4,
+      "ci95_lo": 814.9,
+      "ci95_hi": 907.9
+    },
+    "ge_p85_upper_bound_if_multimember_promotes": {
+      "est": 870.7,
+      "pct": 89.49,
+      "se": 22.9,
+      "ci95_lo": 824.2,
+      "ci95_hi": 917.2
+    },
+    "ge_090": {
+      "est": 498.1,
+      "pct": 51.19,
+      "se": 35.6,
+      "ci95_lo": 423.6,
+      "ci95_hi": 563.7
+    },
+    "ge_100": {
+      "est": 116.5,
+      "pct": 11.97,
+      "se": 24.2,
+      "ci95_lo": 69.6,
+      "ci95_hi": 163.5
+    },
+    "ge_p85_and_rotb_le3": {
+      "est": 765.2,
+      "pct": 78.64,
+      "se": 31.9,
+      "ci95_lo": 700.0,
+      "ci95_hi": 830.3
+    },
+    "top40_ge_p85": 40,
+    "top40_ge_090": 40,
+    "top40_ge_100": 32,
+    "top40_mean_rocs": 1.0593,
+    "top20_from_top40_rocs": 1.124,
+    "top20_from_all_scored_rocs": 1.1247
+  },
+  "unopt_shift": {
+    "pop_delta_rocs": {
+      "mean": -0.0262,
+      "ci95_lo": -0.0345,
+      "ci95_hi": -0.0181
+    },
+    "pop_delta_shape": {
+      "mean": -0.0151,
+      "ci95_lo": -0.022,
+      "ci95_hi": -0.0084
+    },
+    "pop_delta_color": {
+      "mean": -0.0111,
+      "ci95_lo": -0.017,
+      "ci95_hi": -0.0053
+    },
+    "pop_mmff_rocs_mean": {
+      "mean": 0.9064,
+      "ci95_lo": 0.8981,
+      "ci95_hi": 0.9146
+    },
+    "top40_mean_delta": -0.0723,
+    "sample_median_delta": -0.0284,
+    "pct_dropping": 72.1,
+    "spearman_rho": 0.8554,
+    "pearson_r": 0.8355,
+    "failing_centroids_n": 12,
+    "failing_singletons_n": 11
+  }
+}

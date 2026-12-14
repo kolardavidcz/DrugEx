@@ -1,0 +1,13 @@
+arm	filter_profile	desired_unique	passing_unique	modeA_circles	modeB1_filter_first_circles	modeB2_centroid_clean	modeB2_member_promoted	modeB2_total_surviving	modeB2_all_flagged
+Prior_fdef	Strict_Gate0 (QED>=0.5,SA<=3.74,!PAINS_AB,!BRENK,rotb<=3)	646	276	585	258	252	6	258	327
+Prior_fdef	Tiered_MedChem (QED>=0.5,SA<=3.74,!PAINS_AB,!Glaxo,!NIBR)	646	403	585	376	367	8	375	210
+Prior_fdef	Lilly_Tiered (QED>=0.5,SA<=3.74,!PAINS_AB,Lilly_pass)	646	345	585	323	316	7	323	262
+Flagship_PRCD_QED	Strict_Gate0 (QED>=0.5,SA<=3.74,!PAINS_AB,!BRENK,rotb<=3)	3082	2425	1079	802	769	80	849	230
+Flagship_PRCD_QED	Tiered_MedChem (QED>=0.5,SA<=3.74,!PAINS_AB,!Glaxo,!NIBR)	3082	2847	1079	961	953	29	982	97
+Flagship_PRCD_QED	Lilly_Tiered (QED>=0.5,SA<=3.74,!PAINS_AB,Lilly_pass)	3082	2626	1079	888	866	57	923	156
+PRCD_fdef_noQED	Strict_Gate0 (QED>=0.5,SA<=3.74,!PAINS_AB,!BRENK,rotb<=3)	4053	1320	1362	513	429	181	610	752
+PRCD_fdef_noQED	Tiered_MedChem (QED>=0.5,SA<=3.74,!PAINS_AB,!Glaxo,!NIBR)	4053	1900	1362	753	663	186	849	513
+PRCD_fdef_noQED	Lilly_Tiered (QED>=0.5,SA<=3.74,!PAINS_AB,Lilly_pass)	4053	1560	1362	653	543	186	729	633
+WS_fdef_QED	Strict_Gate0 (QED>=0.5,SA<=3.74,!PAINS_AB,!BRENK,rotb<=3)	1693	625	1301	484	466	34	500	801
+WS_fdef_QED	Tiered_MedChem (QED>=0.5,SA<=3.74,!PAINS_AB,!Glaxo,!NIBR)	1693	1097	1301	860	835	47	882	419
+WS_fdef_QED	Lilly_Tiered (QED>=0.5,SA<=3.74,!PAINS_AB,Lilly_pass)	1693	958	1301	743	715	48	763	538

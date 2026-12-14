@@ -1,0 +1,139 @@
+{
+  "fair_schema_version": "1.0",
+  "generated_utc": "2026-12-05T21:26:40Z",
+  "study_type": "internal_pre_research_evaluation_calibration",
+  "human_verified": false,
+  "ai_authorship_disclosure": "PRE-RESEARCH INTERNAL CALIBRATION NOTE \u2014 FULLY AI-EXECUTED, NOT INDEPENDENTLY VERIFIED BY A HUMAN. All code, benchmark computations, figures, and interpretive prose in this calibration bundle were generated and executed autonomously by AI assistants as an internal pre-research quality check to calibrate evaluation metrics and post-processing filters before final thesis analysis. No claim, threshold, or figure has yet undergone independent human verification or peer review.",
+  "reproduce_command": "$HOME/.local/share/venvs/global/bin/python -m _david.code.micro_studies.diversity_audit",
+  "git": {
+    "commit_sha": "548b47c7a9229bfd9ab2967edf5e74bdcf55bff9",
+    "short_sha": "548b47c7",
+    "branch": "dev",
+    "remote_origin_url": "https://github.com/kolardavidcz/DrugEx.git",
+    "tracked_dirty": true,
+    "dirty_tracked_files": [
+      "M _david/code/rl/config.py",
+      " M _david/code/rl/conformers.py",
+      " M _david/code/rl/provenance.py",
+      " M _david/code/rl/rocs.py"
+    ]
+  },
+  "environment": {
+    "python": "3.12.13",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "cpu_count": 4,
+    "rdkit": "2026.09.1",
+    "numpy": "2.5.4",
+    "pandas": "3.1.0",
+    "scipy": "1.18.1",
+    "matplotlib": "3.11.2"
+  },
+  "locked_parameters": {
+    "gate0": {
+      "desired": 1,
+      "qed_min": 0.5,
+      "sa_raw_max": 3.74,
+      "pains_ab": false,
+      "brenk": false,
+      "ecfp4_to_egcg_max": 0.3,
+      "consec_rotb_max": 3,
+      "silly_walks_alien_max": 0.1
+    },
+    "class_b_true_hop": {
+      "exclude_motifs": [
+        "chromane",
+        "tetralin",
+        "dihydrobenzofuran",
+        "benzodioxane",
+        "chromane_bioisostere"
+      ],
+      "maccs_to_egcg_max": 0.5,
+      "gen_murcko_to_egcg_max": 0.55
+    },
+    "circles_primary": {
+      "fingerprint": "ECFP4 (Morgan radius=2, 2048 bits)",
+      "distance_threshold": 0.6,
+      "similarity_threshold": 0.4
+    },
+    "sediv_auxiliary_collapse": {
+      "subsample_k": 1000,
+      "distance_threshold_thomas2021": 0.65,
+      "distance_threshold_scorecard": 0.6
+    }
+  },
+  "sha256_scripts": {
+    "_david/code/analysis/_helpers.py": "56f04f977be408fe534a476ca643efac9c0bc17a3ab6da23de4bf811afb85c1d",
+    "_david/code/analysis/metrics.py": "a0b4e28efdc9afe292ff132f7acc675520ec1acb52c9b57ce3baaaf4756311ff",
+    "_david/code/analysis/scorecard.py": "b21a498012f30659a53059c9caad1fde998eeb2388eb79251a8df3df65e2ddcf",
+    "_david/code/micro_studies/diversity_audit/__init__.py": "debcb0e8fd3ea95283abf0a126ad727a1af911b8c95fa08322183747030cdb61",
+    "_david/code/micro_studies/diversity_audit/__main__.py": "433873087d57623da5363de7cead5f28e13e07a3f97cfac4e741864018c0a4e2",
+    "_david/code/micro_studies/diversity_audit/audit.py": "58631c7128d7fc34151237f494768051bfd32359614b9011868e38c7a23dd6a1",
+    "_david/code/micro_studies/diversity_audit/figures.py": "418f4a12b2f325f0cbd0b76b80c748804bb0f02a1644dee049c7fc220f77042c",
+    "_david/code/rl/config.py": "dc8869b6770cefa8f463c404d2b9e3da35ac1ab832af9540bb718365f5092825",
+    "bakalarska_prace/papers/scripts/md_to_pdf.py": "4b4c3f95193c294cca9a1fe9ab5ef17647f3310f6fad629b38a11e12b6191435"
+  },
+  "sha256_inputs": {
+    "_david/data/cache/references/papyrus_sillywalks_ref.json": "7809f99b866435e36152fe151eced0516a2f0eb117ea2cd163b30d102302be08",
+    "_david/data/references/nmnat2_egcg_analogs_curated.tsv": "2348b84ffee14042f6bc692dc648c4537236fbb7afc77318f64fe0dad5e1e957",
+    "_david/output/QED/PRCD/K1_opt/C20/fdef/e10/20261111_0444_p_m1e10r1c20q1/config.json": "6a86c0ce682a7d4da1a70f6b0df8392eda2c9fe2b38c79f81a3210814bb5d1e9",
+    "_david/output/QED/PRCD/K1_opt/C20/fdef/e10/20261111_0444_p_m1e10r1c20q1/final_desired_ratio_at_stop.tsv": "afdaf2142e10158dd19effceab33b8764e5ec2c121939a2caf7f78b20394b0b0",
+    "_david/output/QED/PRCD/K1_raw/C20/fdef/e10/20261111_0450_p_m0e10r1c20q1/config.json": "716fe1007a8875cf9917bbf9ad3ef6286161cb9e66b7cf0e29ce612af7db59c3",
+    "_david/output/QED/PRCD/K1_raw/C20/fdef/e10/20261111_0450_p_m0e10r1c20q1/final_desired_ratio_at_stop.tsv": "f41f5681fa5ba8b8a7cfcd7721d35a33f838566690317a6729f901f65326ca89",
+    "_david/output/QED/PRCD/K4_opt/C20/default/e10/20261116_0113_dp_m1e10q1/config.json": "4caa64fa74ef2656beafde56063e7810065166151994ed9b7fdd866e5f056b08",
+    "_david/output/QED/PRCD/K4_opt/C20/default/e10/20261116_0113_dp_m1e10q1/final_desired_ratio_at_stop.tsv": "0ee3ff15f93c703aeb38393142648ea35acc3de843b1a0a907b52332a82f68e7",
+    "_david/output/QED/PRCD/K4_opt/C20/fdef/e10/20261111_0443_p_m1e10r4c20q1/config.json": "ab6e29d6d29c6ef1d005e4ca2acfbbf1741a79ef1d9ea747e83f0cc75cdba904",
+    "_david/output/QED/PRCD/K4_opt/C20/fdef/e10/20261111_0443_p_m1e10r4c20q1/final_desired_ratio_at_stop.tsv": "f140d574638d6b12497a17efef1fec67968afaaf31a1d80016c5b26c64c3d60a",
+    "_david/output/QED/PRCD/K4_opt/C20/fdef/e10/20261111_0443_p_m1e10r4c20q1/prior.tsv": "7bc3700bc0bd8f3ed938fabb09125042053c85d1a73b96ae017e54ac36156bce",
+    "_david/output/QED/PRCD/K4_opt/C20/oe_mills_dean/e05/20261111_0530_c_e05fos50q1/config.json": "0add5ce7405d163c889366e9761780ba8ad1fbaa5641eaf10aab23e3961124bc",
+    "_david/output/QED/PRCD/K4_opt/C20/oe_mills_dean/e05/20261111_0530_c_e05fos50q1/final_desired_ratio_at_stop.tsv": "c5470133ad1ce7ebc2cb802bcf600d843a41bc151e889e412c4bb71358a1e4f3",
+    "_david/output/QED/PRCD/K4_raw/C20/default/e10/20261114_0353_dp_m0e10q1/config.json": "8fb252f1b7e87b960045252ef35dbf1ab032fc0949ae04e6b32fcedd3ebadeb4",
+    "_david/output/QED/PRCD/K4_raw/C20/default/e10/20261114_0353_dp_m0e10q1/final_desired_ratio_at_stop.tsv": "3a4abbeb473b5274fad0ad6b3dd8723c3ac7aac04318474043ec75b331275442",
+    "_david/output/QED/PRCD/K4_raw/C20/fdef/e10/20261111_0444_p_m0e10r4c20q1/config.json": "410acf96d5c5de58e7d6b7541a59f034b121683a218f31eb550b0d6a6d96f611",
+    "_david/output/QED/PRCD/K4_raw/C20/fdef/e10/20261111_0444_p_m0e10r4c20q1/final_desired_ratio_at_stop.tsv": "c03975576fa3c6e610ab0650938016b1de2a6d47dd51d6b5689ccc06a307b231",
+    "_david/output/QED/WS/K4_opt/C20/default/e02/20261116_0156_dw_m1e02r4c20q1/config.json": "cbd52e8c7541ba9d5c3a3e8ff2d0e79397ece8fb1c48e90686ea86ac220d9751",
+    "_david/output/QED/WS/K4_opt/C20/default/e02/20261116_0156_dw_m1e02r4c20q1/final_desired_ratio_at_stop.tsv": "74abb3652918d6235abbdd45b5feedb33fcb2b658505b7c6807bd129ad18ffd2",
+    "_david/output/no_QED/PRCD/K4_opt/C20/default/e10/20261114_0349_dp_m1e10q0/config.json": "048ecb6a4cad25ed28298c2275d2508046a845c0188d778cbf5abd0e6db4bdf3",
+    "_david/output/no_QED/PRCD/K4_opt/C20/default/e10/20261114_0349_dp_m1e10q0/final_desired_ratio_at_stop.tsv": "25d1594a7f0e68e34d1369e5593c3fc265e92e69b42174078a3edd2b425e2e14",
+    "_david/output/no_QED/PRCD/K4_opt/C20/fdef/e10/20261111_0443_p_m1e10r4c20q0/config.json": "5cc0116f54d39a1e492821cb54416f0dd4111b80e5938dfe08a29c4010f4aed0",
+    "_david/output/no_QED/PRCD/K4_opt/C20/fdef/e10/20261111_0443_p_m1e10r4c20q0/final_desired_ratio_at_stop.tsv": "5380c14ef86cfba90678dbc53f249f40608c4de870737600ccafcbaa3b7a2500",
+    "_david/output/no_QED/PRCD/K4_raw/C20/default/e05/20261114_0353_dp_m0e05q0/config.json": "7f1a3bc955d588cc70fa18ee022d0cc2fee080ffcbd01af28c44ced01df81a3c",
+    "_david/output/no_QED/PRCD/K4_raw/C20/default/e05/20261114_0353_dp_m0e05q0/final_desired_ratio_at_stop.tsv": "d3c69c995af43953ff9b38aacb4b424df127d0d2e7634140617b4d190f325372",
+    "_david/output/no_QED/PRCD/K4_raw/C20/default/e10/20261114_0353_dp_m0e10q0/config.json": "e2d5b6f8a2fc2b79a228eb46cf665cc13813df8572ca8e51f883471f97861120",
+    "_david/output/no_QED/PRCD/K4_raw/C20/default/e10/20261114_0353_dp_m0e10q0/final_desired_ratio_at_stop.tsv": "334f744955f957936241f99db499074e4b6e133930d93516f1b07015a3f25ec0",
+    "_david/output/no_QED/PRCD/K4_raw/C20/default/e10/20261114_0353_dp_m0e10q0/prior.tsv": "67a47556ac743f7ec11c26debcbfc6232433089fe61b5a87ce5237e9fb1afd26",
+    "_david/output/no_QED/PRCD/K4_raw/C20/fdef/e10/20261111_0443_p_m0e10r4c20q0/config.json": "8c29eec1e11ae80697672903e0fd29b757c45d00d668720a98bd232b94793015",
+    "_david/output/no_QED/PRCD/K4_raw/C20/fdef/e10/20261111_0443_p_m0e10r4c20q0/final_desired_ratio_at_stop.tsv": "b04e0fc991df22bea130a305f784350a0ea07f014ecbc35a31c10b51031e8789",
+    "_david/results/scorecard/all_runs_scorecard.tsv": "2d50aadfd6fb64622b2f4b95b7c276217fcaf438652dfc5a4bb99d5456e37ad8"
+  },
+  "sha256_outputs": {
+    "_david/studies/diversity_audit/AGENT_FULL_CONTEXT.md": "7dbda56b40e3af8d2f7571f47ae72cd8e8d4b65b574e395991cdd800fcaaee68",
+    "_david/studies/diversity_audit/Diversity_and_Filter_Benchmark_Report.md": "d73cc13d5705438cfc9ec7cec91ec14ad6a9b99138369ce3e2bdd2b4827f6d95",
+    "_david/studies/diversity_audit/Diversity_and_Filter_Benchmark_Report.pdf": "dfe2a4e75e6aab2d9c6181de9faa200bdf71411881270410f0129b74310af4ac",
+    "_david/studies/diversity_audit/figures/fig01_metric_rank_heatmap_and_inversion.png": "988bab467b614bb852ede9a25d1333948a0ed268cfc2af49895374561a6902ad",
+    "_david/studies/diversity_audit/figures/fig02_radius_sensitivity_and_speed.png": "2b838a79bf7cf1b4417cf6678ddde4fc386d692e4918599ef41795a1f5d9efbe",
+    "_david/studies/diversity_audit/figures/fig03_shadowing_and_gate0_calibration.png": "2c0440f98decbcda5bcbcec99fa3a812163d46453d36419d035340d524d5abfb",
+    "_david/studies/diversity_audit/figures/fig04_egcg_ecfp4_blindspot.png": "1564b040e0834816d69e54b036b3d8e8b1d32d73adb9d98d4a721368aabeb63e",
+    "_david/studies/diversity_audit/figures/fig05_campaign_265_class_b_landscape.png": "73d20860668d98869a08164c470abe59cf2843876d9ab07d63320bbe565d8456",
+    "_david/studies/diversity_audit/tables/campaign_265_class_b_factorial.tsv": "aac138b8632e8e2115f8714f5b5b108132ee65701c18b26afac1d4a5c86b5cb0",
+    "_david/studies/diversity_audit/tables/campaign_265_epsilon_transition.tsv": "942c3e33e4fdd6ce847276c306070f8c05269ede0a374e8fc5ff35dd3e4ef44f",
+    "_david/studies/diversity_audit/tables/flagship_ecfp4_blindspot_all_clean.tsv": "c110918917f24e1f9b8d67d45842618d12637eae93f8822aa23773815ddd073f",
+    "_david/studies/diversity_audit/tables/flagship_top10_vs_true_hops.tsv": "b0210c90ba7626d8dae4feff5ed01295341316e5602cf1b8a80b5fe699815aed",
+    "_david/studies/diversity_audit/tables/gate0_and_sillywalks_calibration.tsv": "6612f793ffc9f1d3c2ea814ae5d3e79d7d8be3d1efe697d3795810377e6e1c4b",
+    "_david/studies/diversity_audit/tables/metric_spearman_matrix.tsv": "458de68734299510d1495744caabee66bc447f8461175c35bd4753ca105bf807",
+    "_david/studies/diversity_audit/tables/runtime_benchmark.tsv": "5e93448d6dd3eae524a9e3e33657304de279b5ffbfc280688a48b718dd7d544e",
+    "_david/studies/diversity_audit/tables/shadowing_ablation.tsv": "bf629041714d129070597f3f34c43593e59ceb2dcf5b2fdce8082d7a43e79168",
+    "_david/studies/diversity_audit/tables/tier1_12metric_benchmark.tsv": "26af9a35d17df2eba8daadd00afa87f891ad35ef0c246a2af6a7e054f66667a3"
+  },
+  "summary_metrics": {
+    "n_tier1_arms": 15,
+    "rho_circ60_vs_r4_scafsim70": 0.9679,
+    "rho_circ60_vs_r4_genmurk": 0.9464,
+    "rho_circ60_vs_sub_clean": 0.9679,
+    "rho_circ60_vs_sediv_clean1k": -0.1179,
+    "rho_circ60_vs_sediv_all_d65": -0.0179,
+    "rho_circ60_vs_sub_all": -0.0483,
+    "median_circles_d60_ms": 40.31,
+    "median_substructures_clean_ms": 95.22,
+    "n_campaign_runs": 265
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "smiles": "C1[C@H]([C@H](OC2=CC(=CC(=C21)O)O)C3=CC(=C(C(=C3)O)O)O)OC(=O)C4=CC(=C(C(=C4)O)O)O",
+  "name": "egcg",
+  "methods": [
+    "ETKDG",
+    "UFF",
+    "MMFF94_e1",
+    "MMFF94s_e1",
+    "MMFF94s_e78.4",
+    "MMFF94s_e78.4r"
+  ],
+  "reference_caps": [
+    1,
+    2,
+    4,
+    8,
+    16
+  ],
+  "candidate_counts": [
+    10,
+    20,
+    25,
+    30,
+    40
+  ],
+  "repeats": 10,
+  "reference_attempts": 200,
+  "reference_rmsd": 0.5,
+  "max_isomers": 4,
+  "max_iterations": 500,
+  "prune_rms": 0.5,
+  "alignment_shape_weight": 0.5,
+  "color_ff": "fdef",
+  "n_jobs": 4,
+  "output_root": "/home/kolar/DrugEx/_david/output/conformer",
+  "methods_resolved": {
+    "ETKDG": {
+      "force_field": null,
+      "dielectric": 1.0,
+      "dielectric_model": 1
+    },
+    "UFF": {
+      "force_field": "UFF",
+      "dielectric": 1.0,
+      "dielectric_model": 1
+    },
+    "MMFF94_e1": {
+      "force_field": "MMFF94",
+      "dielectric": 1.0,
+      "dielectric_model": 1
+    },
+    "MMFF94s_e1": {
+      "force_field": "MMFF94s",
+      "dielectric": 1.0,
+      "dielectric_model": 1
+    },
+    "MMFF94s_e78.4": {
+      "force_field": "MMFF94s",
+      "dielectric": 78.4,
+      "dielectric_model": 1
+    },
+    "MMFF94s_e78.4r": {
+      "force_field": "MMFF94s",
+      "dielectric": 78.4,
+      "dielectric_model": 2
+    }
+  }
+}

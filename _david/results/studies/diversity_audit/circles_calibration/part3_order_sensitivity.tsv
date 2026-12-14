@@ -1,0 +1,37 @@
+run	metric	n_items	rocs_desc	rocs_asc	rand20_mean	rand20_sd	rand20_cv_pct	desc_vs_rand_pct
+Prior (fdef MMFF94s)	ecfp4_2048_40	2898	2371	2378	2371.2	6.8	0.29	-0.01
+Prior (fdef MMFF94s)	ecfp4_2048_25	2898	820	831	809.25	10.39	1.28	1.33
+Prior (fdef MMFF94s)	ecfp4_unfold_bin_30	2898	1610	1619	1607.8	10.87	0.68	0.14
+Prior (fdef MMFF94s)	murcko_unfold_bin_40	2726	1494	1525	1496.4	7.68	0.51	-0.16
+Prior (fdef MMFF94s)	murcko_unfold_bin_50	2726	2078	2103	2086.55	9.84	0.47	-0.41
+Prior (fdef MMFF94s)	genmurcko_2048_60	2133	540	567	547.75	6.72	1.23	-1.41
+Flagship opt K4	ecfp4_2048_40	2695	921	956	923.4	9.68	1.05	-0.26
+Flagship opt K4	ecfp4_2048_25	2695	148	150	150.65	6.85	4.55	-1.76
+Flagship opt K4	ecfp4_unfold_bin_30	2695	394	424	398.55	8.84	2.22	-1.14
+Flagship opt K4	murcko_unfold_bin_40	1691	467	489	479.2	6.7	1.4	-2.55
+Flagship opt K4	murcko_unfold_bin_50	1691	820	871	836.55	9.74	1.16	-1.98
+Flagship opt K4	genmurcko_2048_60	1030	230	253	245.5	7.04	2.87	-6.31
+noQED opt K4	ecfp4_2048_40	2449	842	918	865.55	8.88	1.03	-2.72
+noQED opt K4	ecfp4_2048_25	2449	150	166	153.9	5.96	3.88	-2.53
+noQED opt K4	ecfp4_unfold_bin_30	2449	375	413	391.7	8.78	2.24	-4.26
+noQED opt K4	murcko_unfold_bin_40	1477	399	438	415.0	6.11	1.47	-3.86
+noQED opt K4	murcko_unfold_bin_50	1477	699	750	719.6	9.75	1.35	-2.86
+noQED opt K4	genmurcko_2048_60	806	181	208	196.55	5.48	2.79	-7.91
+unopt K4	ecfp4_2048_40	2742	973	1021	983.75	11.1	1.13	-1.09
+unopt K4	ecfp4_2048_25	2742	176	188	178.5	6.33	3.55	-1.4
+unopt K4	ecfp4_unfold_bin_30	2742	456	475	453.25	6.77	1.49	0.61
+unopt K4	murcko_unfold_bin_40	1680	490	534	493.2	7.47	1.52	-0.65
+unopt K4	murcko_unfold_bin_50	1680	828	891	847.85	4.85	0.57	-2.34
+unopt K4	genmurcko_2048_60	1041	217	234	230.1	3.78	1.64	-5.69
+K1 opt trap	ecfp4_2048_40	2588	838	876	830.2	9.37	1.13	0.94
+K1 opt trap	ecfp4_2048_25	2588	161	163	156.8	5.18	3.3	2.68
+K1 opt trap	ecfp4_unfold_bin_30	2588	388	424	390.1	8.5	2.18	-0.54
+K1 opt trap	murcko_unfold_bin_40	1558	404	471	429.05	7.16	1.67	-5.84
+K1 opt trap	murcko_unfold_bin_50	1558	683	751	717.1	10.39	1.45	-4.76
+K1 opt trap	genmurcko_2048_60	826	205	212	207.05	6.35	3.06	-0.99
+EGCG copy collapsed	ecfp4_2048_40	2110	167	192	168.05	3.39	2.02	-0.62
+EGCG copy collapsed	ecfp4_2048_25	2110	39	47	42.6	2.7	6.34	-8.45
+EGCG copy collapsed	ecfp4_unfold_bin_30	2110	86	95	87.3	2.98	3.41	-1.49
+EGCG copy collapsed	murcko_unfold_bin_40	371	100	112	108.15	3.41	3.15	-7.54
+EGCG copy collapsed	murcko_unfold_bin_50	371	145	159	153.15	3.36	2.19	-5.32
+EGCG copy collapsed	genmurcko_2048_60	191	60	63	60.85	2.13	3.51	-1.4
