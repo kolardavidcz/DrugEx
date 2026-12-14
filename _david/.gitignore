@@ -1,5 +1,6 @@
-# Run outputs, results, study artifacts, and caches are data, not code.
+# Run outputs, raw data, legacy studies, and regenerable machine caches are not tracked.
 output/
 data/
-results/
 studies/
+results/run_audit/collapse_scan.json
+results/**/*.npz
