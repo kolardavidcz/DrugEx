@@ -1,0 +1,2 @@
+# Exclude analysis results & dossiers from `git archive` (MetaCentrum PBS releases).
+/_david/results/ export-ignore

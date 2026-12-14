@@ -55,6 +55,8 @@ _NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 _RUN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _ENTRYPOINTS = (
     f"{PACKAGE}/rl/run.py",
+    f"{PACKAGE}/analysis/report.py",
+    f"{PACKAGE}/analysis/diversity.py",
     f"{PACKAGE}/tools/metacentrum/job.py",
     f"{PACKAGE}/tools/metacentrum/pbs_launcher.sh",
 )

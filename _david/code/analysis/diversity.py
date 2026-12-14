@@ -568,6 +568,13 @@ def _worker(run: Path, force: bool = False) -> tuple[str, str, float]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", type=Path, default=PROJECT_ROOT / "_david" / "output")
+    parser.add_argument(
+        "--run",
+        action="append",
+        type=Path,
+        default=None,
+        help="profile only these specific run director(y/ies) instead of scanning --root",
+    )
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--force", action="store_true", help="recompute fresh profiles too")
     parser.add_argument("--limit", type=int, default=None, help="profile at most N runs")
@@ -575,7 +582,16 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     RDLogger.DisableLog("rdApp.*")
 
-    runs = [run for run in iter_run_dirs(args.root) if (run / PRIOR_ARM).is_file()]
+    if args.run:
+        runs = []
+        for raw_path in args.run:
+            resolved = raw_path.resolve()
+            if (resolved / PRIOR_ARM).is_file():
+                runs.append(resolved)
+            else:
+                logger.warning("skipping %s: missing %s", resolved, PRIOR_ARM)
+    else:
+        runs = [run for run in iter_run_dirs(args.root) if (run / PRIOR_ARM).is_file()]
     todo = [run for run in runs if args.force or not profile_is_fresh(run)]
     if args.limit is not None:
         todo = todo[: args.limit]
@@ -584,7 +600,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     statuses: list[tuple[str, str, float]] = []
-    if todo:
+    if len(todo) == 1:
+        result = _worker(todo[0], args.force)
+        statuses.append(result)
+        logger.info("[1/1] %s: %s (%.0fs)", *result)
+    elif todo:
         with ProcessPoolExecutor(max_workers=args.workers) as pool:
             futures = {pool.submit(_worker, run, args.force): run for run in todo}
             for i, future in enumerate(as_completed(futures), start=1):

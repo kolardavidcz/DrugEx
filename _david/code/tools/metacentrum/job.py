@@ -153,6 +153,29 @@ def commands_for(
     ]
 
 
+def post_analysis_commands(
+    python: Path, output_root: Path, storage_output: Path, spec: dict[str, Any]
+) -> list[list[str]]:
+    """Per-run report/figures and diversity (#Circles) commands for completed job outputs."""
+    if not spec.get("post_analysis", True):
+        return []
+    if spec.get("mode") == "rebuild":
+        candidates = [storage_output / run for run in spec["runs"]]
+    elif output_root.is_dir():
+        candidates = sorted(path for path in output_root.iterdir() if path.is_dir())
+    else:
+        candidates = []
+
+    commands: list[list[str]] = []
+    for run_dir in candidates:
+        if (run_dir / "config.json").is_file() and (run_dir / "prior.tsv").is_file():
+            commands.append([str(python), "-u", "-m", "_david.code.analysis", str(run_dir)])
+            commands.append(
+                [str(python), "-u", "-m", "_david.code.analysis.diversity", "--run", str(run_dir)]
+            )
+    return commands
+
+
 def free_destination(root: Path, name: str) -> Path:
     candidate, suffix = root / name, 2
     while candidate.exists():
@@ -283,6 +306,29 @@ def main(argv: list[str] | None = None) -> int:
                     failed.append((unit, code))
                     print(f"FAILED ({code}): {' '.join(command)}", file=sys.stderr)
                 status = status or code
+            if status == 0:
+                for post_cmd in post_analysis_commands(
+                    venv_python(storage), output_root, storage_output, spec
+                ):
+                    try:
+                        active = subprocess.Popen(post_cmd, cwd=release_copy, env=env_for_job)
+                        returncode = active.wait()
+                        active = None
+                    except OSError as error:
+                        active = None
+                        print(
+                            f"POST-RUN WARNING ({error}): {' '.join(post_cmd)}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        continue
+                    code = 128 - returncode if returncode < 0 else returncode
+                    if code:
+                        print(
+                            f"POST-RUN WARNING ({code}): {' '.join(post_cmd)}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
         except _SignalExit:
             if active is not None and active.poll() is None:
                 for signum in (signal.SIGTERM, signal.SIGINT):

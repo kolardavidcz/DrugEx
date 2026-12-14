@@ -427,6 +427,35 @@ class Tier1Scorecard(unittest.TestCase):
             wf_map["modeA_unfiltered_circles"],
         )
 
+    def test_diversity_cli_single_run_profiles_only_target_and_writes_fresh_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_a = root / "20261214_0001_target"
+            run_b = root / "20261214_0002_untouched"
+            smiles = ["c1ccccc1O", "c1ccncc1O", "CC(=O)Nc1ccc(O)cc1", "c1ccc2ccccc2c1"]
+            frame = pd.DataFrame(
+                {
+                    "SMILES": smiles,
+                    "Canonical": [Chem.MolToSmiles(Chem.MolFromSmiles(s)) for s in smiles],
+                    "Valid": [1] * len(smiles),
+                    "Desired": [1, 1, 0, 1],
+                    "RDKit_Aggregate_4refs_TanimotoCombo": [0.7, 0.6, 0.5, 0.4],
+                }
+            )
+            for r in (run_a, run_b):
+                r.mkdir(parents=True)
+                frame.to_csv(r / "prior.tsv", sep="\t", index=False)
+                frame.to_csv(r / "final_desired_ratio_at_stop.tsv", sep="\t", index=False)
+
+            rc = diversity.main(["--run", str(run_a)])
+            self.assertEqual(rc, 0)
+            cached = diversity.load_profile(run_a)
+            self.assertIsNotNone(cached)
+            self.assertEqual(cached["version"], diversity.DIVERSITY_VERSION)
+            self.assertIn("circles_unfolded_all", cached["arms"]["stop"])
+            self.assertIn("scaffold_circles_all", cached["arms"]["stop"])
+            self.assertFalse((run_b / "cache_stats" / "diversity.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

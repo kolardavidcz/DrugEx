@@ -2,6 +2,7 @@
 
 .*
 !.gitignore
+!.gitattributes
 /build/
 /base_test/
 /drugex/_version.py
@@ -174,8 +175,9 @@ cython_debug/
 # Run outputs, micro-study artifacts, active results, and caches are large/regenerable data.
 /_david/output/
 /_david/data/
-/_david/results/
 /_david/studies/
+/_david/results/run_audit/collapse_scan.json
+/_david/results/**/*.npz
 /_david/prior_cache/
 /_david/bakalarska_prace/
 /bakalarska_prace/

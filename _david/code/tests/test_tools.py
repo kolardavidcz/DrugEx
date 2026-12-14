@@ -237,6 +237,81 @@ class SignalHandlingTests(unittest.TestCase):
                 rc = job_module.main(["--release", str(release)])
             self.assertEqual(rc, 1)
 
+    def test_job_main_runs_post_analysis_on_success_and_stays_nonfatal_on_post_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            storage = root / "storage"
+            scratch = root / "scratch"
+            release = root / "release"
+            (storage / ".venv" / "bin").mkdir(parents=True)
+            python_bin = storage / ".venv" / "bin" / "python"
+            python_bin.write_text("#!/bin/sh\nexit 0\n")
+            python_bin.chmod(0o755)
+            (release / "_david" / "code" / "rl").mkdir(parents=True)
+            (release / "_david" / "code" / "rl" / "run.py").write_text("")
+            scratch.mkdir()
+            spec_path = root / "spec.json"
+            spec_path.write_text(
+                json.dumps(
+                    {
+                        "name": "post_test",
+                        "args": [],
+                        "source": str(release),
+                        "revision": "deadbeef",
+                    }
+                )
+            )
+            env = {
+                "PBS_JOBID": "12346.meta",
+                "SCRATCHDIR": str(scratch),
+                "STORAGE_DIR": str(storage),
+                "RUN_SPEC": str(spec_path),
+                "NCPUS": "4",
+            }
+            run_name = "20261214_0000_post_test"
+            scratch_run = scratch / "output" / run_name
+            seen: list[list[str]] = []
+
+            class _Proc:
+                def __init__(self, rc: int) -> None:
+                    self._rc = rc
+
+                def poll(self) -> int:
+                    return self._rc
+
+                def wait(self) -> int:
+                    return self._rc
+
+            def _fake_popen(cmd, **_kwargs):
+                seen.append(list(cmd))
+                if "_david.code.rl.run" in cmd:
+                    _make_run(scratch_run)
+                    return _Proc(0)
+                if "_david.code.analysis" in cmd:
+                    (Path(cmd[-1]) / "report.md").write_text("# ok\n")
+                    return _Proc(0)
+                if "_david.code.analysis.diversity" in cmd:
+                    return _Proc(1)  # simulate non-fatal post-run failure
+                return _Proc(0)
+
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch.object(job_module.subprocess, "Popen", side_effect=_fake_popen),
+                patch.object(job_module, "clean_scratch", lambda _s: None),
+            ):
+                rc = job_module.main(["--release", str(release)])
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(seen), 3)
+            self.assertIn("_david.code.rl.run", seen[0])
+            self.assertEqual(seen[1][-2:], ["_david.code.analysis", str(scratch_run)])
+            self.assertEqual(
+                seen[2][-3:], ["_david.code.analysis.diversity", "--run", str(scratch_run)]
+            )
+            copied = storage / "_david" / "output" / run_name
+            self.assertTrue((copied / "prior.tsv").is_file())
+            self.assertTrue((copied / "report.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
