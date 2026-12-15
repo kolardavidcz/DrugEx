@@ -178,7 +178,10 @@
     padding:16px 20px; box-shadow:var(--shadow-sm); position:relative; }
   .map-presets { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; align-items:center;
     padding-bottom:10px; border-bottom:1px solid var(--border-subtle); }
-  .map-presets .label-muted { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); font-weight:750; margin-right:2px; }
+  .map-presets .label-muted { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-soft); font-weight:800; margin-right:1px; }
+  .preset-group { display:inline-flex; gap:4px; flex-wrap:wrap; align-items:center;
+    background:var(--bg-surface-2); border:1px solid var(--border-subtle); border-radius:7px; padding:3px 6px; }
+  .preset-group .btn.sm { padding:2.5px 7px; font-size:11px; }
   .map-controls { display:flex; gap:10px 14px; margin-bottom:10px; flex-wrap:wrap; align-items:center; }
   .map-controls label { font-size:11.5px; font-weight:600; display:inline-flex; align-items:center; gap:5px; }
   .map-controls select { border:1px solid var(--border-strong); border-radius:6px; padding:3px 7px; font-size:11.5px;
@@ -414,10 +417,12 @@
           <option value="desired">Median Desired</option>
         </select>
       </label>
-      <button class="btn sm" id="btn-preset-exploration">ε first</button>
-      <button class="btn sm" id="btn-preset-reward">reward first</button>
-      <button class="btn sm" id="btn-preset-geometry">geometry first</button>
-      <button class="btn sm" id="btn-preset-budget">budget first</button>
+      <button class="btn sm tree-preset-btn" id="btn-preset-exploration">ε first</button>
+      <button class="btn sm tree-preset-btn active" id="btn-preset-reward">reward first</button>
+      <button class="btn sm tree-preset-btn" id="btn-preset-geometry">geometry first</button>
+      <button class="btn sm tree-preset-btn" id="btn-preset-budget">budget first</button>
+      <button class="btn sm tree-preset-btn" id="btn-preset-color">colour/Tversky</button>
+      <button class="btn sm tree-preset-btn" id="btn-preset-dissim">2D dissim</button>
       <button class="btn sm" id="btn-lr">L→R</button>
       <button class="btn sm" id="btn-td">T↓D</button>
       <button class="btn sm" id="btn-zoom-fit">fit</button>
@@ -464,8 +469,13 @@
     <div class="toolbar-row">
       <h4>Filter</h4>
       <div class="global-param-filters" id="global-param-filters"></div>
-      <button class="btn sm" id="btn-slice-w05" title="Show only alignment_shape_weight = 0.5">w=0.5</button>
-      <button class="btn sm" id="btn-slice-default-ff" title="Show only color_ff = default">color=default</button>
+      <button class="btn sm" id="btn-slice-qed" title="Show only SA + ROCS + QED runs">QED+</button>
+      <button class="btn sm" id="btn-slice-fdef" title="Show only color_ff = fdef runs">fdef</button>
+      <button class="btn sm" id="btn-slice-opt" title="Show only MMFF94s-minimized runs (minimize = true)">opt</button>
+      <button class="btn sm" id="btn-slice-k4" title="Show only K = 4 multi-conformer EGCG reference bank runs">K=4</button>
+      <button class="btn sm" id="btn-slice-prtd" title="Show only PRTD (Pareto Tanimoto Distance) runs">PRTD</button>
+      <button class="btn sm" id="btn-slice-3d" title="Show only runs evaluated on the Common Physical 3D Ruler">3D-scored</button>
+      <button class="btn sm" id="btn-slice-phase2" title="Show only Phase-2 2D dissimilarity / β runs">Phase 2</button>
       <button class="btn sm" id="btn-slice-anchor-nbhd" title="Show only K1·raw·C20·ε=0.1·default anchor and its 1-condition neighbors">Anchor + 1-hop</button>
       <button class="btn sm" id="btn-global-reset-filters">Reset Filters</button>
     </div>
@@ -490,17 +500,30 @@
   <section class="view" id="view-map">
     <div class="map-wrap">
       <div class="map-presets">
-        <span class="label-muted">Presets:</span>
-        <button class="btn sm" data-preset="breadth_yield">Breadth vs Yield (EDY)</button>
-        <button class="btn sm" data-preset="circles_yield">#Circles vs Yield</button>
-        <button class="btn sm" data-preset="dup_yield">Duplication vs Yield</button>
-        <button class="btn sm" data-preset="rocs_breadth">3D ROCS vs Breadth</button>
-        <button class="btn sm" data-preset="rocs_gain_breadth">ROCS Gain vs Breadth</button>
-        <button class="btn sm" data-preset="scaf_side">Scaffold vs Sidechain</button>
-        <button class="btn sm" data-preset="eps_sweep">ε Parameter Sweep</button>
-        <button class="btn sm" data-preset="compute_roi">Compute ROI (h vs EDY)</button>
-        <button class="btn sm" data-preset="hop_quality">True-Hop Quality</button>
-        <button class="btn sm" data-preset="common_vs_native">Common 3D vs Native ROCS</button>
+        <div class="preset-group">
+          <span class="label-muted">MedChem &amp; Hop:</span>
+          <button class="btn sm" data-preset="hop_quality" title="Clean Class-B true-hop #Circles@0.30 vs Top True-Hop ROCS">True-Hop Quality</button>
+          <button class="btn sm" data-preset="clean_vs_yield" title="Stop Desired Ratio vs Gate-0 MedChem Clean %">Clean % vs Yield</button>
+          <button class="btn sm" data-preset="clones_vs_hops" title="EGCG-lineage clone % vs Class-B true-hop %">EGCG Clones vs Hops</button>
+          <button class="btn sm" data-preset="wetlab_enrichment" title="Clean true-hop #Circles@0.30 vs held-out NMNAT2 active near-hits">NMNAT2 Enrichment</button>
+        </div>
+        <div class="preset-group">
+          <span class="label-muted">3D Ruler &amp; Ablations:</span>
+          <button class="btn sm" data-preset="common_vs_native" title="Native scoring-function ROCS vs Common Physical 3D Ruler with y=x parity line">Common 3D vs Native</button>
+          <button class="btn sm" data-preset="inflation_by_min" title="3D scoring inflation gap (Native − Common) for raw vs MMFF94s-minimized runs">3D Inflation (raw vs opt)</button>
+          <button class="btn sm" data-preset="reward_shootout" title="PRCD vs PRTD (min/mean/mutual) vs WS on #Clean True-Hop Circles">PRCD vs PRTD vs WS</button>
+          <button class="btn sm" data-preset="eps_sweep" title="Exploration ε sweep on #Clean True-Hop Circles with paired arrows &amp; IQR medians">ε Sweep (#CleanHop)</button>
+          <button class="btn sm" data-preset="min_shift" title="Paired raw → opt shift on #Clean True-Hop Circles vs ROCS Median">raw → opt Shift</button>
+          <button class="btn sm" data-preset="phase2_dissim" title="Phase-2 2D dissimilarity &amp; β vs EGCG-lineage clone %">2D Dissim · β</button>
+        </div>
+        <div class="preset-group">
+          <span class="label-muted">Collapse &amp; Diversity:</span>
+          <button class="btn sm" data-preset="breadth_yield" title="Effective scaffolds (log) vs Desired Ratio">Breadth vs Yield (EDY)</button>
+          <button class="btn sm" data-preset="circles_unf_yield" title="Unfolded #Circles@0.30 (20-shuf) vs Desired Ratio">#Circles Unf@0.30</button>
+          <button class="btn sm" data-preset="dup_yield" title="Stop-arm Uniqueness vs Desired Ratio">Duplication vs Yield</button>
+          <button class="btn sm" data-preset="scaf_side" title="Sidechain vs Scaffold internal diversity">Scaffold vs Sidechain</button>
+          <button class="btn sm" data-preset="compute_roi" title="Walltime (hours) vs #Clean True-Hop Circles">Compute ROI</button>
+        </div>
         <div style="flex:1;"></div>
         <label style="font-size:11.5px;font-weight:650;display:inline-flex;align-items:center;gap:5px;">Family:
           <select id="map-family-scope">
@@ -518,13 +541,23 @@
         <label>Color:
           <select id="map-color-by">
             <option value="verdict">Verdict</option>
-            <option value="epsilon">Exploration ε</option>
+            <option value="reward">Reward (PRTD split)</option>
             <option value="scheme">Reward Scheme</option>
+            <option value="epsilon">Exploration ε</option>
             <option value="include_qed">Family (QED)</option>
             <option value="geometry">Geometry (K · min)</option>
             <option value="color_ff">Colour Force Field</option>
             <option value="max_conformers">Max Conformers C</option>
             <option value="alignment_shape_weight">Shape Weight w</option>
+            <option value="dissim">2D Dissim · β</option>
+            <option value="clean_true_hop_circles">Continuous: #Clean Hop Circ@0.30</option>
+            <option value="clean_meaningful_scaffolds">Continuous: #Meaningful Scafs</option>
+            <option value="clean_pct">Continuous: Gate-0 Clean %</option>
+            <option value="true_hop_pct">Continuous: Class-B Hop %</option>
+            <option value="egcg_clone_pct">Continuous: EGCG Clone %</option>
+            <option value="common_rocs_mean">Continuous: Common 3D ROCS</option>
+            <option value="rocs_inflation_gap">Continuous: 3D Inflation Gap</option>
+            <option value="wetlab_near_hits">Continuous: NMNAT2 Near-Hits</option>
             <option value="edy">Continuous: EDY</option>
             <option value="circles_desired">Continuous: #Circles (Des)</option>
             <option value="circles_unfolded_desired">Continuous: #Circles Unf@0.30</option>
@@ -537,7 +570,7 @@
         <label>Shape:
           <select id="map-shape-by">
             <option value="family">Family (● ROCS, ◆ +QED)</option>
-            <option value="scheme">Scheme (● PRCD, ▲ WS)</option>
+            <option value="scheme">Scheme (● PRCD, ▲ WS, ◆ PRTD)</option>
             <option value="minimize">Minimize (● opt, ■ raw)</option>
             <option value="none">Uniform Circle ●</option>
           </select>
@@ -545,6 +578,12 @@
         <label>Size:
           <select id="map-size-by">
             <option value="uniform">Uniform</option>
+            <option value="clean_true_hop_circles">#Clean Hop Circ@0.30</option>
+            <option value="clean_meaningful_scaffolds">#Meaningful Scafs</option>
+            <option value="clean_pct">Gate-0 Clean %</option>
+            <option value="true_hop_pct">Class-B Hop %</option>
+            <option value="common_rocs_mean">Common 3D ROCS</option>
+            <option value="wetlab_near_hits">NMNAT2 Near-Hits</option>
             <option value="edy">EDY</option>
             <option value="circles_desired">#Circles (Des)</option>
             <option value="circles_unfolded_desired">#Circles Unf@0.30</option>
@@ -600,8 +639,9 @@
     <div class="highlights-section">
       <h2>
         <span>⭐ Pareto Frontier Curves & Trade-Offs</span>
-        <span style="display:inline-flex;gap:5px;margin-left:auto;">
+        <span style="display:inline-flex;gap:5px;margin-left:auto;flex-wrap:wrap;">
           <button class="btn sm active frontier-mode-btn" data-fmode="breadth">Desired vs Eff. Scaffolds (iso-EDY)</button>
+          <button class="btn sm frontier-mode-btn" data-fmode="clean_hop">#Clean Hop vs Top Hop ROCS</button>
           <button class="btn sm frontier-mode-btn" data-fmode="unique">Desired vs Uniqueness (★)</button>
           <button class="btn sm frontier-mode-btn" data-fmode="rocs">ROCS Median vs Eff. Scaffolds</button>
         </span>
@@ -1022,9 +1062,12 @@ const state = {
   highlightGrayLow: true,
   highlightBlackAnchor: true,
   anchorNeighborhoodOnly: false,
+  only3DScored: false,
+  onlyPhase2: false,
   paramFilters: {},
   tableKey: 'circles_desired', tableDesc: true,
   // Map state
+  activeMapPreset: 'breadth_yield',
   mapX: 'eff', mapY: 'desired',
   mapFamily: 'both',
   mapColor: 'verdict',
@@ -1052,6 +1095,8 @@ const state = {
 function passesGlobalFilters(r, { ignoreFamily = false } = {}) {
   if (!state.verdictsOn.has(r.verdict)) return false;
   if (state.anchorNeighborhoodOnly && r.baselineDist > 1) return false;
+  if (state.only3DScored && COMMON3D(r).common_rocs_mean == null) return false;
+  if (state.onlyPhase2 && ((r.factors || {}).dissim || 'off') === 'off') return false;
   for (const [k, v] of Object.entries(state.paramFilters)) {
     if (!v) continue;
     if (ignoreFamily && k === 'include_qed') continue;
@@ -1060,7 +1105,20 @@ function passesGlobalFilters(r, { ignoreFamily = false } = {}) {
   return true;
 }
 
+function syncSliceButtons() {
+  const tog = (id, on) => { const el = $(id); if (el) el.classList.toggle('active', !!on); };
+  tog('btn-slice-qed', state.paramFilters.include_qed === 'true');
+  tog('btn-slice-fdef', state.paramFilters.color_ff === 'fdef');
+  tog('btn-slice-opt', state.paramFilters.minimize === 'true');
+  tog('btn-slice-k4', state.paramFilters.reference_conformers === '4');
+  tog('btn-slice-prtd', state.paramFilters.scheme === 'PRTD');
+  tog('btn-slice-3d', state.only3DScored);
+  tog('btn-slice-phase2', state.onlyPhase2);
+  tog('btn-slice-anchor-nbhd', state.anchorNeighborhoodOnly);
+}
+
 function refreshActiveView() {
+  syncSliceButtons();
   computeDynamicRanks();
   renderTree();
   if (state.view === 'view-map') renderMap();
@@ -1271,7 +1329,12 @@ function renderConstants() {
     ? ` · <b>Active Filters:</b> ${activeFilters.map(([k, v]) => `${esc(k)}=${esc(v)}`).join(', ')}`
     : '';
   const nbhdNote = state.anchorNeighborhoodOnly ? ' · <b>Slice:</b> Baseline Anchor + 1-hop' : '';
-  $('constants').innerHTML = `<b>Family baseline:</b> ${esc(state.family.constants)}${filterNote}${nbhdNote}`;
+  const extraSlice = [
+    state.only3DScored ? '3D-scored only' : '',
+    state.onlyPhase2 ? 'Phase 2 (2D dissim/β)' : '',
+  ].filter(Boolean).join(', ');
+  const extraNote = extraSlice ? ` · <b>Slice:</b> ${extraSlice}` : '';
+  $('constants').innerHTML = `<b>Family baseline:</b> ${esc(state.family.constants)}${filterNote}${nbhdNote}${extraNote}`;
 }
 
 // ----------------------------------------------------------------------------- Tree Logic & Layout
@@ -1877,6 +1940,16 @@ const MAP_FIELDS = {
     group: 'Configuration Parameters', label: 'Param: Reward Scheme', short: 'scheme',
     get: r => (r.axes || {}).scheme, discrete: PARAM_ORDERS.scheme, dir: 'none',
   },
+  p_reward: {
+    group: 'Configuration Parameters', label: 'Param: Reward (PRTD split)', short: 'reward',
+    get: r => (r.factors || {}).reward || (r.axes || {}).scheme,
+    discrete: ['PRCD', 'WS', 'PRTD (min)', 'PRTD (mean)', 'PRTD (mutual)', 'HARR'], dir: 'none',
+  },
+  p_dissim: {
+    group: 'Configuration Parameters', label: 'Param: 2D Dissim · β', short: 'dissim',
+    get: r => (r.factors || {}).dissim || 'off',
+    discrete: ['off'], dir: 'none',
+  },
   p_max_conformers: {
     group: 'Configuration Parameters', label: 'Param: Max Conformers C', short: 'C',
     get: r => (r.axes || {}).max_conformers, discrete: PARAM_ORDERS.max_conformers, dir: 'none',
@@ -1922,16 +1995,84 @@ function populateMapAxisSelect(sel) {
 }
 
 const MAP_PRESETS = {
-  breadth_yield: { x: 'eff', y: 'desired', color: 'verdict', shape: 'family', size: 'edy', pair: 'none' },
-  circles_yield: { x: 'circles_desired', y: 'desired', color: 'verdict', shape: 'family', size: 'rocs', pair: 'none' },
-  dup_yield: { x: 'unique', y: 'desired', color: 'verdict', shape: 'family', size: 'uniform', pair: 'none' },
-  rocs_breadth: { x: 'eff', y: 'rocs', color: 'epsilon', shape: 'scheme', size: 'edy', pair: 'none' },
-  rocs_gain_breadth: { x: 'eff', y: 'rocs_gain', color: 'scheme', shape: 'family', size: 'edy', pair: 'none' },
-  scaf_side: { x: 'sidechain_internal', y: 'scaffold_internal', color: 'scheme', shape: 'family', size: 'edy', pair: 'none' },
-  eps_sweep: { x: 'p_epsilon', y: 'edy', color: 'scheme', shape: 'family', size: 'rocs', pair: 'epsilon' },
-  compute_roi: { x: 'hours', y: 'edy', color: 'max_conformers', shape: 'minimize', size: 'uniform', pair: 'minimize' },
-  hop_quality: { x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', color: 'verdict', shape: 'family', size: 'clean_meaningful_scaffolds', pair: 'none' },
-  common_vs_native: { x: 'native_rocs_mean', y: 'common_rocs_mean', color: 'geometry', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none' },
+  // MedChem & Hop
+  hop_quality: {
+    x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', color: 'verdict', shape: 'family',
+    size: 'clean_meaningful_scaffolds', pair: 'none', centroids: false, refs: true,
+    desc: 'Gate-0 clean Class-B true-hop breadth (#Circles@0.30) vs peak true-hop ROCS',
+  },
+  clean_vs_yield: {
+    x: 'desired', y: 'clean_pct', color: 'include_qed', shape: 'scheme',
+    size: 'clean_true_hop_circles', pair: 'none', centroids: false, refs: true,
+    desc: 'Stop-arm desired yield vs Gate-0 MedChem pass rate (QED+ vs ROCS+SA cliff)',
+  },
+  clones_vs_hops: {
+    x: 'egcg_clone_pct', y: 'true_hop_pct', color: 'reward', shape: 'family',
+    size: 'clean_meaningful_scaffolds', pair: 'none', centroids: false, refs: true,
+    desc: 'EGCG-lineage retention % (lower better) vs Class-B true-hop % (higher better)',
+  },
+  wetlab_enrichment: {
+    x: 'clean_true_hop_circles', y: 'wetlab_near_hits', color: 'geometry', shape: 'scheme',
+    size: 'rocs', pair: 'none', centroids: false, refs: true,
+    desc: 'Clean true-hop diversity vs retrospective held-out NMNAT2 active near-hits (≥ prior p99)',
+  },
+  // 3D Ruler & Ablations
+  common_vs_native: {
+    x: 'native_rocs_mean', y: 'common_rocs_mean', color: 'geometry', shape: 'scheme',
+    size: 'clean_true_hop_circles', pair: 'none', centroids: false, refs: true,
+    desc: 'Native scoring-function ROCS vs Common MMFF94s K4 C20 fdef 1:1 ruler (below y=x = inflated)',
+  },
+  inflation_by_min: {
+    x: 'p_minimize', y: 'rocs_inflation_gap', color: 'reward', shape: 'family',
+    size: 'clean_true_hop_circles', pair: 'none', centroids: true, refs: true,
+    desc: '3D scoring inflation gap (Native − Common) comparing unminimized raw vs MMFF94s opt',
+  },
+  reward_shootout: {
+    x: 'p_reward', y: 'clean_true_hop_circles', color: 'epsilon', shape: 'minimize',
+    size: 'rocs', pair: 'none', centroids: true, refs: true,
+    desc: 'PRCD vs PRTD (min/mean/mutual) vs WS on Gate-0 clean Class-B true-hop circles',
+  },
+  eps_sweep: {
+    x: 'p_epsilon', y: 'clean_true_hop_circles', color: 'reward', shape: 'family',
+    size: 'rocs', pair: 'epsilon', centroids: true, refs: true,
+    desc: 'Exploration ε sweep on #Clean True-Hop Circles with matched-pair arrows and IQR medians',
+  },
+  min_shift: {
+    x: 'clean_true_hop_circles', y: 'rocs', color: 'geometry', shape: 'scheme',
+    size: 'clean_meaningful_scaffolds', pair: 'minimize', centroids: false, refs: true,
+    desc: 'Paired raw → MMFF94s opt trajectories on clean true-hop circles vs ROCS median',
+  },
+  phase2_dissim: {
+    x: 'p_dissim', y: 'egcg_clone_pct', color: 'reward', shape: 'family',
+    size: 'clean_true_hop_circles', pair: 'none', centroids: true, refs: true,
+    desc: 'Phase-2 2D dissimilarity fingerprint & β regularization vs EGCG-lineage clone %',
+  },
+  // Collapse & Diversity
+  breadth_yield: {
+    x: 'eff', y: 'desired', color: 'verdict', shape: 'family',
+    size: 'edy', pair: 'none', centroids: false, refs: true,
+    desc: 'Classic collapse landscape: effective scaffolds (log) vs desired ratio',
+  },
+  circles_unf_yield: {
+    x: 'circles_unfolded_desired', y: 'desired', color: 'verdict', shape: 'family',
+    size: 'rocs', pair: 'none', centroids: false, refs: true,
+    desc: 'Calibrated unfolded #Circles@0.30 (20-shuffle mean) vs desired ratio',
+  },
+  dup_yield: {
+    x: 'unique', y: 'desired', color: 'verdict', shape: 'family',
+    size: 'uniform', pair: 'none', centroids: false, refs: true,
+    desc: 'Mode-collapse diagnostic: stop-arm uniqueness ratio vs desired ratio',
+  },
+  scaf_side: {
+    x: 'sidechain_internal', y: 'scaffold_internal', color: 'reward', shape: 'family',
+    size: 'edy', pair: 'none', centroids: false, refs: true,
+    desc: 'Core-hopping vs R-group decoration: sidechain vs scaffold internal diversity',
+  },
+  compute_roi: {
+    x: 'hours', y: 'clean_true_hop_circles', color: 'max_conformers', shape: 'minimize',
+    size: 'rocs', pair: 'minimize', centroids: false, refs: true,
+    desc: 'Compute ROI: walltime hours vs Gate-0 clean true-hop circles',
+  },
 };
 
 function renderMap() {
@@ -1978,22 +2119,30 @@ function renderMap() {
     $('map-opt-refs').checked = state.mapOptRefs;
     $('map-opt-centroids').checked = state.mapOptCentroids;
     $('map-opt-jitter').checked = state.mapOptJitter;
+    document.querySelectorAll('[data-preset]').forEach(b => {
+      b.classList.toggle('active', b.dataset.preset === state.activeMapPreset);
+    });
   };
   syncControls();
 
-  xSel.onchange = () => { state.mapX = xSel.value; drawScatter(); };
-  ySel.onchange = () => { state.mapY = ySel.value; drawScatter(); };
+  const clearPreset = () => {
+    state.activeMapPreset = null;
+    document.querySelectorAll('[data-preset]').forEach(b => b.classList.remove('active'));
+  };
+  xSel.onchange = () => { clearPreset(); state.mapX = xSel.value; drawScatter(); };
+  ySel.onchange = () => { clearPreset(); state.mapY = ySel.value; drawScatter(); };
   $('btn-map-swap-axes').onclick = () => {
+    clearPreset();
     [state.mapX, state.mapY] = [state.mapY, state.mapX];
     syncControls();
     computeDynamicRanks();
     drawScatter();
   };
   $('map-family-scope').onchange = () => { state.mapFamily = $('map-family-scope').value; drawScatter(); };
-  $('map-color-by').onchange = () => { state.mapColor = $('map-color-by').value; drawScatter(); };
-  $('map-shape-by').onchange = () => { state.mapShape = $('map-shape-by').value; drawScatter(); };
-  $('map-size-by').onchange = () => { state.mapSize = $('map-size-by').value; drawScatter(); };
-  $('map-pair-by').onchange = () => { state.mapPairBy = $('map-pair-by').value; drawScatter(); };
+  $('map-color-by').onchange = () => { clearPreset(); state.mapColor = $('map-color-by').value; drawScatter(); };
+  $('map-shape-by').onchange = () => { clearPreset(); state.mapShape = $('map-shape-by').value; drawScatter(); };
+  $('map-size-by').onchange = () => { clearPreset(); state.mapSize = $('map-size-by').value; drawScatter(); };
+  $('map-pair-by').onchange = () => { clearPreset(); state.mapPairBy = $('map-pair-by').value; drawScatter(); };
   $('map-opt-frontier').onchange = () => { state.mapOptFrontier = $('map-opt-frontier').checked; drawScatter(); };
   $('map-opt-refs').onchange = () => { state.mapOptRefs = $('map-opt-refs').checked; drawScatter(); };
   $('map-opt-centroids').onchange = () => { state.mapOptCentroids = $('map-opt-centroids').checked; drawScatter(); };
@@ -2001,10 +2150,14 @@ function renderMap() {
 
   document.querySelectorAll('[data-preset]').forEach(btn => {
     btn.onclick = () => {
-      const p = MAP_PRESETS[btn.dataset.preset];
+      const key = btn.dataset.preset;
+      const p = MAP_PRESETS[key];
       if (!p) return;
+      state.activeMapPreset = key;
       state.mapX = p.x; state.mapY = p.y; state.mapColor = p.color;
       state.mapShape = p.shape; state.mapSize = p.size; state.mapPairBy = p.pair;
+      if (p.centroids !== undefined) state.mapOptCentroids = p.centroids;
+      if (p.refs !== undefined) state.mapOptRefs = p.refs;
       syncControls();
       drawScatter();
     };
@@ -2013,12 +2166,15 @@ function renderMap() {
   $('btn-map-reset-filters').onclick = () => {
     state.paramFilters = {};
     state.anchorNeighborhoodOnly = false;
+    state.only3DScored = false;
+    state.onlyPhase2 = false;
     state.mapFamily = 'both';
     axesList.forEach(a => {
       const mf = $('mf-' + a), gf = $('gf-' + a);
       if (mf) mf.value = '';
       if (gf) gf.value = '';
     });
+    syncSliceButtons();
     syncControls();
     computeDynamicRanks();
     drawScatter();
@@ -2176,15 +2332,28 @@ function drawScatter() {
 
   // Color encoding
   const CAT_PALETTE = {
-    epsilon: { '0': '#dc2626', '0.02': '#ea580c', '0.05': '#eab308', '0.1': '#10b981', '0.2': '#2563eb' },
+    epsilon: { '0': '#dc2626', '0.02': '#ea580c', '0.05': '#eab308', '0.1': '#10b981', '0.15': '#0ea5e9', '0.2': '#2563eb' },
     scheme: { PRCD: '#2563eb', WS: '#16a34a', HARR: '#dc2626', PRTD: '#9333ea' },
+    reward: {
+      PRCD: '#2563eb', WS: '#16a34a', HARR: '#dc2626',
+      'PRTD (min)': '#9333ea', 'PRTD (mean)': '#ec4899', 'PRTD (mutual)': '#f59e0b',
+    },
     include_qed: { false: '#2563eb', true: '#f59e0b' },
     color_ff: { default: '#64748b', fdef: '#16a34a', oe_mills_dean: '#9333ea' },
     max_conformers: { '10': '#0ea5e9', '20': '#8b5cf6', '30': '#e11d48' },
     alignment_shape_weight: { '0.1': '#0ea5e9', '0.2': '#10b981', '0.3': '#f59e0b', '0.5': '#6366f1' },
     geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626' },
+    dissim: { off: '#64748b', 'β=0.2': '#f59e0b', murcko_ecfp4: '#10b981', 'murcko_ecfp4 · β=0.2': '#059669', rdkfp: '#8b5cf6', 'rdkfp · β=0.2': '#7c3aed' },
   };
   const contGetters = {
+    clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
+    clean_meaningful_scaffolds: r => MEDCHEM(r).clean_meaningful_scaffolds,
+    clean_pct: r => MEDCHEM(r).clean_pct,
+    true_hop_pct: r => MEDCHEM(r).true_hop_pct,
+    egcg_clone_pct: r => MEDCHEM(r).egcg_clone_pct,
+    common_rocs_mean: r => COMMON3D(r).common_rocs_mean,
+    rocs_inflation_gap: r => COMMON3D(r).rocs_inflation_gap,
+    wetlab_near_hits: r => MEDCHEM(r).wetlab_near_hits,
     edy: EDY,
     circles_desired: r => STOPDIV(r).circles_desired,
     circles_unfolded_desired: r => STOPDIV(r).circles_unfolded_desired,
@@ -2202,6 +2371,8 @@ function drawScatter() {
   const getColorCategory = r => {
     if (state.mapColor === 'verdict') return r.verdict;
     if (state.mapColor === 'geometry') return (r.factors || {}).geometry || '—';
+    if (state.mapColor === 'reward') return (r.factors || {}).reward || '—';
+    if (state.mapColor === 'dissim') return (r.factors || {}).dissim || 'off';
     return String((r.axes || {})[state.mapColor] ?? '—');
   };
   const getColor = r => {
@@ -2218,11 +2389,23 @@ function drawScatter() {
   // Shape & Size encoding
   const getShape = r => {
     if (state.mapShape === 'family') return r.family_key === 'qed' ? 'diamond' : 'circle';
-    if (state.mapShape === 'scheme') return (r.axes || {}).scheme === 'WS' ? 'triangle' : 'circle';
+    if (state.mapShape === 'scheme') {
+      const sc = (r.axes || {}).scheme;
+      if (sc === 'WS') return 'triangle';
+      if (sc === 'PRTD') return 'diamond';
+      if (sc === 'HARR') return 'square';
+      return 'circle';
+    }
     if (state.mapShape === 'minimize') return (r.axes || {}).minimize ? 'circle' : 'square';
     return 'circle';
   };
   const sizeGetters = {
+    clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
+    clean_meaningful_scaffolds: r => MEDCHEM(r).clean_meaningful_scaffolds,
+    clean_pct: r => MEDCHEM(r).clean_pct,
+    true_hop_pct: r => MEDCHEM(r).true_hop_pct,
+    common_rocs_mean: r => COMMON3D(r).common_rocs_mean,
+    wetlab_near_hits: r => MEDCHEM(r).wetlab_near_hits,
     edy: EDY,
     circles_desired: r => STOPDIV(r).circles_desired,
     circles_unfolded_desired: r => STOPDIV(r).circles_unfolded_desired,
@@ -2317,6 +2500,14 @@ function drawScatter() {
         svg += `<line x1="${m.l}" y1="${ry}" x2="${W - m.r}" y2="${ry}" stroke="${ref.color}" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>
           <text x="${W - m.r - 4}" y="${ry - 3}" text-anchor="end" font-size="9" font-weight="650" fill="${ref.color}" opacity="0.9">${esc(ref.label)}</text>`;
       });
+      if ((state.mapX === 'native_rocs_mean' && state.mapY === 'common_rocs_mean')
+        || (state.mapX === 'common_rocs_mean' && state.mapY === 'native_rocs_mean')) {
+        const dLo = Math.max(xmin, ymin), dHi = Math.min(xmax, ymax);
+        if (dHi > dLo) {
+          svg += `<line x1="${X(dLo)}" y1="${Y(dLo)}" x2="${X(dHi)}" y2="${Y(dHi)}" stroke="#64748b" stroke-width="1.6" stroke-dasharray="5 3" opacity="0.85"/>
+            <text x="${X(dHi) - 6}" y="${Y(dHi) + 12}" text-anchor="end" font-size="9" font-weight="700" fill="#64748b">y = x (zero inflation)</text>`;
+        }
+      }
     }
 
     const items = panelRuns.map(r => ({
@@ -2492,25 +2683,24 @@ function drawScatter() {
     if (!r) return;
     el.addEventListener('mouseenter', e => {
       const s = STOP(r), p = PRIOR(r), div = STOPDIV(r), lead = r.lead || {};
-      const rg = ROCS_GAIN(r);
+      const mc = MEDCHEM(r), c3 = COMMON3D(r), rg = ROCS_GAIN(r);
       tip.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <b style="font-size:11.5px;word-break:break-all;">${esc(r.run_id)}</b>
           <span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>
         </div>
         <div style="color:var(--text-muted);margin-top:2px;">
-          ${esc((r.axes||{}).include_qed ? 'SA+ROCS+QED' : 'SA+ROCS')} · ${esc((r.axes||{}).scheme)} · ε=${esc((r.axes||{}).epsilon)} · K${esc((r.axes||{}).reference_conformers)}·${(r.axes||{}).minimize ? 'opt' : 'raw'} · C${esc((r.axes||{}).max_conformers)} · ${esc((r.axes||{}).color_ff)} · w=${esc((r.axes||{}).alignment_shape_weight)}
+          ${esc((r.axes||{}).include_qed ? 'SA+ROCS+QED' : 'SA+ROCS')} · ${esc((r.factors||{}).reward)} · ε=${esc((r.axes||{}).epsilon)} · K${esc((r.axes||{}).reference_conformers)}·${(r.axes||{}).minimize ? 'opt' : 'raw'} · C${esc((r.axes||{}).max_conformers)} · ${esc((r.axes||{}).color_ff)}
         </div>
         <div style="margin-top:4px;display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;">
           <span>desired: <b>${num(s.desired_ratio, 3)}</b></span>
           <span>unique: <b>${num(s.unique_ratio, 3)}</b></span>
-          <span>#circ (des/all): <b>${div.circles_desired != null ? Math.round(div.circles_desired).toLocaleString() : '—'}</b> / ${div.circles_all != null ? Math.round(div.circles_all).toLocaleString() : '—'}</span>
-          <span>eff.scaf: <b>${div.effective_scaffolds != null ? Math.round(div.effective_scaffolds).toLocaleString() : '—'}</b></span>
-          <span>EDY: <b>${num(EDY(r), 4)}</b></span>
+          <span>clean / hop: <b>${mc.clean_pct != null ? num(mc.clean_pct, 1) + '%' : '—'}</b> / <b>${mc.true_hop_pct != null ? num(mc.true_hop_pct, 1) + '%' : '—'}</b></span>
+          <span>#cleanHop / scaf: <b>${mc.clean_true_hop_circles ?? '—'}</b> / ${mc.clean_meaningful_scaffolds ?? '—'}</span>
           <span>ROCS med: <b>${num(s.rocs_median, 3)}</b> <small>(prior ${num(p.rocs_median, 3)})</small></span>
-          <span>ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b></span>
-          <span>novelty: <b>${num(CROSS(r).novelty_rate, 3)}</b></span>
-          <span>hours: <b>${num(r.hours, 1)}h</b></span>
+          <span>${c3.common_rocs_mean != null ? `3D ruler: <b>${num(c3.common_rocs_mean, 3)}</b> <small>(${c3.rocs_inflation_gap >= 0 ? '+' : ''}${num(c3.rocs_inflation_gap, 3)})</small>` : `ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b>`}</span>
+          <span>EDY: <b>${num(EDY(r), 4)}</b></span>
+          <span>NMNAT2 hits: <b>${mc.wetlab_near_hits ?? '—'}</b></span>
         </div>
         ${r.isBaselineAnchor ? '<div style="margin-top:3px;"><span class="anchor-pill">BASELINE ANCHOR (K1·raw·C20·ε=0.1·default)</span></div>' : ''}
         ${r.beatenByOne ? `<div style="margin-top:3px;color:var(--text-muted);font-size:10px;">↑ 1-change improves criterion: <b>${esc(r.beatenByOne.axis)}=${esc(r.beatenByOne.toVal)}</b> (+${num(r.beatenByOne.delta, 3)})</div>` : ''}
@@ -2543,9 +2733,13 @@ function drawScatter() {
   // Summary Banner
   const droppedCount = runs.length - validRuns.length;
   const critLabel = (RANK_CRITERIA[state.rankCriterion] || {}).label || state.rankCriterion;
+  const presetMeta = state.activeMapPreset ? MAP_PRESETS[state.activeMapPreset] : null;
   let banner = `<span>Showing <b>${validRuns.length}</b> runs</span>
     <span>Pareto ★: <b>${totalFront}</b></span>
     <span>Medals (#1–5): <b>${esc(critLabel)}</b></span>`;
+  if (presetMeta && presetMeta.desc) {
+    banner += `<span style="color:var(--brand-blue);font-weight:600;">· ${esc(presetMeta.desc)}</span>`;
+  }
   if (droppedCount > 0) {
     banner += `<span style="color:var(--v-concentrated);"><b>${droppedCount}</b> hidden (missing ${esc(specX.short)} or ${esc(specY.short)})</span>`;
   }
@@ -2571,7 +2765,7 @@ function drawScatter() {
     legendHtml += cats.map(c => `<span><span class="map-dot-sample" style="background:${pal[c] || '#64748b'}"></span>${esc(c)}</span>`).join('');
   }
   if (state.mapShape === 'family') legendHtml += `<span style="margin-left:8px;">● SA+ROCS · ◆ +QED</span>`;
-  else if (state.mapShape === 'scheme') legendHtml += `<span style="margin-left:8px;">● PRCD · ▲ WS</span>`;
+  else if (state.mapShape === 'scheme') legendHtml += `<span style="margin-left:8px;">● PRCD · ▲ WS · ◆ PRTD · ■ HARR</span>`;
   else if (state.mapShape === 'minimize') legendHtml += `<span style="margin-left:8px;">● opt · ■ raw</span>`;
   legendHtml += `<span style="margin-left:8px;font-weight:650;">★ = active Pareto frontier · #1–5 = top ranked · <i>Shift+Click two dots to compare</i></span>`;
   $('map-legend').innerHTML = legendHtml;
@@ -2718,21 +2912,22 @@ function renderHighlights() {
     const mode = state.frontierMode || 'breadth';
     const xGet = mode === 'unique'
       ? r => STOP(r).unique_ratio
-      : r => STOPDIV(r).effective_scaffolds;
+      : (mode === 'clean_hop' ? r => MEDCHEM(r).clean_true_hop_circles : r => STOPDIV(r).effective_scaffolds);
     const yGet = mode === 'rocs'
       ? r => STOP(r).rocs_median
-      : r => STOP(r).desired_ratio;
-    const isLogX = mode !== 'unique';
+      : (mode === 'clean_hop' ? r => MEDCHEM(r).true_hop_rocs_max : r => STOP(r).desired_ratio);
+    const isLogX = mode !== 'unique' && mode !== 'clean_hop';
     const pts = famRuns.map(r => ({ run: r, xv: xGet(r), yv: yGet(r) })).filter(p => p.xv != null && p.yv != null);
     const W = 500, H = 265, m = { l: 48, r: 16, t: 24, b: 36 };
     if (!pts.length) return `<div class="podium-col"><h3>${esc(title)}</h3><div class="dim">No scored points.</div></div>`;
 
     const sx = v => isLogX ? Math.log10(Math.max(v, 1)) : v;
-    const xMin = isLogX ? Math.max(1, Math.min(...pts.map(p => p.xv)) * 0.75) : 0;
-    const xMax = isLogX ? Math.max(4000, Math.max(...pts.map(p => p.xv)) * 1.15) : 1;
+    const xVals = pts.map(p => p.xv);
+    const xMin = isLogX ? Math.max(1, Math.min(...xVals) * 0.75) : 0;
+    const xMax = isLogX ? Math.max(4000, Math.max(...xVals) * 1.15) : (mode === 'clean_hop' ? Math.max(50, Math.max(...xVals) * 1.08) : 1);
     const yVals = pts.map(p => p.yv);
-    const yMin = mode === 'rocs' ? Math.max(0, Math.min(...yVals) - 0.04) : 0;
-    const yMax = mode === 'rocs' ? Math.max(...yVals) + 0.04 : 1;
+    const yMin = (mode === 'rocs' || mode === 'clean_hop') ? Math.max(0, Math.min(...yVals) - 0.04) : 0;
+    const yMax = (mode === 'rocs' || mode === 'clean_hop') ? Math.max(...yVals) + 0.04 : 1;
     const X = v => m.l + (sx(v) - sx(xMin)) / (sx(xMax) - sx(xMin) || 1) * (W - m.l - m.r);
     const Y = v => H - m.b - (v - yMin) / (yMax - yMin || 1) * (H - m.t - m.b);
 
@@ -2767,13 +2962,19 @@ function renderHighlights() {
         svg += `<line x1="${X(v)}" y1="${m.t}" x2="${X(v)}" y2="${H - m.b}" stroke="var(--border-subtle)"/>
           <text x="${X(v)}" y="${H - m.b + 13}" text-anchor="middle" font-size="9" fill="var(--text-soft)">${v >= 1000 ? (v / 1000) + 'k' : v}</text>`;
       });
+    } else if (mode === 'clean_hop') {
+      [0, 0.25, 0.5, 0.75, 1].forEach(t => {
+        const v = Math.round(xMin + (xMax - xMin) * t);
+        svg += `<line x1="${X(v)}" y1="${m.t}" x2="${X(v)}" y2="${H - m.b}" stroke="var(--border-subtle)"/>
+          <text x="${X(v)}" y="${H - m.b + 13}" text-anchor="middle" font-size="9" fill="var(--text-soft)">${v}</text>`;
+      });
     } else {
       [0, 0.35, 0.70, 1.0].forEach(v => {
         svg += `<line x1="${X(v)}" y1="${m.t}" x2="${X(v)}" y2="${H - m.b}" stroke="var(--border-subtle)"/>
           <text x="${X(v)}" y="${H - m.b + 13}" text-anchor="middle" font-size="9" fill="var(--text-soft)">${v.toFixed(2)}</text>`;
       });
     }
-    svg += `<text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--text-muted)">${mode === 'unique' ? 'Uniqueness Ratio' : 'Effective Scaffolds (log)'}</text>`;
+    svg += `<text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--text-muted)">${mode === 'unique' ? 'Uniqueness Ratio' : (mode === 'clean_hop' ? '#Clean True-Hop Circles@0.30' : 'Effective Scaffolds (log)')}</text>`;
 
     if (front.length > 1) {
       let d = `M ${X(front[0].xv)},${Y(front[0].yv)}`;
@@ -4071,23 +4272,24 @@ function showRunModal(r) {
 
 // ----------------------------------------------------------------------------- EVENTS & EXPORTS
 function setupEvents() {
-  // Presets
-  $('btn-preset-exploration').onclick = () => {
-    state.layerOrder = ['epsilon', 'reward', 'budget', 'geometry', 'color', 'shape_color', 'dissim'];
-    renderFloorControls(); renderTree({ center: true });
+  // Tree Floor Presets
+  const applyTreePreset = (btnId, order) => {
+    state.layerOrder = order;
+    state.activeLayers = new Set(order);
+    document.querySelectorAll('.tree-preset-btn').forEach(b => b.classList.toggle('active', b.id === btnId));
+    renderFloorControls();
+    renderTree({ center: true });
   };
-  $('btn-preset-reward').onclick = () => {
-    state.layerOrder = ['reward', 'budget', 'geometry', 'epsilon', 'color', 'shape_color', 'dissim'];
-    renderFloorControls(); renderTree({ center: true });
-  };
-  $('btn-preset-geometry').onclick = () => {
-    state.layerOrder = ['geometry', 'budget', 'reward', 'epsilon', 'color', 'shape_color', 'dissim'];
-    renderFloorControls(); renderTree({ center: true });
-  };
-  $('btn-preset-budget').onclick = () => {
-    state.layerOrder = ['budget', 'geometry', 'reward', 'epsilon', 'color', 'shape_color', 'dissim'];
-    renderFloorControls(); renderTree({ center: true });
-  };
+  $('btn-preset-exploration').onclick = () => applyTreePreset('btn-preset-exploration', ['epsilon', 'reward', 'budget', 'geometry', 'color', 'shape_color', 'dissim']);
+  $('btn-preset-reward').onclick = () => applyTreePreset('btn-preset-reward', ['reward', 'budget', 'geometry', 'epsilon', 'color', 'shape_color', 'dissim']);
+  $('btn-preset-geometry').onclick = () => applyTreePreset('btn-preset-geometry', ['geometry', 'budget', 'reward', 'epsilon', 'color', 'shape_color', 'dissim']);
+  $('btn-preset-budget').onclick = () => applyTreePreset('btn-preset-budget', ['budget', 'geometry', 'reward', 'epsilon', 'color', 'shape_color', 'dissim']);
+  if ($('btn-preset-color')) {
+    $('btn-preset-color').onclick = () => applyTreePreset('btn-preset-color', ['color', 'shape_color', 'reward', 'geometry', 'epsilon', 'budget', 'dissim']);
+  }
+  if ($('btn-preset-dissim')) {
+    $('btn-preset-dissim').onclick = () => applyTreePreset('btn-preset-dissim', ['dissim', 'reward', 'epsilon', 'geometry', 'budget', 'color', 'shape_color']);
+  }
 
   // Orientation
   $('btn-lr').onclick = () => { state.layout = 'lr'; renderTree({ center: true }); };
@@ -4165,22 +4367,34 @@ function setupEvents() {
     if (gf) gf.value = val;
     if (mf) mf.value = val;
   };
-  if ($('btn-slice-w05')) {
-    $('btn-slice-w05').onclick = () => {
-      setParamFilter('alignment_shape_weight', state.paramFilters.alignment_shape_weight === '0.5' ? '' : '0.5');
+  const bindParamSlice = (btnId, axisKey, targetVal) => {
+    const btn = $(btnId);
+    if (!btn) return;
+    btn.onclick = () => {
+      setParamFilter(axisKey, state.paramFilters[axisKey] === targetVal ? '' : targetVal);
+      refreshActiveView();
+    };
+  };
+  bindParamSlice('btn-slice-qed', 'include_qed', 'true');
+  bindParamSlice('btn-slice-fdef', 'color_ff', 'fdef');
+  bindParamSlice('btn-slice-opt', 'minimize', 'true');
+  bindParamSlice('btn-slice-k4', 'reference_conformers', '4');
+  bindParamSlice('btn-slice-prtd', 'scheme', 'PRTD');
+  if ($('btn-slice-3d')) {
+    $('btn-slice-3d').onclick = () => {
+      state.only3DScored = !state.only3DScored;
       refreshActiveView();
     };
   }
-  if ($('btn-slice-default-ff')) {
-    $('btn-slice-default-ff').onclick = () => {
-      setParamFilter('color_ff', state.paramFilters.color_ff === 'default' ? '' : 'default');
+  if ($('btn-slice-phase2')) {
+    $('btn-slice-phase2').onclick = () => {
+      state.onlyPhase2 = !state.onlyPhase2;
       refreshActiveView();
     };
   }
   if ($('btn-slice-anchor-nbhd')) {
     $('btn-slice-anchor-nbhd').onclick = () => {
       state.anchorNeighborhoodOnly = !state.anchorNeighborhoodOnly;
-      $('btn-slice-anchor-nbhd').classList.toggle('active', state.anchorNeighborhoodOnly);
       refreshActiveView();
     };
   }
@@ -4188,7 +4402,8 @@ function setupEvents() {
     $('btn-global-reset-filters').onclick = () => {
       state.paramFilters = {};
       state.anchorNeighborhoodOnly = false;
-      if ($('btn-slice-anchor-nbhd')) $('btn-slice-anchor-nbhd').classList.remove('active');
+      state.only3DScored = false;
+      state.onlyPhase2 = false;
       document.querySelectorAll('[id^="gf-"], [id^="mf-"]').forEach(el => { el.value = ''; });
       refreshActiveView();
     };
