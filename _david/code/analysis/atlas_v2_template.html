@@ -26,31 +26,91 @@
     background:var(--bg-page); color:var(--text-main); line-height:1.45; font-size:13px; -webkit-font-smoothing:antialiased; }
   .shell { max-width:1800px; margin:0 auto; padding:16px 20px 60px; }
 
-  /* Hero & Header */
-  .hero { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; margin-bottom:14px;
-    padding-bottom:14px; border-bottom:1px solid var(--border-subtle); flex-wrap:wrap; }
-  .hero-title-area h1 { font-size:24px; font-weight:800; letter-spacing:-.02em; display:flex; align-items:center; gap:10px; margin-bottom:4px; }
-  .badge-pill { font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px;
+  /* Slim Header & Anti-Slop Chrome */
+  .hero { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-bottom:10px;
+    padding-bottom:10px; border-bottom:1px solid var(--border-subtle); flex-wrap:wrap; }
+  .hero-title-area h1 { font-size:20px; font-weight:800; letter-spacing:-.02em; display:flex; align-items:center; gap:8px; margin:0; }
+  .badge-pill { font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:999px;
     background:rgba(37,99,235,.12); color:var(--brand-blue); border:1px solid rgba(37,99,235,.25); }
-  .hero-subtitle { color:var(--text-muted); font-size:12.5px; max-width:760px; }
-  .hero-kpis { display:flex; gap:8px; flex-wrap:wrap; }
-  .kpi-card { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius);
-    padding:8px 12px; min-width:94px; box-shadow:var(--shadow-sm); }
-  .kpi-label { font-size:9.5px; text-transform:uppercase; font-weight:700; letter-spacing:.05em; color:var(--text-muted); }
-  .kpi-value { font-size:17px; font-weight:800; margin-top:1px; }
-  .kpi-value.red { color:var(--v-collapsed); } .kpi-value.green { color:var(--v-clean); }
-  .kpi-value.amber { color:var(--v-concentrated); } .kpi-value.indigo { color:var(--v-unlearned); }
+  .hero-kpis { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .kpi-pill { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:999px;
+    padding:4px 11px; font-size:11.5px; font-weight:650; color:var(--text-muted); box-shadow:var(--shadow-sm); display:inline-flex; gap:5px; align-items:center; }
+  .kpi-pill b { color:var(--text-main); font-variant-numeric:tabular-nums; }
+  .kpi-pill b.green { color:var(--v-clean); } .kpi-pill b.indigo { color:var(--brand-indigo); } .kpi-pill b.amber { color:var(--v-concentrated); }
 
-  /* Nav Views Bar */
-  .nav-bar { display:flex; align-items:center; gap:8px; background:var(--bg-surface); border:1px solid var(--border-subtle);
-    border-radius:var(--radius); padding:8px 12px; margin-bottom:14px; box-shadow:var(--shadow-sm); flex-wrap:wrap; }
+  /* Nav Views Bar (4 Primary + Quiet Utilities) */
+  .nav-bar { display:flex; align-items:center; gap:6px; background:var(--bg-surface); border:1px solid var(--border-subtle);
+    border-radius:var(--radius); padding:6px 10px; margin-bottom:10px; box-shadow:var(--shadow-sm); flex-wrap:wrap; }
   .nav-tab { display:inline-flex; align-items:center; gap:6px; background:transparent; border:1px solid transparent;
-    color:var(--text-muted); padding:7px 14px; border-radius:8px; cursor:pointer; font-weight:650; font-size:12.5px; transition:all .15s; }
+    color:var(--text-muted); padding:6px 13px; border-radius:8px; cursor:pointer; font-weight:680; font-size:12.5px; transition:all .15s; }
   .nav-tab:hover { background:var(--bg-surface-2); color:var(--text-main); }
   .nav-tab.active { background:var(--brand-blue); color:#fff; border-color:var(--brand-blue); }
+  .nav-tab.util { font-size:11.5px; font-weight:600; padding:5px 9px; color:var(--text-soft); }
+  .nav-tab.util.active { background:var(--bg-surface-3); color:var(--text-main); border-color:var(--border-strong); }
+  .nav-divider { width:1px; height:22px; background:var(--border-subtle); margin:0 4px; }
   .nav-spacer { flex:1; }
   .theme-toggle-btn { border:1px solid var(--border-strong); background:var(--bg-surface-2); border-radius:7px;
-    padding:6px 10px; cursor:pointer; font-size:12px; font-weight:600; color:var(--text-main); }
+    padding:5px 9px; cursor:pointer; font-size:11.5px; font-weight:600; color:var(--text-main); }
+
+  /* Single-Row Slim Filter Strip */
+  .filter-strip { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius);
+    padding:8px 12px; margin-bottom:14px; box-shadow:var(--shadow-sm); display:flex; flex-direction:column; gap:8px; }
+  .filter-strip-main { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .seg-group { display:inline-flex; background:var(--bg-surface-2); border:1px solid var(--border-subtle); border-radius:7px; padding:2px; gap:2px; }
+  .seg-btn { border:none; background:transparent; color:var(--text-muted); font-size:11.5px; font-weight:680;
+    padding:4px 10px; border-radius:5px; cursor:pointer; transition:all .12s; }
+  .seg-btn:hover { color:var(--text-main); }
+  .seg-btn.active { background:var(--bg-surface); color:var(--brand-blue); box-shadow:var(--shadow-sm); }
+  details.more-filters { margin-left:auto; }
+  details.more-filters > summary { list-style:none; cursor:pointer; font-size:11.5px; font-weight:650; color:var(--text-muted);
+    padding:4px 10px; border:1px solid var(--border-strong); border-radius:6px; background:var(--bg-surface-2); user-select:none; }
+  details.more-filters > summary::-webkit-details-marker { display:none; }
+  details.more-filters[open] > summary { border-color:var(--brand-blue); color:var(--brand-blue); }
+  .more-filters-panel { width:100%; border-top:1px solid var(--border-subtle); padding-top:10px; display:flex; flex-direction:column; gap:8px; }
+
+  /* 3D Explorer & Best Models Shortlist */
+  .explorer-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--border-subtle); }
+  .canvas-3d-wrap { position:relative; width:100%; background:var(--bg-page); border:1px solid var(--border-subtle); border-radius:8px; overflow:hidden; }
+  #scatter-3d-canvas { display:block; width:100%; height:520px; cursor:grab; }
+  #scatter-3d-canvas:active { cursor:grabbing; }
+  .canvas-3d-hint { position:absolute; right:10px; bottom:8px; font-size:10.5px; color:var(--text-soft); pointer-events:none;
+    background:rgba(255,255,255,.78); padding:2px 7px; border-radius:5px; }
+  [data-theme="dark"] .canvas-3d-hint { background:rgba(15,23,42,.78); }
+  .shortlist-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:18px 0 10px; }
+  .shortlist-head h2 { font-size:16px; font-weight:800; margin:0; display:flex; align-items:center; gap:8px; }
+  .shortlist-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:12px; }
+  .model-card { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius);
+    padding:12px 14px; box-shadow:var(--shadow-sm); min-width:0; overflow:hidden;
+    content-visibility:auto; contain-intrinsic-size:auto 290px; }
+  .model-card.is-baseline-anchor { border:2px solid #000; }
+  .model-card h3 { font-size:12.5px; font-weight:800; margin:4px 0 2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .model-card .m-cfg { font-size:11px; color:var(--text-muted); margin-bottom:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .model-card .m-kpis { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px; margin-bottom:8px; }
+  .model-card .m-kpi { background:var(--bg-surface-2); border-radius:6px; padding:4px 6px; }
+  .model-card .m-kpi span { display:block; font-size:8.5px; text-transform:uppercase; color:var(--text-soft); font-weight:750; }
+  .model-card .m-kpi b { font-size:11.5px; font-variant-numeric:tabular-nums; }
+  .model-card .mol-lead { background:var(--bg-surface-2); border-radius:8px; padding:6px; }
+  .model-card .mol-lead svg { width:100%; height:auto; max-height:125px; display:block; background:var(--bg-surface); border-radius:5px; }
+
+  /* Hyperparameter Trends View */
+  .trends-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:var(--bg-surface);
+    border:1px solid var(--border-subtle); border-radius:var(--radius); padding:10px 14px; margin-bottom:14px; box-shadow:var(--shadow-sm); }
+  .trends-bar select { border:1px solid var(--border-strong); border-radius:6px; padding:4px 8px; font-size:12px; background:var(--bg-surface); color:var(--text-main); font-weight:650; }
+  .trends-grid { display:grid; grid-template-columns:1.05fr 1.25fr; gap:14px; margin-bottom:14px; align-items:start; }
+  @media (max-width:1150px) { .trends-grid { grid-template-columns:1fr; } }
+  .factor-row { cursor:pointer; }
+  .factor-row.active td { background:rgba(37,99,235,.10) !important; font-weight:700; }
+  .delta-bar-wrap { display:flex; align-items:center; gap:6px; }
+  .delta-bar-track { flex:1; height:8px; background:var(--bg-surface-2); border-radius:4px; overflow:hidden; min-width:60px; }
+  .delta-bar-fill { height:100%; border-radius:4px; }
+  .hm-inter-table { width:100%; border-collapse:collapse; font-size:11.5px; }
+  .hm-inter-table th, .hm-inter-table td { border:1px solid var(--border-subtle); padding:6px 8px; text-align:center; }
+  .hm-inter-table th { background:var(--bg-surface-2); font-weight:750; font-size:11px; }
+  .hm-inter-cell { cursor:pointer; transition:outline .08s; min-width:86px; }
+  .hm-inter-cell:hover { outline:2px solid var(--brand-blue); position:relative; z-index:2; }
+  .hm-cell-val { font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .hm-cell-sub { font-size:9.5px; color:var(--text-muted); margin-top:1px; }
+  .hm-cell-bar { display:flex; height:4px; border-radius:2px; overflow:hidden; margin-top:4px; background:rgba(148,163,184,.25); }
 
   /* Global Toolbar */
   .toolbar { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius);
@@ -363,337 +423,246 @@
 <body>
 <div class="shell">
 
-  <!-- Hero Header -->
+  <!-- Slim Header -->
   <div class="hero">
     <div class="hero-title-area">
-      <h1>Experiment Tree Atlas <span class="badge-pill">v2 collapse-aware</span></h1>
-      <div class="hero-subtitle">Interactive decision tree, 2D collapse landscape, per-axis sensitivity charts,
-        chemical diversity breakdown, and head-to-head run comparator.</div>
+      <h1>DrugEx NMNAT2 Atlas <span class="badge-pill">v3</span></h1>
     </div>
     <div class="hero-kpis" id="kpis"></div>
   </div>
 
-  <!-- Navigation View Switcher -->
+  <!-- Navigation View Switcher (4 Primary + Quiet Utilities) -->
   <div class="nav-bar">
-    <button class="nav-tab active" data-view="view-tree">🌳 Decision Tree</button>
-    <button class="nav-tab" data-view="view-map">🗺️ Collapse Map</button>
-    <button class="nav-tab" data-view="view-highlights">⭐ Highlights &amp; Frontiers</button>
+    <button class="nav-tab active" data-view="view-models">🏆 Best Models</button>
+    <button class="nav-tab" data-view="view-trends">📈 Hyperparameter Trends</button>
     <button class="nav-tab" data-view="view-crosseval">🧬 Cross-Model &amp; Scaffolds</button>
-    <button class="nav-tab" data-view="view-compare">⚖️ Run Comparator</button>
-    <button class="nav-tab" data-view="view-table">📋 Runs Table</button>
-    <button class="nav-tab" data-view="view-rebuild">🛠️ Rebuild Queue</button>
+    <button class="nav-tab" data-view="view-compare">⚖️ Compare</button>
     <div class="nav-spacer"></div>
-    <button class="theme-toggle-btn" id="btn-theme-toggle">🌓 Theme</button>
+    <span class="nav-divider"></span>
+    <button class="nav-tab util" data-view="view-table">📋 Table</button>
+    <button class="nav-tab util" data-view="view-tree">🌳 Tree</button>
+    <button class="nav-tab util" data-view="view-rebuild" id="nav-rebuild-btn">🛠️ Rebuild</button>
+    <button class="theme-toggle-btn" id="btn-theme-toggle">🌓</button>
   </div>
 
-  <!-- Global Toolbar -->
-  <div class="toolbar">
-    <div class="toolbar-row" id="tree-specific-row">
-      <h4>Tree Floors</h4>
-      <div id="floor-controls" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
-      <button class="btn sm" id="btn-tree-hide-single" title="Hide floors that have only 1 distinct value under current filters">Hide 1-val</button>
-      <button class="btn sm" id="btn-tree-show-all-floors">All floors</button>
-      <div class="spacer"></div>
-      <h4>Depth</h4>
-      <button class="btn sm" data-tree-depth="1">1</button>
-      <button class="btn sm" data-tree-depth="2">2</button>
-      <button class="btn sm" data-tree-depth="3">3</button>
-      <button class="btn sm" data-tree-depth="99">All</button>
-      <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-        <input type="checkbox" id="chk-tree-compact"> Compact
-      </label>
-      <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">Sort:
-        <select id="sel-tree-sort">
-          <option value="param">Param</option>
-          <option value="criterion">Best Criterion ↓</option>
-          <option value="instability">Instability ↓</option>
-        </select>
-      </label>
-      <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">Edges:
-        <select id="sel-tree-edge">
-          <option value="instability">Instability</option>
-          <option value="collapsed">Collapse %</option>
-          <option value="edy">Median EDY</option>
-          <option value="desired">Median Desired</option>
-        </select>
-      </label>
-      <button class="btn sm tree-preset-btn" id="btn-preset-exploration">ε first</button>
-      <button class="btn sm tree-preset-btn active" id="btn-preset-reward">reward first</button>
-      <button class="btn sm tree-preset-btn" id="btn-preset-geometry">geometry first</button>
-      <button class="btn sm tree-preset-btn" id="btn-preset-budget">budget first</button>
-      <button class="btn sm tree-preset-btn" id="btn-preset-color">colour/Tversky</button>
-      <button class="btn sm tree-preset-btn" id="btn-preset-dissim">2D dissim</button>
-      <button class="btn sm" id="btn-lr">L→R</button>
-      <button class="btn sm" id="btn-td">T↓D</button>
-      <button class="btn sm" id="btn-zoom-fit">fit</button>
-      <button class="btn sm" id="btn-zoom-out">−</button>
-      <button class="btn sm" id="btn-zoom-reset">100%</button>
-      <button class="btn sm" id="btn-zoom-in">+</button>
+  <!-- Single-Row Slim Filter Strip -->
+  <div class="filter-strip">
+    <div class="filter-strip-main">
+      <div class="seg-group" id="global-family-seg" role="group" aria-label="Objective family">
+        <button type="button" class="seg-btn active" data-gfam="qed">+QED</button>
+        <button type="button" class="seg-btn" data-gfam="rocs">SA+ROCS</button>
+        <button type="button" class="seg-btn" data-gfam="both">All</button>
+      </div>
+      <input class="search-box" id="search" placeholder="search run ID, scheme…">
+      <button type="button" class="btn sm active" id="btn-slice-cleanconc" title="Show only clean and concentrated runs">Clean + Conc</button>
+      <button type="button" class="btn sm" id="btn-slice-fdef" title="color_ff = fdef">fdef</button>
+      <button type="button" class="btn sm" id="btn-slice-opt" title="minimize = true (MMFF94s)">opt</button>
+      <button type="button" class="btn sm" id="btn-slice-k4" title="reference_conformers = 4">K=4</button>
+      <button type="button" class="btn sm" id="btn-slice-3d" title="Scored on Common Physical 3D Ruler">3D-scored</button>
+      <button type="button" class="btn sm" id="btn-global-reset-filters">Reset</button>
+      <details class="more-filters" id="more-filters">
+        <summary>More filters &amp; exports ▾</summary>
+      </details>
     </div>
-    <div class="toolbar-row">
-      <h4>Search</h4>
-      <input class="search-box" id="search" placeholder="search run ID, scheme, parameters…">
-      <h4>Verdicts</h4>
-      <span class="verdict-filter" id="verdict-filter"></span>
-      <h4>Best Runs By</h4>
-      <select id="rank-criterion" title="Criterion used for #1–#5 per-family medals (enumerated from currently filtered runs) across Tree, Map, Highlights & Table">
-        <option value="desired">Desired Ratio (stop)</option>
-        <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
-        <option value="clean_meaningful_scaffolds">#Clean Meaningful Scaffolds (≥2 rings)</option>
-        <option value="clean_pct">MedChem Clean %</option>
-        <option value="common_rocs_mean">Common 3D ROCS (Top-10 Mean)</option>
-        <option value="wetlab_near_hits">Held-Out NMNAT2 Near-Hits</option>
-        <option value="circles_desired">#Circles Desired (d=0.60)</option>
-        <option value="circles_all">#Circles All (d=0.60)</option>
-        <option value="circles_unfolded_desired">#Circles Unf@0.30 (20-shuf)</option>
-        <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (20-shuf)</option>
-        <option value="edy">EDY (Desired × Eff. Scaffolds)</option>
-        <option value="desired_sqrt_eff">Desired × √(Eff. Scaffolds)</option>
-        <option value="eff_scaffolds">Effective Scaffolds</option>
-        <option value="rocs_median">ROCS Median</option>
-        <option value="rocs_gain">ROCS Improvement (Stop − Prior)</option>
-        <option value="desired_gain">Desired Improvement (Stop − Prior)</option>
-        <option value="composite">Composite (Desired × Uniq × Scaf Entropy)</option>
-        <option value="edy_per_hour">Compute ROI (EDY / hour)</option>
-      </select>
-      <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;" title="Dim runs where changing just 1 parameter strictly improves the active ranking criterion">
-        <input type="checkbox" id="chk-gray-low" checked> Gray-low 1-step beaten
-      </label>
-      <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;" title="Highlight K1 raw C20 ε=0.1 color_ff=default (WS & PRCD) in black">
-        <input type="checkbox" id="chk-black-anchor" checked> Black anchor
-      </label>
-      <div class="spacer"></div>
-      <button class="btn sm" id="btn-export-csv">Export Table CSV</button>
-      <button class="btn sm" id="btn-export-svg">Export SVG</button>
-    </div>
-    <div class="toolbar-row">
-      <h4>Filter</h4>
-      <div class="global-param-filters" id="global-param-filters"></div>
-      <button class="btn sm" id="btn-slice-qed" title="Show only SA + ROCS + QED runs">QED+</button>
-      <button class="btn sm" id="btn-slice-fdef" title="Show only color_ff = fdef runs">fdef</button>
-      <button class="btn sm" id="btn-slice-opt" title="Show only MMFF94s-minimized runs (minimize = true)">opt</button>
-      <button class="btn sm" id="btn-slice-k4" title="Show only K = 4 multi-conformer EGCG reference bank runs">K=4</button>
-      <button class="btn sm" id="btn-slice-prtd" title="Show only PRTD (Pareto Tanimoto Distance) runs">PRTD</button>
-      <button class="btn sm" id="btn-slice-3d" title="Show only runs evaluated on the Common Physical 3D Ruler">3D-scored</button>
-      <button class="btn sm" id="btn-slice-phase2" title="Show only Phase-2 2D dissimilarity / β runs">Phase 2</button>
-      <button class="btn sm" id="btn-slice-anchor-nbhd" title="Show only K1·raw·C20·ε=0.1·default anchor and its 1-condition neighbors">Anchor + 1-hop</button>
-      <button class="btn sm" id="btn-global-reset-filters">Reset Filters</button>
-    </div>
-  </div>
-
-  <!-- VIEW 1: DECISION TREE -->
-  <section class="view active" id="view-tree">
-    <div class="family-tabs" id="family-tabs"></div>
-    <div class="constants-card" id="constants"></div>
-    <div class="tree-wrap">
-      <div class="tree-breadcrumb" id="tree-breadcrumb">Hover or click a branch or run card to inspect its path, deltas, and 1-condition neighbors.</div>
-      <div class="tree-viewport" id="viewport">
-        <div class="tree-canvas" id="canvas">
-          <svg id="edges"></svg>
-          <div class="nodes-layer" id="nodes"></div>
-        </div>
+    <div class="more-filters-panel" id="more-filters-panel" style="display:none;">
+      <div class="toolbar-row">
+        <h4>Verdicts</h4>
+        <span class="verdict-filter" id="verdict-filter"></span>
+        <h4>Slices</h4>
+        <button type="button" class="btn sm" id="btn-slice-prtd">PRTD</button>
+        <button type="button" class="btn sm" id="btn-slice-phase2">Phase 2</button>
+        <button type="button" class="btn sm" id="btn-slice-anchor-nbhd">Anchor + 1-hop</button>
+        <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="chk-gray-low"> Gray-low 1-step beaten
+        </label>
+        <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="chk-black-anchor" checked> Black anchor
+        </label>
+        <div class="spacer"></div>
+        <button type="button" class="btn sm" id="btn-export-csv">Export CSV</button>
+        <button type="button" class="btn sm" id="btn-export-svg">Export SVG</button>
+      </div>
+      <div class="toolbar-row">
+        <h4>Axes</h4>
+        <div class="global-param-filters" id="global-param-filters"></div>
       </div>
     </div>
-  </section>
+  </div>
 
-  <!-- VIEW 2: COLLAPSE MAP -->
-  <section class="view" id="view-map">
+  <!-- VIEW 1 (DEFAULT): BEST MODELS & 2D/3D EXPLORER -->
+  <section class="view active" id="view-models">
     <div class="map-wrap">
-      <div class="map-presets">
-        <div class="preset-group">
-          <span class="label-muted">MedChem &amp; Hop:</span>
-          <button class="btn sm" data-preset="hop_quality" title="Clean Class-B true-hop #Circles@0.30 vs Top True-Hop ROCS">True-Hop Quality</button>
-          <button class="btn sm" data-preset="clean_vs_yield" title="Stop Desired Ratio vs Gate-0 MedChem Clean %">Clean % vs Yield</button>
-          <button class="btn sm" data-preset="clones_vs_hops" title="EGCG-lineage clone % vs Class-B true-hop %">EGCG Clones vs Hops</button>
-          <button class="btn sm" data-preset="wetlab_enrichment" title="Clean true-hop #Circles@0.30 vs held-out NMNAT2 active near-hits">NMNAT2 Enrichment</button>
+      <div class="explorer-head">
+        <div class="seg-group" id="explorer-mode-seg" role="group" aria-label="Explorer dimension">
+          <button type="button" class="seg-btn active" data-emode="2d">2D Scatter</button>
+          <button type="button" class="seg-btn" data-emode="3d">3D Cube (Drag)</button>
         </div>
-        <div class="preset-group">
-          <span class="label-muted">3D Ruler &amp; Ablations:</span>
-          <button class="btn sm" data-preset="common_vs_native" title="Native scoring-function ROCS vs Common Physical 3D Ruler with y=x parity line">Common 3D vs Native</button>
-          <button class="btn sm" data-preset="inflation_by_min" title="3D scoring inflation gap (Native − Common) for raw vs MMFF94s-minimized runs">3D Inflation (raw vs opt)</button>
-          <button class="btn sm" data-preset="reward_shootout" title="PRCD vs PRTD (min/mean/mutual) vs WS on #Clean True-Hop Circles">PRCD vs PRTD vs WS</button>
-          <button class="btn sm" data-preset="eps_sweep" title="Exploration ε sweep on #Clean True-Hop Circles with paired arrows &amp; IQR medians">ε Sweep (#CleanHop)</button>
-          <button class="btn sm" data-preset="min_shift" title="Paired raw → opt shift on #Clean True-Hop Circles vs ROCS Median">raw → opt Shift</button>
-          <button class="btn sm" data-preset="phase2_dissim" title="Phase-2 2D dissimilarity &amp; β vs EGCG-lineage clone %">2D Dissim · β</button>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn sm active" data-preset="hop_quality" title="Clean Class-B true-hop circles vs Top true-hop ROCS (Z: Gate-0 Clean %)">True-Hop Pareto</button>
+          <button type="button" class="btn sm" data-preset="common_vs_native" title="Native ROCS vs Common Physical 3D Ruler with y=x zero-inflation line">Common 3D vs Native</button>
+          <button type="button" class="btn sm" data-preset="clean_vs_yield" title="Stop desired ratio vs Gate-0 MedChem clean %">Clean % vs Yield</button>
+          <button type="button" class="btn sm" data-preset="clones_vs_hops" title="EGCG-lineage clone % vs Class-B true-hop %">EGCG Escape</button>
+          <button type="button" class="btn sm" data-preset="wetlab_enrichment" title="Clean true-hop circles vs held-out NMNAT2 active near-hits">NMNAT2 Enrichment</button>
+          <button type="button" class="btn sm" data-preset="collapse_map" title="Uniqueness vs Desired Ratio (Z: Unfolded #Circles@0.30)">Collapse Landscape</button>
         </div>
-        <div class="preset-group">
-          <span class="label-muted">Collapse &amp; Diversity:</span>
-          <button class="btn sm" data-preset="breadth_yield" title="Effective scaffolds (log) vs Desired Ratio">Breadth vs Yield (EDY)</button>
-          <button class="btn sm" data-preset="circles_unf_yield" title="Unfolded #Circles@0.30 (20-shuf) vs Desired Ratio">#Circles Unf@0.30</button>
-          <button class="btn sm" data-preset="dup_yield" title="Stop-arm Uniqueness vs Desired Ratio">Duplication vs Yield</button>
-          <button class="btn sm" data-preset="scaf_side" title="Sidechain vs Scaffold internal diversity">Scaffold vs Sidechain</button>
-          <button class="btn sm" data-preset="compute_roi" title="Walltime (hours) vs #Clean True-Hop Circles">Compute ROI</button>
-        </div>
-        <div style="flex:1;"></div>
-        <label style="font-size:11.5px;font-weight:650;display:inline-flex;align-items:center;gap:5px;">Family:
-          <select id="map-family-scope">
-            <option value="both">Both (Split Frontier)</option>
-            <option value="rocs">SA + ROCS only</option>
-            <option value="qed">SA + ROCS + QED only</option>
-            <option value="facets">Side-by-Side Facets</option>
-          </select>
-        </label>
       </div>
       <div class="map-controls">
-        <label>X Axis: <select id="map-x-metric"></select></label>
-        <button class="btn sm" id="btn-map-swap-axes" title="Swap X and Y axes">⇄</button>
-        <label>Y Axis: <select id="map-y-metric"></select></label>
+        <label>X: <select id="map-x-metric"></select></label>
+        <button type="button" class="btn sm" id="btn-map-swap-axes" title="Swap X and Y axes">⇄</button>
+        <label>Y: <select id="map-y-metric"></select></label>
+        <label id="lbl-map-z" style="display:none;">Z: <select id="map-z-metric"></select></label>
         <label>Color:
           <select id="map-color-by">
-            <option value="verdict">Verdict</option>
             <option value="reward">Reward (PRTD split)</option>
-            <option value="scheme">Reward Scheme</option>
+            <option value="verdict">Verdict</option>
+            <option value="geometry">Geometry (K · min)</option>
             <option value="epsilon">Exploration ε</option>
             <option value="include_qed">Family (QED)</option>
-            <option value="geometry">Geometry (K · min)</option>
             <option value="color_ff">Colour Force Field</option>
             <option value="max_conformers">Max Conformers C</option>
-            <option value="alignment_shape_weight">Shape Weight w</option>
             <option value="dissim">2D Dissim · β</option>
-            <option value="clean_true_hop_circles">Continuous: #Clean Hop Circ@0.30</option>
-            <option value="clean_meaningful_scaffolds">Continuous: #Meaningful Scafs</option>
-            <option value="clean_pct">Continuous: Gate-0 Clean %</option>
-            <option value="true_hop_pct">Continuous: Class-B Hop %</option>
-            <option value="egcg_clone_pct">Continuous: EGCG Clone %</option>
-            <option value="common_rocs_mean">Continuous: Common 3D ROCS</option>
-            <option value="rocs_inflation_gap">Continuous: 3D Inflation Gap</option>
-            <option value="wetlab_near_hits">Continuous: NMNAT2 Near-Hits</option>
-            <option value="edy">Continuous: EDY</option>
-            <option value="circles_desired">Continuous: #Circles (Des)</option>
-            <option value="circles_unfolded_desired">Continuous: #Circles Unf@0.30</option>
-            <option value="scaffold_circles_desired">Continuous: #Scaffold-Circles@0.40</option>
-            <option value="rocs">Continuous: ROCS Median</option>
-            <option value="rocs_gain">Continuous: ROCS Gain</option>
-            <option value="eff">Continuous: Eff. Scaffolds</option>
-          </select>
-        </label>
-        <label>Shape:
-          <select id="map-shape-by">
-            <option value="family">Family (● ROCS, ◆ +QED)</option>
-            <option value="scheme">Scheme (● PRCD, ▲ WS, ◆ PRTD)</option>
-            <option value="minimize">Minimize (● opt, ■ raw)</option>
-            <option value="none">Uniform Circle ●</option>
+            <option value="clean_true_hop_circles">Cont: #Clean Hop Circ@0.30</option>
+            <option value="clean_meaningful_scaffolds">Cont: #Meaningful Scafs</option>
+            <option value="clean_pct">Cont: Gate-0 Clean %</option>
+            <option value="true_hop_pct">Cont: Class-B Hop %</option>
+            <option value="common_rocs_mean">Cont: Common 3D ROCS</option>
+            <option value="rocs_inflation_gap">Cont: 3D Inflation Gap</option>
+            <option value="wetlab_near_hits">Cont: NMNAT2 Near-Hits</option>
+            <option value="rocs">Cont: ROCS Median</option>
+            <option value="edy">Cont: EDY</option>
           </select>
         </label>
         <label>Size:
           <select id="map-size-by">
-            <option value="uniform">Uniform</option>
-            <option value="clean_true_hop_circles">#Clean Hop Circ@0.30</option>
             <option value="clean_meaningful_scaffolds">#Meaningful Scafs</option>
+            <option value="clean_true_hop_circles">#Clean Hop Circ@0.30</option>
             <option value="clean_pct">Gate-0 Clean %</option>
-            <option value="true_hop_pct">Class-B Hop %</option>
             <option value="common_rocs_mean">Common 3D ROCS</option>
             <option value="wetlab_near_hits">NMNAT2 Near-Hits</option>
-            <option value="edy">EDY</option>
-            <option value="circles_desired">#Circles (Des)</option>
-            <option value="circles_unfolded_desired">#Circles Unf@0.30</option>
-            <option value="scaffold_circles_desired">#Scaffold-Circles@0.40</option>
             <option value="rocs">ROCS Median</option>
-            <option value="eff">Eff. Scaffolds</option>
-            <option value="hours">Walltime (hours)</option>
+            <option value="edy">EDY</option>
+            <option value="uniform">Uniform</option>
           </select>
         </label>
-      </div>
-      <div class="map-controls">
-        <label>Paired Arrows:
+        <label id="lbl-map-shape">Shape:
+          <select id="map-shape-by">
+            <option value="minimize">Minimize (● opt, ■ raw)</option>
+            <option value="scheme">Scheme (● PRCD, ▲ WS, ◆ PRTD)</option>
+            <option value="family">Family (● ROCS, ◆ +QED)</option>
+            <option value="none">Uniform ●</option>
+          </select>
+        </label>
+        <label id="lbl-map-pair">Arrows:
           <select id="map-pair-by">
             <option value="none">None</option>
-            <option value="minimize">Minimization (raw → opt)</option>
-            <option value="reference_conformers">Ref Bank (K=1 → K=4)</option>
-            <option value="epsilon">Epsilon (0 → 0.02 → 0.05 → 0.1 → 0.2)</option>
-            <option value="scheme">Scheme (WS → PRCD)</option>
-            <option value="include_qed">Family (SA+ROCS → +QED)</option>
-            <option value="color_ff">Colour FF (default → fdef → oe_mills_dean)</option>
-            <option value="max_conformers">Budget (C10 → C20 → C30)</option>
-            <option value="prior_to_stop">Trajectory: Prior → Stop Arm</option>
-            <option value="peak_to_stop">Trajectory: Peak Desired → Stop Arm</option>
+            <option value="minimize">raw → opt</option>
+            <option value="reference_conformers">K=1 → K=4</option>
+            <option value="epsilon">ε sweep</option>
+            <option value="scheme">WS → PRCD</option>
+            <option value="color_ff">Colour FF</option>
+            <option value="max_conformers">C10 → C20 → C30</option>
           </select>
         </label>
-        <label><input type="checkbox" id="map-opt-frontier" checked> Pareto frontiers</label>
-        <label><input type="checkbox" id="map-opt-refs" checked> Reference lines</label>
-        <label><input type="checkbox" id="map-opt-centroids"> Group medians (IQR)</label>
-        <label><input type="checkbox" id="map-opt-jitter" checked> Jitter discrete axes</label>
-      </div>
-      <div class="map-controls">
-        <div id="map-axis-filters" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"></div>
-        <button class="btn sm" id="btn-map-reset-filters">Reset Map Filters</button>
+        <span id="controls-3d" style="display:none;gap:5px;align-items:center;">
+          <button type="button" class="btn sm" data-cam3d="iso">Iso</button>
+          <button type="button" class="btn sm" data-cam3d="xy">XY</button>
+          <button type="button" class="btn sm" data-cam3d="xz">XZ</button>
+          <button type="button" class="btn sm" data-cam3d="yz">YZ</button>
+          <label><input type="checkbox" id="chk-3d-stems" checked> Drop stems</label>
+        </span>
+        <label><input type="checkbox" id="map-opt-frontier" checked> Pareto ★</label>
+        <label><input type="checkbox" id="map-opt-refs" checked> Ref lines</label>
       </div>
       <div class="map-summary-banner" id="map-summary-banner"></div>
-      <div id="scatter-box" style="position:relative;width:100%;min-height:500px;"></div>
+      <div id="scatter-box" style="position:relative;width:100%;min-height:480px;"></div>
+      <div class="canvas-3d-wrap" id="scatter-3d-wrap" style="display:none;">
+        <canvas id="scatter-3d-canvas"></canvas>
+        <div class="canvas-3d-hint">Drag to rotate · Scroll to zoom · Click dot to inspect · Shift+Click to compare</div>
+      </div>
       <div class="map-pin-bar" id="map-pin-bar"></div>
       <div class="map-legend" id="map-legend"></div>
       <div class="map-tooltip" id="map-tooltip"></div>
     </div>
+
+    <div class="shortlist-head">
+      <h2>🏆 Top Ranked Models</h2>
+      <label style="font-size:12px;font-weight:650;display:inline-flex;align-items:center;gap:6px;">Rank by:
+        <select id="rank-criterion">
+          <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
+          <option value="common_rocs_mean">Common 3D ROCS (Top-K Mean)</option>
+          <option value="clean_meaningful_scaffolds">#Clean Meaningful Scaffolds (≥2r)</option>
+          <option value="clean_pct">Gate-0 MedChem Clean %</option>
+          <option value="wetlab_near_hits">Held-Out NMNAT2 Near-Hits</option>
+          <option value="desired">Desired Ratio (stop)</option>
+          <option value="edy">EDY (Desired × Eff. Scaffolds)</option>
+          <option value="rocs_median">ROCS Median</option>
+          <option value="circles_unfolded_desired">#Circles Unf@0.30 (20-shuf)</option>
+          <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (20-shuf)</option>
+        </select>
+      </label>
+    </div>
+    <div class="shortlist-grid" id="best-models-grid"></div>
   </section>
 
-  <!-- VIEW 3: HIGHLIGHTS & FRONTIERS -->
-  <section class="view" id="view-highlights">
-    <div class="highlights-section">
-      <h2>🏆 Dual-Family Executive Podium <small style="font-size:12px;color:var(--text-muted);font-weight:normal;">Top #1–#5 per objective family from currently filtered runs under the active ranking criterion, normalized to family 5th–95th percentiles</small></h2>
-      <div class="podium-grid" id="podium-grid"></div>
+  <!-- VIEW 2: HYPERPARAMETER TRENDS (CONTROLLED MATCHED-PAIR ANALYSIS) -->
+  <section class="view" id="view-trends">
+    <div class="trends-bar">
+      <label style="font-weight:700;font-size:12px;display:inline-flex;align-items:center;gap:6px;">Outcome Metric:
+        <select id="trend-metric-select">
+          <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
+          <option value="clean_meaningful_scaffolds">#Clean Meaningful Scaffolds (≥2r)</option>
+          <option value="clean_pct">Gate-0 MedChem Clean %</option>
+          <option value="true_hop_pct">Class-B True-Hop %</option>
+          <option value="egcg_clone_pct">EGCG-Lineage Clone % (lower better)</option>
+          <option value="rocs">ROCS Median (stop)</option>
+          <option value="common_rocs_mean">Common Physical 3D ROCS</option>
+          <option value="rocs_inflation_gap">3D Scoring Inflation Gap (lower better)</option>
+          <option value="desired">Stop Desired Ratio</option>
+          <option value="unique">Stop Uniqueness Ratio</option>
+          <option value="wetlab_near_hits">Held-Out NMNAT2 Near-Hits</option>
+        </select>
+      </label>
+      <label style="font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;" title="Include collapsed &amp; unlearned runs so collapse-inducing settings like ε=0 remain visible">
+        <input type="checkbox" id="chk-trend-include-all" checked> Include collapsed &amp; unlearned runs
+      </label>
+      <span id="trend-scope-note" style="margin-left:auto;font-size:11.5px;color:var(--text-muted);"></span>
     </div>
-    <div class="highlights-section">
-      <h2>🏅 Top #1–#5 Per Criterion <small style="font-size:12px;color:var(--text-muted);font-weight:normal;">Enumerated from currently filtered runs for each criterion in &ldquo;Best Runs By&rdquo;</small></h2>
-      <div class="crit-matrix" id="criteria-top5-grid"></div>
+
+    <div class="trends-grid">
+      <div class="ce-section" style="margin-bottom:0;">
+        <h2><span>📊 Matched-Pair Factor Impact</span>
+          <small style="font-size:11px;color:var(--text-muted);font-weight:normal;">All other axes held strictly equal · click a row to inspect trajectories</small>
+        </h2>
+        <div id="trend-factor-table"></div>
+      </div>
+      <div class="ce-section" style="margin-bottom:0;">
+        <h2 id="trend-slope-title">Matched Stratum Trajectories</h2>
+        <div id="trend-slope-svg"></div>
+        <div id="trend-pairs-table" class="scroll" style="max-height:220px;overflow-y:auto;margin-top:10px;"></div>
+      </div>
     </div>
-    <div class="highlights-section">
+
+    <div class="ce-section">
       <h2>
-        <span>⭐ Pareto Frontier Curves & Trade-Offs</span>
-        <span style="display:inline-flex;gap:5px;margin-left:auto;flex-wrap:wrap;">
-          <button class="btn sm active frontier-mode-btn" data-fmode="breadth">Desired vs Eff. Scaffolds (iso-EDY)</button>
-          <button class="btn sm frontier-mode-btn" data-fmode="clean_hop">#Clean Hop vs Top Hop ROCS</button>
-          <button class="btn sm frontier-mode-btn" data-fmode="unique">Desired vs Uniqueness (★)</button>
-          <button class="btn sm frontier-mode-btn" data-fmode="rocs">ROCS Median vs Eff. Scaffolds</button>
+        <span>🧩 2D Hyperparameter Interaction Matrix</span>
+        <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11.5px;font-weight:600;">
+          <button type="button" class="btn sm" data-hm="reward,epsilon">Reward × ε</button>
+          <button type="button" class="btn sm" data-hm="geometry,max_conformers">Geometry × C</button>
+          <button type="button" class="btn sm" data-hm="reward,minimize">Reward × opt/raw</button>
+          <button type="button" class="btn sm" data-hm="color_ff,geometry">Colour FF × Geometry</button>
+          <label>Row: <select id="trend-hm-row"></select></label>
+          <label>Col: <select id="trend-hm-col"></select></label>
         </span>
       </h2>
-      <div class="podium-grid" id="frontier-charts" style="margin-bottom:14px;"></div>
-      <div class="frontier-grid" id="frontier-cards"></div>
-    </div>
-    <div class="highlights-section">
-      <h2>🔬 1-Parameter Collapse Rescues & Factor Sensitivity <small style="font-size:12px;color:var(--text-muted);font-weight:normal;">Matched pairs holding 7 axes constant while changing 1 condition</small></h2>
-      <div class="podium-grid" id="rescue-diagnostics"></div>
-    </div>
-    <div class="highlights-section">
-      <h2>⚠️ Worst Mode Collapse Showcase <small style="font-size:12px;color:var(--text-muted);font-weight:normal;">Repeated molecules that hijacked the generator, linked to 1-hop clean rescues</small></h2>
-      <div class="collapsed-mols-grid" id="collapsed-mols"></div>
-    </div>
-    <div class="highlights-section">
-      <h2>📉 Post-Peak Patience Decay Leaderboard <small style="font-size:12px;color:var(--text-muted);font-weight:normal;">Runs where uniqueness collapsed hardest between peak checkpoint and stop arm</small></h2>
-      <div class="table-wrap"><div class="scroll"><table class="data" id="decay-table"></table></div></div>
+      <div id="trend-heatmap" class="scroll"></div>
     </div>
   </section>
 
-  <!-- VIEW 4: CROSS-MODEL & SCAFFOLDS -->
+  <!-- VIEW 3: CROSS-MODEL & SCAFFOLDS -->
   <section class="view" id="view-crosseval">
     <div class="ce-section">
       <h2>
-        <span>🧬 Cross-Model Evaluation &amp; Meaningful Scaffolds</span>
-        <span style="margin-left:auto;display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;font-weight:600;">
-          <label>Family:
-            <select id="ce-family-scope">
-              <option value="all">All Families</option>
-              <option value="qed" selected>SA + ROCS + QED</option>
-              <option value="rocs">SA + ROCS</option>
-            </select>
-          </label>
-          <label>Group Axis:
-            <select id="ce-axis-select">
-              <option value="reward">Reward Scheme</option>
-              <option value="epsilon">Exploration ε</option>
-              <option value="geometry">Geometry (K · opt/raw)</option>
-              <option value="budget">Conformer Budget C</option>
-              <option value="color">Colour Force Field</option>
-              <option value="shape_color">Shape/Colour Weight</option>
-              <option value="dissim">2D Dissim · β</option>
-            </select>
-          </label>
-        </span>
-      </h2>
-      <div id="ce-axis-matrix"></div>
-    </div>
-
-    <div class="ce-section">
-      <h2><span>📐 Common Physical 3D Ruler Leaderboard &amp; Scoring-Function Inflation</span>
+        <span>📐 Common Physical 3D Ruler Leaderboard &amp; Scoring-Function Inflation</span>
         <small id="ce-3d-subtitle" style="font-size:11.5px;color:var(--text-muted);font-weight:normal;"></small>
       </h2>
       <div id="ce-3d-panel"></div>
@@ -701,7 +670,7 @@
 
     <div class="ce-section">
       <h2><span>🔗 Chemical-Space Overlap (Clean ≥2-Ring Scaffolds) &amp; Greedy Ensemble Coverage</span>
-        <small style="font-size:11.5px;color:var(--text-muted);font-weight:normal;">Click any heatmap cell to open that pair in Run Comparator</small>
+        <small style="font-size:11.5px;color:var(--text-muted);font-weight:normal;">Click any heatmap cell to open that pair in Compare</small>
       </h2>
       <div class="ce-two-col">
         <div id="ce-jaccard-panel" class="scroll"></div>
@@ -714,6 +683,59 @@
         <small id="ce-wl-subtitle" style="font-size:11.5px;color:var(--text-muted);font-weight:normal;"></small>
       </h2>
       <div id="ce-scaffolds-explorer"></div>
+    </div>
+  </section>
+
+  <!-- UTILITY VIEW: DECISION TREE (Scoped controls, collapsed to depth 2) -->
+  <section class="view" id="view-tree">
+    <div class="toolbar" style="margin-bottom:10px;">
+      <div class="toolbar-row" id="tree-specific-row">
+        <h4>Floors</h4>
+        <div id="floor-controls" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+        <button type="button" class="btn sm" id="btn-tree-hide-single">Hide 1-val</button>
+        <button type="button" class="btn sm" id="btn-tree-show-all-floors">All floors</button>
+        <div class="spacer"></div>
+        <h4>Depth</h4>
+        <button type="button" class="btn sm" data-tree-depth="1">1</button>
+        <button type="button" class="btn sm active" data-tree-depth="2">2</button>
+        <button type="button" class="btn sm" data-tree-depth="3">3</button>
+        <button type="button" class="btn sm" data-tree-depth="99">All</button>
+        <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="chk-tree-compact"> Compact</label>
+        <select id="sel-tree-sort">
+          <option value="param">Sort: Param</option>
+          <option value="criterion">Sort: Criterion ↓</option>
+          <option value="instability">Sort: Instability ↓</option>
+        </select>
+        <select id="sel-tree-edge">
+          <option value="instability">Edges: Instability</option>
+          <option value="collapsed">Edges: Collapse %</option>
+          <option value="edy">Edges: EDY</option>
+          <option value="desired">Edges: Desired</option>
+        </select>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-exploration">ε first</button>
+        <button type="button" class="btn sm tree-preset-btn active" id="btn-preset-reward">reward first</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-geometry">geometry first</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-budget">budget first</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-color">colour/Tversky</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-dissim">2D dissim</button>
+        <button type="button" class="btn sm" id="btn-lr">L→R</button>
+        <button type="button" class="btn sm" id="btn-td">T↓D</button>
+        <button type="button" class="btn sm" id="btn-zoom-fit">fit</button>
+        <button type="button" class="btn sm" id="btn-zoom-out">−</button>
+        <button type="button" class="btn sm" id="btn-zoom-reset">100%</button>
+        <button type="button" class="btn sm" id="btn-zoom-in">+</button>
+      </div>
+    </div>
+    <div class="family-tabs" id="family-tabs"></div>
+    <div class="constants-card" id="constants"></div>
+    <div class="tree-wrap">
+      <div class="tree-breadcrumb" id="tree-breadcrumb">Hover or click a branch or run card to inspect its path and 1-condition neighbors.</div>
+      <div class="tree-viewport" id="viewport">
+        <div class="tree-canvas" id="canvas">
+          <svg id="edges"></svg>
+          <div class="nodes-layer" id="nodes"></div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -1043,7 +1065,7 @@ function computeRunInsights() {
 
 // Application state
 const state = {
-  view: 'view-tree',
+  view: 'view-models',
   layerOrder: [...DATA.default_layers],
   activeLayers: new Set(DATA.default_layers),
   collapsedPaths: new Set(),
@@ -1052,38 +1074,42 @@ const state = {
   treeEdgeColor: 'instability',
   treePinAnchorId: null,
   layout: 'lr',
-  family: DATA.families[0],
+  family: DATA.families.find(f => f.key === 'qed') || DATA.families[0],
+  globalFamily: 'qed',
   zoom: 1, pan: {x:0, y:0},
   searchQuery: '',
-  // Hide pilots by default across Tree, Map, and Table (user can re-enable via verdict pill)
-  verdictsOn: new Set(VERDICTS.filter(v => v !== 'pilot')),
-  rankCriterion: 'desired',
+  // Default to Clean + Concentrated so landing views stay razor-sharp (toggleable in 1 click)
+  verdictsOn: new Set(['clean', 'concentrated']),
+  rankCriterion: 'clean_true_hop_circles',
   top5ByCriterion: {},
-  highlightGrayLow: true,
+  highlightGrayLow: false,
   highlightBlackAnchor: true,
   anchorNeighborhoodOnly: false,
   only3DScored: false,
   onlyPhase2: false,
   paramFilters: {},
-  tableKey: 'circles_desired', tableDesc: true,
-  // Map state
-  activeMapPreset: 'breadth_yield',
-  mapX: 'eff', mapY: 'desired',
-  mapFamily: 'both',
-  mapColor: 'verdict',
-  mapShape: 'family',
-  mapSize: 'edy',
+  tableKey: 'clean_true_hop_circles', tableDesc: true,
+  // 2D / 3D Explorer state
+  explorerMode: '2d',
+  activeMapPreset: 'hop_quality',
+  mapX: 'clean_true_hop_circles', mapY: 'true_hop_rocs_max', mapZ: 'clean_pct',
+  mapColor: 'reward',
+  mapShape: 'minimize',
+  mapSize: 'clean_meaningful_scaffolds',
   mapPairBy: 'none',
   mapOptFrontier: true,
   mapOptRefs: true,
   mapOptCentroids: false,
   mapOptJitter: true,
   mapPinA: null, mapPinB: null,
-  // Highlights state
-  frontierMode: 'breadth',
+  rotYaw: -0.68, rotPitch: 0.44, zoom3d: 1.0, show3dStems: true,
+  // Hyperparameter Trends state
+  trendMetric: 'clean_true_hop_circles',
+  trendIncludeAll: true,
+  trendSelectedFactor: 'epsilon',
+  trendHmRow: 'reward',
+  trendHmCol: 'epsilon',
   // Cross-Model & Scaffolds state
-  ceFamily: 'qed',
-  ceAxis: 'reward',
   ceScafTab: 'consensus',
   // Comparator state
   cmpA: null, cmpB: null,
@@ -1092,8 +1118,9 @@ const state = {
   modalScafMode: 'series',
 };
 
-function passesGlobalFilters(r, { ignoreFamily = false } = {}) {
-  if (!state.verdictsOn.has(r.verdict)) return false;
+function passesGlobalFilters(r, { ignoreFamily = false, ignoreVerdict = false } = {}) {
+  if (!ignoreVerdict && !state.verdictsOn.has(r.verdict)) return false;
+  if (!ignoreFamily && state.globalFamily !== 'both' && r.family_key !== state.globalFamily) return false;
   if (state.anchorNeighborhoodOnly && r.baselineDist > 1) return false;
   if (state.only3DScored && COMMON3D(r).common_rocs_mean == null) return false;
   if (state.onlyPhase2 && ((r.factors || {}).dissim || 'off') === 'off') return false;
@@ -1107,7 +1134,8 @@ function passesGlobalFilters(r, { ignoreFamily = false } = {}) {
 
 function syncSliceButtons() {
   const tog = (id, on) => { const el = $(id); if (el) el.classList.toggle('active', !!on); };
-  tog('btn-slice-qed', state.paramFilters.include_qed === 'true');
+  const isCleanConcOnly = state.verdictsOn.size === 2 && state.verdictsOn.has('clean') && state.verdictsOn.has('concentrated');
+  tog('btn-slice-cleanconc', isCleanConcOnly);
   tog('btn-slice-fdef', state.paramFilters.color_ff === 'fdef');
   tog('btn-slice-opt', state.paramFilters.minimize === 'true');
   tog('btn-slice-k4', state.paramFilters.reference_conformers === '4');
@@ -1115,17 +1143,20 @@ function syncSliceButtons() {
   tog('btn-slice-3d', state.only3DScored);
   tog('btn-slice-phase2', state.onlyPhase2);
   tog('btn-slice-anchor-nbhd', state.anchorNeighborhoodOnly);
+  document.querySelectorAll('#global-family-seg .seg-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.gfam === state.globalFamily);
+  });
 }
 
 function refreshActiveView() {
   syncSliceButtons();
   computeDynamicRanks();
-  renderTree();
-  if (state.view === 'view-map') renderMap();
-  if (state.view === 'view-highlights') renderHighlights();
+  if (state.view === 'view-models') renderModelsView();
+  if (state.view === 'view-trends') renderTrends();
   if (state.view === 'view-crosseval') renderCrossEval();
   if (state.view === 'view-table') renderTable();
   if (state.view === 'view-compare') renderComparator();
+  if (state.view === 'view-tree') renderTree();
 }
 
 function renderGlobalFilters() {
@@ -1165,7 +1196,7 @@ function collapseTreeToDepth(targetDepth) {
   state.collapsedPaths.clear();
   if (targetDepth >= 99) return;
   const activeLayers = state.layerOrder.filter(id => state.activeLayers.has(id));
-  const runs = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r));
+  const runs = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r, { ignoreFamily: true }));
   (function walkCollapse(subRuns, idx, prefix) {
     if (idx >= activeLayers.length) return;
     const lid = activeLayers[idx];
@@ -1188,14 +1219,21 @@ function init() {
   renderFamilyTabs();
   renderConstants();
   collapseTreeToDepth(2);
-  renderTree({ center: true });
   setupNavigation();
   setupEvents();
+  syncSliceButtons();
+  renderModelsView();
   renderFooter();
 }
 
 // ----------------------------------------------------------------------------- Navigation
 function setupNavigation() {
+  const nRebuild = DATA.runs.filter(r => r.missing && r.missing.length).length;
+  const rbBtn = $('nav-rebuild-btn');
+  if (rbBtn) {
+    if (nRebuild === 0) rbBtn.style.display = 'none';
+    else rbBtn.textContent = `🛠️ Rebuild (${nRebuild})`;
+  }
   document.querySelectorAll('.nav-tab').forEach(tab => {
     tab.onclick = () => {
       document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
@@ -1204,14 +1242,14 @@ function setupNavigation() {
       state.view = targetView;
       document.querySelectorAll('section.view').forEach(s => s.classList.remove('active'));
       $(targetView).classList.add('active');
-      $('tree-specific-row').style.display = targetView === 'view-tree' ? 'flex' : 'none';
 
       // Lazy render target view
-      if (targetView === 'view-map') renderMap();
-      else if (targetView === 'view-highlights') renderHighlights();
+      if (targetView === 'view-models') renderModelsView();
+      else if (targetView === 'view-trends') renderTrends();
       else if (targetView === 'view-crosseval') renderCrossEval();
       else if (targetView === 'view-compare') renderComparator();
       else if (targetView === 'view-table') renderTable();
+      else if (targetView === 'view-tree') renderTree({ center: true });
       else if (targetView === 'view-rebuild') renderRebuild();
     };
   });
@@ -1222,33 +1260,23 @@ function setupNavigation() {
     const current = root.getAttribute('data-theme');
     const next = current === 'dark' ? 'light' : 'dark';
     root.setAttribute('data-theme', next);
+    if (state.view === 'view-models' && state.explorerMode === '3d') drawScatter3D();
   };
 }
 
 // ----------------------------------------------------------------------------- KPIs & Header
 function renderKPIs() {
-  const t = DATA.totals;
-  const es = v => v == null ? '—' : Math.round(v).toLocaleString();
-  const items = [
-    [t.runs, 'runs', ''],
-    [t.complete, 'complete', 'green'],
-    [t.killed, 'rebuildable', 'amber'],
-    [t.collapsed, 'collapsed', 'red'],
-    [t.concentrated, 'concentrated', 'amber'],
-    [t.clean, 'clean', 'green'],
-    [t.frontier, 'frontier ★', ''],
-    [t.clean_eff_scaffolds, 'eff scaf·clean', 'green', es],
-    [t.concentrated_eff_scaffolds, 'eff scaf·conc', 'amber', es],
-    [t.collapsed_eff_scaffolds, 'eff scaf·col', 'red', es],
-    [t.clean_circles_desired, '#circ·clean', 'green', es],
-    [t.concentrated_circles_desired, '#circ·conc', 'amber', es],
-    [t.collapsed_circles_desired, '#circ·col', 'red', es],
+  const t = DATA.totals || {};
+  const ce = DATA.cross_eval_summary || {};
+  const pills = [
+    [`${t.runs ?? 0}`, 'runs', ''],
+    [`${t.clean ?? 0}`, 'clean', 'green'],
+    [`${ce.n_runs ?? 0}`, '3D-scored', 'indigo'],
+    [`${t.frontier ?? 0}`, 'Pareto ★', 'amber'],
   ];
-  $('kpis').innerHTML = items.map(([val, label, cls, fmt]) => `
-    <div class="kpi-card">
-      <div class="kpi-label">${label}</div>
-      <div class="kpi-value ${cls}">${fmt ? fmt(val) : (val ?? '—')}</div>
-    </div>`).join('');
+  $('kpis').innerHTML = pills.map(([val, label, cls]) =>
+    `<span class="kpi-pill"><b class="${cls}">${val}</b> ${label}</span>`
+  ).join('');
 }
 
 // ----------------------------------------------------------------------------- Tree Floors & Filters
@@ -1497,7 +1525,7 @@ function updateBreadcrumb(trail, leafRun, neighborMap) {
 }
 
 function renderTree({ center = false } = {}) {
-  const runs = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r));
+  const runs = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r, { ignoreFamily: true }));
   const nodes = $('nodes'), svg = $('edges');
   nodes.innerHTML = ''; svg.innerHTML = '';
   renderConstants();
@@ -1995,158 +2023,120 @@ function populateMapAxisSelect(sel) {
 }
 
 const MAP_PRESETS = {
-  // MedChem & Hop
   hop_quality: {
-    x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', color: 'verdict', shape: 'family',
-    size: 'clean_meaningful_scaffolds', pair: 'none', centroids: false, refs: true,
-    desc: 'Gate-0 clean Class-B true-hop breadth (#Circles@0.30) vs peak true-hop ROCS',
+    x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', z: 'clean_pct',
+    color: 'reward', shape: 'minimize', size: 'clean_meaningful_scaffolds', pair: 'none', refs: true,
+    desc: 'Clean Class-B true-hop circles vs peak true-hop ROCS (3D Z: Gate-0 Clean %)',
+  },
+  common_vs_native: {
+    x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_circles',
+    color: 'geometry', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true,
+    desc: 'Native scoring-function ROCS vs Common Physical 3D Ruler (below y=x = inflated)',
   },
   clean_vs_yield: {
-    x: 'desired', y: 'clean_pct', color: 'include_qed', shape: 'scheme',
-    size: 'clean_true_hop_circles', pair: 'none', centroids: false, refs: true,
-    desc: 'Stop-arm desired yield vs Gate-0 MedChem pass rate (QED+ vs ROCS+SA cliff)',
+    x: 'desired', y: 'clean_pct', z: 'clean_meaningful_scaffolds',
+    color: 'include_qed', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true,
+    desc: 'Stop desired yield vs Gate-0 MedChem clean % (3D Z: #Meaningful Scaffolds)',
   },
   clones_vs_hops: {
-    x: 'egcg_clone_pct', y: 'true_hop_pct', color: 'reward', shape: 'family',
-    size: 'clean_meaningful_scaffolds', pair: 'none', centroids: false, refs: true,
-    desc: 'EGCG-lineage retention % (lower better) vs Class-B true-hop % (higher better)',
+    x: 'egcg_clone_pct', y: 'true_hop_pct', z: 'true_hop_rocs_max',
+    color: 'reward', shape: 'minimize', size: 'clean_meaningful_scaffolds', pair: 'none', refs: true,
+    desc: 'EGCG-lineage clone % (lower better) vs Class-B true-hop % (higher better)',
   },
   wetlab_enrichment: {
-    x: 'clean_true_hop_circles', y: 'wetlab_near_hits', color: 'geometry', shape: 'scheme',
-    size: 'rocs', pair: 'none', centroids: false, refs: true,
-    desc: 'Clean true-hop diversity vs retrospective held-out NMNAT2 active near-hits (≥ prior p99)',
+    x: 'clean_true_hop_circles', y: 'wetlab_near_hits', z: 'clean_pct',
+    color: 'geometry', shape: 'scheme', size: 'rocs', pair: 'none', refs: true,
+    desc: 'Clean true-hop circles vs retrospective held-out NMNAT2 active near-hits (≥ prior p99)',
   },
-  // 3D Ruler & Ablations
-  common_vs_native: {
-    x: 'native_rocs_mean', y: 'common_rocs_mean', color: 'geometry', shape: 'scheme',
-    size: 'clean_true_hop_circles', pair: 'none', centroids: false, refs: true,
-    desc: 'Native scoring-function ROCS vs Common MMFF94s K4 C20 fdef 1:1 ruler (below y=x = inflated)',
-  },
-  inflation_by_min: {
-    x: 'p_minimize', y: 'rocs_inflation_gap', color: 'reward', shape: 'family',
-    size: 'clean_true_hop_circles', pair: 'none', centroids: true, refs: true,
-    desc: '3D scoring inflation gap (Native − Common) comparing unminimized raw vs MMFF94s opt',
-  },
-  reward_shootout: {
-    x: 'p_reward', y: 'clean_true_hop_circles', color: 'epsilon', shape: 'minimize',
-    size: 'rocs', pair: 'none', centroids: true, refs: true,
-    desc: 'PRCD vs PRTD (min/mean/mutual) vs WS on Gate-0 clean Class-B true-hop circles',
-  },
-  eps_sweep: {
-    x: 'p_epsilon', y: 'clean_true_hop_circles', color: 'reward', shape: 'family',
-    size: 'rocs', pair: 'epsilon', centroids: true, refs: true,
-    desc: 'Exploration ε sweep on #Clean True-Hop Circles with matched-pair arrows and IQR medians',
-  },
-  min_shift: {
-    x: 'clean_true_hop_circles', y: 'rocs', color: 'geometry', shape: 'scheme',
-    size: 'clean_meaningful_scaffolds', pair: 'minimize', centroids: false, refs: true,
-    desc: 'Paired raw → MMFF94s opt trajectories on clean true-hop circles vs ROCS median',
-  },
-  phase2_dissim: {
-    x: 'p_dissim', y: 'egcg_clone_pct', color: 'reward', shape: 'family',
-    size: 'clean_true_hop_circles', pair: 'none', centroids: true, refs: true,
-    desc: 'Phase-2 2D dissimilarity fingerprint & β regularization vs EGCG-lineage clone %',
-  },
-  // Collapse & Diversity
-  breadth_yield: {
-    x: 'eff', y: 'desired', color: 'verdict', shape: 'family',
-    size: 'edy', pair: 'none', centroids: false, refs: true,
-    desc: 'Classic collapse landscape: effective scaffolds (log) vs desired ratio',
-  },
-  circles_unf_yield: {
-    x: 'circles_unfolded_desired', y: 'desired', color: 'verdict', shape: 'family',
-    size: 'rocs', pair: 'none', centroids: false, refs: true,
-    desc: 'Calibrated unfolded #Circles@0.30 (20-shuffle mean) vs desired ratio',
-  },
-  dup_yield: {
-    x: 'unique', y: 'desired', color: 'verdict', shape: 'family',
-    size: 'uniform', pair: 'none', centroids: false, refs: true,
-    desc: 'Mode-collapse diagnostic: stop-arm uniqueness ratio vs desired ratio',
-  },
-  scaf_side: {
-    x: 'sidechain_internal', y: 'scaffold_internal', color: 'reward', shape: 'family',
-    size: 'edy', pair: 'none', centroids: false, refs: true,
-    desc: 'Core-hopping vs R-group decoration: sidechain vs scaffold internal diversity',
-  },
-  compute_roi: {
-    x: 'hours', y: 'clean_true_hop_circles', color: 'max_conformers', shape: 'minimize',
-    size: 'rocs', pair: 'minimize', centroids: false, refs: true,
-    desc: 'Compute ROI: walltime hours vs Gate-0 clean true-hop circles',
+  collapse_map: {
+    x: 'unique', y: 'desired', z: 'circles_unfolded_desired',
+    color: 'verdict', shape: 'family', size: 'edy', pair: 'none', refs: true,
+    desc: 'Mode-collapse landscape: stop uniqueness vs desired ratio (3D Z: Unfolded #Circles@0.30)',
   },
 };
 
+function renderModelsView() {
+  renderMap();
+  renderBestModelsShortlist();
+}
+
 function renderMap() {
-  const xSel = $('map-x-metric'), ySel = $('map-y-metric');
+  const xSel = $('map-x-metric'), ySel = $('map-y-metric'), zSel = $('map-z-metric');
   if (!xSel.options.length) populateMapAxisSelect(xSel);
   if (!ySel.options.length) populateMapAxisSelect(ySel);
-
-  const axesList = ['include_qed','scheme','epsilon','minimize','reference_conformers','max_conformers','color_ff','alignment_shape_weight'];
-  $('map-axis-filters').innerHTML = axesList.map(a =>
-    `<label>${a === 'alignment_shape_weight' ? 'shape_w' : a}: <select id="mf-${a}"><option value="">all</option></select></label>`
-  ).join('');
-
-  axesList.forEach(a => {
-    const sel = $('mf-' + a);
-    const vals = [...new Set(DATA.runs.map(r => (r.axes || {})[a]))].filter(v => v != null)
-      .sort((x, y) => {
-        const nx = parseFloat(x), ny = parseFloat(y);
-        return (!Number.isNaN(nx) && !Number.isNaN(ny)) ? nx - ny : String(x).localeCompare(String(y));
-      });
-    vals.forEach(v => {
-      const opt = document.createElement('option'); opt.value = String(v);
-      opt.textContent = a === 'include_qed' ? (v ? 'True (SA+ROCS+QED)' : 'False (SA+ROCS)') : String(v);
-      sel.appendChild(opt);
-    });
-    sel.value = state.paramFilters[a] || '';
-    sel.onchange = () => {
-      state.paramFilters[a] = sel.value;
-      const gf = $('gf-' + a);
-      if (gf) gf.value = sel.value;
-      computeDynamicRanks();
-      drawScatter();
-    };
-  });
+  if (zSel && !zSel.options.length) populateMapAxisSelect(zSel);
 
   const syncControls = () => {
     xSel.value = state.mapX;
     ySel.value = state.mapY;
-    $('map-family-scope').value = state.mapFamily;
+    if (zSel) zSel.value = state.mapZ;
     $('map-color-by').value = state.mapColor;
     $('map-shape-by').value = state.mapShape;
     $('map-size-by').value = state.mapSize;
     $('map-pair-by').value = state.mapPairBy;
     $('map-opt-frontier').checked = state.mapOptFrontier;
     $('map-opt-refs').checked = state.mapOptRefs;
-    $('map-opt-centroids').checked = state.mapOptCentroids;
-    $('map-opt-jitter').checked = state.mapOptJitter;
+    if ($('chk-3d-stems')) $('chk-3d-stems').checked = state.show3dStems;
+    const is3d = state.explorerMode === '3d';
+    $('lbl-map-z').style.display = is3d ? 'inline-flex' : 'none';
+    $('controls-3d').style.display = is3d ? 'inline-flex' : 'none';
+    $('lbl-map-shape').style.display = is3d ? 'none' : 'inline-flex';
+    $('lbl-map-pair').style.display = is3d ? 'none' : 'inline-flex';
+    $('scatter-box').style.display = is3d ? 'none' : 'block';
+    $('scatter-3d-wrap').style.display = is3d ? 'block' : 'none';
+    document.querySelectorAll('#explorer-mode-seg .seg-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.emode === state.explorerMode);
+    });
     document.querySelectorAll('[data-preset]').forEach(b => {
       b.classList.toggle('active', b.dataset.preset === state.activeMapPreset);
     });
   };
   syncControls();
 
+  const redraw = () => {
+    if (state.explorerMode === '3d') drawScatter3D();
+    else drawScatter();
+  };
   const clearPreset = () => {
     state.activeMapPreset = null;
     document.querySelectorAll('[data-preset]').forEach(b => b.classList.remove('active'));
   };
-  xSel.onchange = () => { clearPreset(); state.mapX = xSel.value; drawScatter(); };
-  ySel.onchange = () => { clearPreset(); state.mapY = ySel.value; drawScatter(); };
+
+  document.querySelectorAll('#explorer-mode-seg .seg-btn').forEach(btn => {
+    btn.onclick = () => {
+      state.explorerMode = btn.dataset.emode;
+      syncControls();
+      redraw();
+    };
+  });
+  xSel.onchange = () => { clearPreset(); state.mapX = xSel.value; redraw(); };
+  ySel.onchange = () => { clearPreset(); state.mapY = ySel.value; redraw(); };
+  if (zSel) zSel.onchange = () => { clearPreset(); state.mapZ = zSel.value; redraw(); };
   $('btn-map-swap-axes').onclick = () => {
     clearPreset();
     [state.mapX, state.mapY] = [state.mapY, state.mapX];
     syncControls();
-    computeDynamicRanks();
-    drawScatter();
+    redraw();
   };
-  $('map-family-scope').onchange = () => { state.mapFamily = $('map-family-scope').value; drawScatter(); };
-  $('map-color-by').onchange = () => { clearPreset(); state.mapColor = $('map-color-by').value; drawScatter(); };
-  $('map-shape-by').onchange = () => { clearPreset(); state.mapShape = $('map-shape-by').value; drawScatter(); };
-  $('map-size-by').onchange = () => { clearPreset(); state.mapSize = $('map-size-by').value; drawScatter(); };
-  $('map-pair-by').onchange = () => { clearPreset(); state.mapPairBy = $('map-pair-by').value; drawScatter(); };
-  $('map-opt-frontier').onchange = () => { state.mapOptFrontier = $('map-opt-frontier').checked; drawScatter(); };
-  $('map-opt-refs').onchange = () => { state.mapOptRefs = $('map-opt-refs').checked; drawScatter(); };
-  $('map-opt-centroids').onchange = () => { state.mapOptCentroids = $('map-opt-centroids').checked; drawScatter(); };
-  $('map-opt-jitter').onchange = () => { state.mapOptJitter = $('map-opt-jitter').checked; drawScatter(); };
+  $('map-color-by').onchange = () => { clearPreset(); state.mapColor = $('map-color-by').value; redraw(); };
+  $('map-shape-by').onchange = () => { clearPreset(); state.mapShape = $('map-shape-by').value; redraw(); };
+  $('map-size-by').onchange = () => { clearPreset(); state.mapSize = $('map-size-by').value; redraw(); };
+  $('map-pair-by').onchange = () => { clearPreset(); state.mapPairBy = $('map-pair-by').value; redraw(); };
+  $('map-opt-frontier').onchange = () => { state.mapOptFrontier = $('map-opt-frontier').checked; redraw(); };
+  $('map-opt-refs').onchange = () => { state.mapOptRefs = $('map-opt-refs').checked; redraw(); };
+  if ($('chk-3d-stems')) {
+    $('chk-3d-stems').onchange = () => { state.show3dStems = $('chk-3d-stems').checked; redraw(); };
+  }
+  document.querySelectorAll('[data-cam3d]').forEach(btn => {
+    btn.onclick = () => {
+      const m = btn.dataset.cam3d;
+      if (m === 'iso') { state.rotYaw = -0.68; state.rotPitch = 0.44; state.zoom3d = 1.0; }
+      else if (m === 'xy') { state.rotYaw = 0; state.rotPitch = 1.56; state.zoom3d = 1.0; }
+      else if (m === 'xz') { state.rotYaw = 0; state.rotPitch = 0.02; state.zoom3d = 1.0; }
+      else if (m === 'yz') { state.rotYaw = -1.57; state.rotPitch = 0.02; state.zoom3d = 1.0; }
+      redraw();
+    };
+  });
 
   document.querySelectorAll('[data-preset]').forEach(btn => {
     btn.onclick = () => {
@@ -2154,33 +2144,15 @@ function renderMap() {
       const p = MAP_PRESETS[key];
       if (!p) return;
       state.activeMapPreset = key;
-      state.mapX = p.x; state.mapY = p.y; state.mapColor = p.color;
-      state.mapShape = p.shape; state.mapSize = p.size; state.mapPairBy = p.pair;
-      if (p.centroids !== undefined) state.mapOptCentroids = p.centroids;
+      state.mapX = p.x; state.mapY = p.y; state.mapZ = p.z || state.mapZ;
+      state.mapColor = p.color; state.mapShape = p.shape; state.mapSize = p.size; state.mapPairBy = p.pair;
       if (p.refs !== undefined) state.mapOptRefs = p.refs;
       syncControls();
-      drawScatter();
+      redraw();
     };
   });
 
-  $('btn-map-reset-filters').onclick = () => {
-    state.paramFilters = {};
-    state.anchorNeighborhoodOnly = false;
-    state.only3DScored = false;
-    state.onlyPhase2 = false;
-    state.mapFamily = 'both';
-    axesList.forEach(a => {
-      const mf = $('mf-' + a), gf = $('gf-' + a);
-      if (mf) mf.value = '';
-      if (gf) gf.value = '';
-    });
-    syncSliceButtons();
-    syncControls();
-    computeDynamicRanks();
-    drawScatter();
-  };
-
-  drawScatter();
+  redraw();
 }
 
 function _hashJitter(str) {
@@ -2258,13 +2230,59 @@ function _shapePath(shape, cx, cy, r) {
   return `<circle cx="${cx}" cy="${cy}" r="${r}"`;
 }
 
+function _computePareto3D(items, dirX, dirY, dirZ) {
+  if (dirX === 'none' || dirY === 'none' || dirZ === 'none') return new Set();
+  const sx = dirX === 'max' ? 1 : -1;
+  const sy = dirY === 'max' ? 1 : -1;
+  const sz = dirZ === 'max' ? 1 : -1;
+  const eligible = items.filter(it => it.run.verdict !== 'pilot' && it.run.verdict !== 'incomplete');
+  const out = new Set();
+  for (let i = 0; i < eligible.length; i++) {
+    const a = eligible[i];
+    const ax = a.xv * sx, ay = a.yv * sy, az = a.zv * sz;
+    let dominated = false;
+    for (let j = 0; j < eligible.length; j++) {
+      if (i === j) continue;
+      const b = eligible[j];
+      const bx = b.xv * sx, by = b.yv * sy, bz = b.zv * sz;
+      if (bx >= ax && by >= ay && bz >= az && (bx > ax || by > ay || bz > az)) {
+        dominated = true;
+        break;
+      }
+    }
+    if (!dominated) out.add(a.run.run_id);
+  }
+  return out;
+}
+
+function _tooltipHtml(r) {
+  const s = STOP(r), p = PRIOR(r), lead = r.lead || {};
+  const mc = MEDCHEM(r), c3 = COMMON3D(r), rg = ROCS_GAIN(r);
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+      <b style="font-size:11.5px;word-break:break-all;">${esc(r.run_id)}</b>
+      <span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>
+    </div>
+    <div style="color:var(--text-muted);margin-top:2px;">
+      ${esc((r.axes||{}).include_qed ? 'SA+ROCS+QED' : 'SA+ROCS')} · ${esc((r.factors||{}).reward)} · ε=${esc((r.axes||{}).epsilon)} · K${esc((r.axes||{}).reference_conformers)}·${(r.axes||{}).minimize ? 'opt' : 'raw'} · C${esc((r.axes||{}).max_conformers)} · ${esc((r.axes||{}).color_ff)}
+    </div>
+    <div style="margin-top:4px;display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;">
+      <span>desired: <b>${num(s.desired_ratio, 3)}</b></span>
+      <span>unique: <b>${num(s.unique_ratio, 3)}</b></span>
+      <span>clean / hop: <b>${mc.clean_pct != null ? num(mc.clean_pct, 1) + '%' : '—'}</b> / <b>${mc.true_hop_pct != null ? num(mc.true_hop_pct, 1) + '%' : '—'}</b></span>
+      <span>#cleanHop / scaf: <b>${mc.clean_true_hop_circles ?? '—'}</b> / ${mc.clean_meaningful_scaffolds ?? '—'}</span>
+      <span>ROCS med: <b>${num(s.rocs_median, 3)}</b> <small>(prior ${num(p.rocs_median, 3)})</small></span>
+      <span>${c3.common_rocs_mean != null ? `3D ruler: <b>${num(c3.common_rocs_mean, 3)}</b> <small>(${c3.rocs_inflation_gap >= 0 ? '+' : ''}${num(c3.rocs_inflation_gap, 3)})</small>` : `ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b>`}</span>
+      <span>EDY: <b>${num(EDY(r), 4)}</b></span>
+      <span>NMNAT2 hits: <b>${mc.wetlab_near_hits ?? '—'}</b></span>
+    </div>
+    ${r.isBaselineAnchor ? '<div style="margin-top:3px;"><span class="anchor-pill">BASELINE ANCHOR</span></div>' : ''}
+    ${MOL_SVG(lead)}
+    <div style="margin-top:4px;font-size:10px;color:var(--text-soft);">Click: open details · <b>Shift+Click</b>: pin to Compare</div>`;
+}
+
 function drawScatter() {
-  const runs = DATA.runs.filter(r => {
-    if (!passesGlobalFilters(r, { ignoreFamily: state.mapFamily !== 'both' })) return false;
-    if (state.mapFamily === 'rocs' && r.family_key !== 'rocs') return false;
-    if (state.mapFamily === 'qed' && r.family_key !== 'qed') return false;
-    return true;
-  });
+  const runs = DATA.runs.filter(r => passesGlobalFilters(r));
 
   const specX = MAP_FIELDS[state.mapX] || MAP_FIELDS.eff;
   const specY = MAP_FIELDS[state.mapY] || MAP_FIELDS.desired;
@@ -2505,7 +2523,7 @@ function drawScatter() {
         const dLo = Math.max(xmin, ymin), dHi = Math.min(xmax, ymax);
         if (dHi > dLo) {
           svg += `<line x1="${X(dLo)}" y1="${Y(dLo)}" x2="${X(dHi)}" y2="${Y(dHi)}" stroke="#64748b" stroke-width="1.6" stroke-dasharray="5 3" opacity="0.85"/>
-            <text x="${X(dHi) - 6}" y="${Y(dHi) + 12}" text-anchor="end" font-size="9" font-weight="700" fill="#64748b">y = x (zero inflation)</text>`;
+            <text x="${X(dLo) + 8}" y="${Y(dLo) - 6}" text-anchor="start" font-size="9" font-weight="700" fill="#64748b">y = x (zero inflation)</text>`;
         }
       }
     }
@@ -2655,24 +2673,9 @@ function drawScatter() {
     return { svg, frontCount: frontIds.size, itemById };
   };
 
-  let html = '';
-  let totalFront = 0;
-  if (state.mapFamily === 'facets') {
-    const rocsRuns = validRuns.filter(r => r.family_key === 'rocs');
-    const qedRuns = validRuns.filter(r => r.family_key === 'qed');
-    const p1 = renderPanelSVG(rocsRuns, 'SA + ROCS', 560, 440);
-    const p2 = renderPanelSVG(qedRuns, 'SA + ROCS + QED', 560, 440);
-    totalFront = p1.frontCount + p2.frontCount;
-    html = `<div class="map-facets">
-      <div class="map-facet-panel">${p1.svg}</div>
-      <div class="map-facet-panel">${p2.svg}</div>
-    </div>`;
-  } else {
-    const p = renderPanelSVG(validRuns, '', 960, 510);
-    totalFront = p.frontCount;
-    html = p.svg;
-  }
-  $('scatter-box').innerHTML = html;
+  const p = renderPanelSVG(validRuns, '', 960, 490);
+  const totalFront = p.frontCount;
+  $('scatter-box').innerHTML = p.svg;
 
   // Interactive Tooltip + Click / Shift+Click Pinning
   const tip = $('map-tooltip');
@@ -2792,14 +2795,398 @@ function renderPinBar() {
   }
   $('btn-map-clear-pins').onclick = () => {
     state.mapPinA = null; state.mapPinB = null;
-    renderPinBar(); drawScatter();
+    renderPinBar();
+    if (state.explorerMode === '3d') drawScatter3D();
+    else drawScatter();
   };
+}
+
+// ----------------------------------------------------------------------------- INTERACTIVE 3D CUBE EXPLORER
+let _pts3dScreen = [];
+let _canvas3dBound = false;
+
+function _resolveExplorerColorAndSize(validRuns) {
+  const CAT_PALETTE = {
+    epsilon: { '0': '#dc2626', '0.02': '#ea580c', '0.05': '#eab308', '0.1': '#10b981', '0.15': '#0ea5e9', '0.2': '#2563eb' },
+    scheme: { PRCD: '#2563eb', WS: '#16a34a', HARR: '#dc2626', PRTD: '#9333ea' },
+    reward: {
+      PRCD: '#2563eb', WS: '#16a34a', HARR: '#dc2626',
+      'PRTD (min)': '#9333ea', 'PRTD (mean)': '#ec4899', 'PRTD (mutual)': '#f59e0b',
+    },
+    include_qed: { false: '#2563eb', true: '#f59e0b' },
+    color_ff: { default: '#64748b', fdef: '#16a34a', oe_mills_dean: '#9333ea' },
+    max_conformers: { '10': '#0ea5e9', '20': '#8b5cf6', '30': '#e11d48' },
+    geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626' },
+    dissim: { off: '#64748b', 'β=0.2': '#f59e0b', murcko_ecfp4: '#10b981', 'murcko_ecfp4 · β=0.2': '#059669', rdkfp: '#8b5cf6', 'rdkfp · β=0.2': '#7c3aed' },
+  };
+  const contGetters = {
+    clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
+    clean_meaningful_scaffolds: r => MEDCHEM(r).clean_meaningful_scaffolds,
+    clean_pct: r => MEDCHEM(r).clean_pct,
+    true_hop_pct: r => MEDCHEM(r).true_hop_pct,
+    egcg_clone_pct: r => MEDCHEM(r).egcg_clone_pct,
+    common_rocs_mean: r => COMMON3D(r).common_rocs_mean,
+    rocs_inflation_gap: r => COMMON3D(r).rocs_inflation_gap,
+    wetlab_near_hits: r => MEDCHEM(r).wetlab_near_hits,
+    edy: EDY,
+    rocs: r => STOP(r).rocs_median,
+  };
+  const isCont = !!contGetters[state.mapColor];
+  let cMin = 0, cMax = 1;
+  if (isCont) {
+    const vals = validRuns.map(contGetters[state.mapColor]).filter(v => v != null);
+    if (vals.length) { cMin = Math.min(...vals); cMax = Math.max(...vals); }
+  }
+  const getCat = r => {
+    if (state.mapColor === 'verdict') return r.verdict;
+    if (state.mapColor === 'geometry') return (r.factors || {}).geometry || '—';
+    if (state.mapColor === 'reward') return (r.factors || {}).reward || '—';
+    if (state.mapColor === 'dissim') return (r.factors || {}).dissim || 'off';
+    return String((r.axes || {})[state.mapColor] ?? '—');
+  };
+  const getColor = r => {
+    if (state.mapColor === 'verdict') return VCOLOR[r.verdict] || '#94a3b8';
+    if (isCont) {
+      const v = contGetters[state.mapColor](r);
+      return v == null ? '#94a3b8' : _viridisColor((v - cMin) / (cMax - cMin || 1));
+    }
+    return (CAT_PALETTE[state.mapColor] || {})[getCat(r)] || '#64748b';
+  };
+  let sMin = 0, sMax = 1;
+  const sGet = contGetters[state.mapSize];
+  if (state.mapSize !== 'uniform' && sGet) {
+    const svals = validRuns.map(sGet).filter(v => v != null);
+    if (svals.length) { sMin = Math.min(...svals); sMax = Math.max(...svals); }
+  }
+  const getRadius = (r, isFront) => {
+    if (state.mapSize === 'uniform' || !sGet) return isFront ? 7 : 5;
+    const v = sGet(r);
+    if (v == null) return 4;
+    const t = Math.max(0, Math.min(1, (v - sMin) / (sMax - sMin || 1)));
+    return 3.8 + t * 5.2 + (isFront ? 1.2 : 0);
+  };
+  return { CAT_PALETTE, isCont, cMin, cMax, getCat, getColor, getRadius };
+}
+
+function drawScatter3D() {
+  const canvas = $('scatter-3d-canvas');
+  if (!canvas) return;
+  const runs = DATA.runs.filter(r => passesGlobalFilters(r));
+  const specX = MAP_FIELDS[state.mapX] || MAP_FIELDS.clean_true_hop_circles;
+  const specY = MAP_FIELDS[state.mapY] || MAP_FIELDS.true_hop_rocs_max;
+  const specZ = MAP_FIELDS[state.mapZ] || MAP_FIELDS.clean_pct;
+
+  const toNum = (spec, r) => {
+    const v = spec.get(r);
+    if (v == null) return null;
+    if (spec.discrete) {
+      const idx = spec.discrete.map(String).indexOf(String(v));
+      return idx >= 0 ? idx : 0;
+    }
+    const n = Number(v);
+    return Number.isFinite(n) ? (spec.log ? Math.log10(Math.max(n, 1)) : n) : null;
+  };
+  const rawPts = runs.map(r => ({
+    run: r, xv: toNum(specX, r), yv: toNum(specY, r), zv: toNum(specZ, r),
+  })).filter(p => p.xv != null && p.yv != null && p.zv != null);
+
+  const validRuns = rawPts.map(p => p.run);
+  const { CAT_PALETTE, isCont, cMin, cMax, getCat, getColor, getRadius } = _resolveExplorerColorAndSize(validRuns);
+  const frontSet = state.mapOptFrontier ? _computePareto3D(rawPts, specX.dir, specY.dir, specZ.dir) : new Set();
+
+  const rect = canvas.getBoundingClientRect();
+  const cssW = Math.max(320, Math.round(rect.width || 960));
+  const cssH = 520;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+    canvas.width = cssW * dpr;
+    canvas.height = cssH * dpr;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const cs = getComputedStyle(document.documentElement);
+  const colText = (cs.getPropertyValue('--text-main') || '#0f172a').trim();
+  const colMuted = (cs.getPropertyValue('--text-muted') || '#64748b').trim();
+  const colGrid = (cs.getPropertyValue('--border-strong') || '#cbd5e1').trim();
+  const colBg = (cs.getPropertyValue('--bg-page') || '#f8fafc').trim();
+  ctx.fillStyle = colBg;
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  if (!rawPts.length) {
+    ctx.fillStyle = colMuted;
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('No runs have finite X, Y, and Z values under current filters.', cssW / 2, cssH / 2);
+    _pts3dScreen = [];
+    $('map-summary-banner').innerHTML = `<span>Showing <b>0</b> runs in 3D</span>`;
+    return;
+  }
+
+  const bounds = arr => {
+    const lo = Math.min(...arr), hi = Math.max(...arr);
+    const pad = (hi - lo) * 0.06 || 0.5;
+    return [lo - pad, hi + pad];
+  };
+  const [x0, x1] = bounds(rawPts.map(p => p.xv));
+  const [y0, y1] = bounds(rawPts.map(p => p.yv));
+  const [z0, z1] = bounds(rawPts.map(p => p.zv));
+  const norm = (v, lo, hi) => -1 + 2 * (v - lo) / (hi - lo || 1);
+
+  const cy = Math.cos(state.rotYaw), sy = Math.sin(state.rotYaw);
+  const cp = Math.cos(state.rotPitch), sp = Math.sin(state.rotPitch);
+  const scale = Math.min(cssW, cssH) * 0.30 * state.zoom3d;
+  const cx0 = cssW * 0.5, cy0 = cssH * 0.52;
+
+  const project = (nx, ny, nz) => {
+    // Rotate around vertical Z-up axis (yaw), then tilt (pitch); map Z to screen up
+    const rx = nx * cy - ny * sy;
+    const ry = nx * sy + ny * cy;
+    const rz = nz;
+    const ty = ry * cp - rz * sp;
+    const tz = ry * sp + rz * cp;
+    const persp = 4.6 / (4.6 - ty * 0.85);
+    return { sx: cx0 + rx * scale * persp, sy: cy0 - tz * scale * persp, depth: ty, persp };
+  };
+
+  // Floor grid (z = -1)
+  ctx.strokeStyle = colGrid;
+  ctx.lineWidth = 0.7;
+  ctx.globalAlpha = 0.45;
+  for (let i = 0; i <= 4; i++) {
+    const t = -1 + 0.5 * i;
+    const a1 = project(t, -1, -1), a2 = project(t, 1, -1);
+    ctx.beginPath(); ctx.moveTo(a1.sx, a1.sy); ctx.lineTo(a2.sx, a2.sy); ctx.stroke();
+    const b1 = project(-1, t, -1), b2 = project(1, t, -1);
+    ctx.beginPath(); ctx.moveTo(b1.sx, b1.sy); ctx.lineTo(b2.sx, b2.sy); ctx.stroke();
+  }
+  // Cube bounding edges
+  ctx.globalAlpha = 0.65;
+  ctx.lineWidth = 1.1;
+  const edges = [
+    [[-1,-1,-1],[1,-1,-1]], [[-1,-1,-1],[-1,1,-1]], [[-1,-1,-1],[-1,-1,1]],
+    [[1,-1,-1],[1,1,-1]], [[1,-1,-1],[1,-1,1]], [[-1,1,-1],[1,1,-1]],
+    [[-1,1,-1],[-1,1,1]], [[-1,-1,1],[1,-1,1]], [[-1,-1,1],[-1,1,1]],
+    [[1,1,-1],[1,1,1]], [[1,-1,1],[1,1,1]], [[-1,1,1],[1,1,1]],
+  ];
+  edges.forEach(([a, b]) => {
+    const pa = project(a[0], a[1], a[2]), pb = project(b[0], b[1], b[2]);
+    ctx.beginPath(); ctx.moveTo(pa.sx, pa.sy); ctx.lineTo(pb.sx, pb.sy); ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+
+  // Project and depth-sort points back-to-front
+  const projected = rawPts.map(p => {
+    const nx = norm(p.xv, x0, x1), ny = norm(p.yv, y0, y1), nz = norm(p.zv, z0, z1);
+    const pr = project(nx, ny, nz);
+    const fl = project(nx, ny, -1);
+    const isFront = frontSet.has(p.run.run_id);
+    const matched = matchSearch(p.run);
+    const radius = getRadius(p.run, isFront) * (0.85 + 0.15 * pr.persp);
+    return { run: p.run, pr, fl, isFront, matched, radius, col: getColor(p.run) };
+  }).sort((a, b) => a.pr.depth - b.pr.depth);
+
+  // Drop stems first
+  if (state.show3dStems) {
+    ctx.lineWidth = 0.85;
+    projected.forEach(item => {
+      ctx.strokeStyle = item.isFront ? '#f59e0b' : item.col;
+      ctx.globalAlpha = item.matched ? (item.isFront ? 0.55 : 0.25) : 0.05;
+      ctx.beginPath();
+      ctx.moveTo(item.fl.sx, item.fl.sy);
+      ctx.lineTo(item.pr.sx, item.pr.sy);
+      ctx.stroke();
+    });
+  }
+
+  // Draw spheres/dots back-to-front
+  projected.forEach(item => {
+    const r = item.run;
+    const isPinned = r.run_id === state.mapPinA || r.run_id === state.mapPinB;
+    ctx.globalAlpha = item.matched ? (item.isFront || isPinned ? 0.96 : 0.84) : 0.12;
+    ctx.beginPath();
+    ctx.arc(item.pr.sx, item.pr.sy, item.radius, 0, Math.PI * 2);
+    ctx.fillStyle = item.col;
+    ctx.fill();
+    ctx.lineWidth = isPinned ? 2.8 : (item.isFront ? 2.2 : 0.9);
+    ctx.strokeStyle = isPinned ? '#ec4899' : (item.isFront ? '#f59e0b' : '#ffffff');
+    ctx.stroke();
+    if (item.isFront && item.matched) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#f59e0b';
+      ctx.font = '800 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('★', item.pr.sx, item.pr.sy - item.radius - 3);
+    }
+  });
+
+  // Axis labels drawn on top with crisp translucent backdrop pill
+  const drawAxisLabel = (txt, pt) => {
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const tw = ctx.measureText(txt).width;
+    const padX = 5, h = 16;
+    const bx = Math.max(4, Math.min(cssW - tw - padX * 2 - 4, pt.sx - tw / 2 - padX));
+    const by = Math.max(4, Math.min(cssH - h - 4, pt.sy - 11));
+    ctx.globalAlpha = 0.84;
+    ctx.fillStyle = colBg;
+    ctx.fillRect(bx, by, tw + padX * 2, h);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = colText;
+    ctx.fillText(txt, bx + (tw + padX * 2) / 2, by + 12);
+  };
+  drawAxisLabel(`X: ${specX.short} (${num(x0, 2)}–${num(x1, 2)})`, project(0, -1.32, -1.12));
+  drawAxisLabel(`Y: ${specY.short} (${num(y0, 2)}–${num(y1, 2)})`, project(-1.34, 0, -1.12));
+  drawAxisLabel(`Z: ${specZ.short} (${num(z0, 2)}–${num(z1, 2)})`, project(-1.24, -1.24, 0.20));
+  ctx.globalAlpha = 1;
+  _pts3dScreen = projected;
+
+  // Bind mouse drag / zoom / hover / click once
+  if (!_canvas3dBound) {
+    _canvas3dBound = true;
+    let dragging = false, moved = false, lx0 = 0, ly0 = 0;
+    const tip = $('map-tooltip');
+    const hitAt = (mx, my) => {
+      for (let i = _pts3dScreen.length - 1; i >= 0; i--) {
+        const it = _pts3dScreen[i];
+        const dx = mx - it.pr.sx, dy = my - it.pr.sy;
+        if (dx * dx + dy * dy <= Math.pow(it.radius + 4, 2)) return it;
+      }
+      return null;
+    };
+    canvas.addEventListener('pointerdown', e => {
+      dragging = true; moved = false; lx0 = e.clientX; ly0 = e.clientY;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => {
+      const r = canvas.getBoundingClientRect();
+      if (dragging) {
+        const dx = e.clientX - lx0, dy = e.clientY - ly0;
+        if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+        lx0 = e.clientX; ly0 = e.clientY;
+        state.rotYaw += dx * 0.008;
+        state.rotPitch = Math.max(-1.55, Math.min(1.56, state.rotPitch + dy * 0.008));
+        tip.style.display = 'none';
+        drawScatter3D();
+        return;
+      }
+      const hit = hitAt(e.clientX - r.left, e.clientY - r.top);
+      if (hit) {
+        canvas.style.cursor = 'pointer';
+        tip.innerHTML = _tooltipHtml(hit.run);
+        tip.style.display = 'block';
+        tip.style.left = Math.min(window.innerWidth - 340, e.clientX + 14) + 'px';
+        tip.style.top = Math.min(window.innerHeight - 260, Math.max(10, e.clientY - 20)) + 'px';
+      } else {
+        canvas.style.cursor = 'grab';
+        tip.style.display = 'none';
+      }
+    });
+    canvas.addEventListener('pointerup', e => {
+      if (!dragging) return;
+      dragging = false;
+      if (!moved) {
+        const r = canvas.getBoundingClientRect();
+        const hit = hitAt(e.clientX - r.left, e.clientY - r.top);
+        if (hit) {
+          tip.style.display = 'none';
+          const rid = hit.run.run_id;
+          if (e.shiftKey || e.altKey) {
+            if (!state.mapPinA || (state.mapPinA && state.mapPinB)) { state.mapPinA = rid; state.mapPinB = null; }
+            else if (state.mapPinA !== rid) state.mapPinB = rid;
+            renderPinBar();
+            drawScatter3D();
+          } else {
+            showRunModalById(rid);
+          }
+        }
+      }
+    });
+    canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      state.zoom3d = Math.max(0.55, Math.min(2.2, state.zoom3d * (e.deltaY < 0 ? 1.1 : 0.91)));
+      drawScatter3D();
+    }, { passive: false });
+  }
+
+  // Banner & Legend
+  const presetMeta = state.activeMapPreset ? MAP_PRESETS[state.activeMapPreset] : null;
+  const dropped = runs.length - rawPts.length;
+  let banner = `<span><b>3D Cube:</b> showing <b>${rawPts.length}</b> runs</span>
+    <span>3D Pareto ★: <b>${frontSet.size}</b></span>`;
+  if (presetMeta && presetMeta.desc) banner += `<span style="color:var(--brand-blue);font-weight:600;">· ${esc(presetMeta.desc)}</span>`;
+  if (dropped > 0) banner += `<span style="color:var(--v-concentrated);"><b>${dropped}</b> hidden (missing X/Y/Z)</span>`;
+  $('map-summary-banner').innerHTML = banner;
+
+  let legendHtml = '';
+  if (state.mapColor === 'verdict') {
+    legendHtml += Object.entries(VCOLOR).filter(([k]) => state.verdictsOn.has(k)).map(([k, c]) =>
+      `<span><span class="map-dot-sample" style="background:${c}"></span>${k}</span>`).join('');
+  } else if (isCont) {
+    legendHtml += `<span>Color (${esc(state.mapColor)}): ${num(cMin, 2)}
+      <span style="display:inline-block;width:72px;height:9px;border-radius:4px;vertical-align:middle;margin:0 4px;background:linear-gradient(90deg,#3b0f70,#8c2981,#de4968,#fe9f6d,#fcfdbf);"></span>
+      ${num(cMax, 2)}</span>`;
+  } else {
+    const pal = CAT_PALETTE[state.mapColor] || {};
+    const cats = [...new Set(validRuns.map(getCat))].sort();
+    legendHtml += cats.map(c => `<span><span class="map-dot-sample" style="background:${pal[c] || '#64748b'}"></span>${esc(c)}</span>`).join('');
+  }
+  legendHtml += `<span style="margin-left:8px;font-weight:650;">★ = 3D Pareto non-dominated</span>`;
+  $('map-legend').innerHTML = legendHtml;
+  renderPinBar();
+}
+
+// ----------------------------------------------------------------------------- BEST MODELS SHORTLIST
+function renderBestModelsShortlist() {
+  const crit = RANK_CRITERIA[state.rankCriterion] || RANK_CRITERIA.clean_true_hop_circles;
+  const grid = $('best-models-grid');
+  if (!grid) return;
+  const eligible = DATA.runs
+    .filter(r => passesGlobalFilters(r) && matchSearch(r) && r.verdict !== 'pilot' && r.verdict !== 'incomplete')
+    .map(r => ({ run: r, score: crit.get(r) }))
+    .filter(x => x.score != null && Number.isFinite(x.score))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 8);
+
+  if (!eligible.length) {
+    grid.innerHTML = '<div class="constants-card">No eligible runs match current filters for this ranking metric.</div>';
+    return;
+  }
+  grid.innerHTML = eligible.map(({ run: r, score }, idx) => {
+    const s = STOP(r), mc = MEDCHEM(r), c3 = COMMON3D(r), lead = r.lead || {}, leadSvg = MOL_SVG(lead);
+    const rank = idx + 1;
+    const medalCls = rank <= 5 ? `m${rank}` : 'm5';
+    return `<div class="model-card${state.highlightBlackAnchor && r.isBaselineAnchor ? ' is-baseline-anchor' : ''}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap;">
+        <span style="display:flex;gap:5px;align-items:center;">
+          <span class="medal ${medalCls}">#${rank}</span>
+          <span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>
+          ${r.frontier ? '<span class="star" title="Pareto frontier">★</span>' : ''}
+          ${c3.common_rocs_mean != null ? `<span class="c3d-pill">3D ${num(c3.common_rocs_mean, 3)}</span>` : ''}
+        </span>
+        <span style="display:flex;gap:4px;">
+          <button type="button" class="btn sm" onclick="showRunModalById('${esc(r.run_id)}')">Inspect</button>
+          <button type="button" class="btn sm" onclick="compareRun('${esc(r.run_id)}')">Compare</button>
+        </span>
+      </div>
+      <h3 title="${esc(r.run_id)}">${esc(r.run_id)}</h3>
+      <div class="m-cfg">${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)} · ${esc(r.factors.geometry)} · ${esc(r.factors.budget)} · ${esc(r.factors.color)}${r.factors.dissim && r.factors.dissim !== 'off' ? ' · ' + esc(r.factors.dissim) : ''}</div>
+      <div class="m-kpis">
+        <div class="m-kpi"><span>${esc(crit.label.split(' ')[0])}</span><b>${esc(crit.fmt(score))}</b></div>
+        <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_circles ?? '—'}</b></div>
+        <div class="m-kpi"><span>Gate-0 / B</span><b>${mc.clean_pct != null ? num(mc.clean_pct, 0) + '%' : '—'} / ${mc.true_hop_pct != null ? num(mc.true_hop_pct, 0) + '%' : '—'}</b></div>
+        <div class="m-kpi"><span>ROCS / Des</span><b>${num(s.rocs_median, 2)} / ${num(s.desired_ratio, 2)}</b></div>
+      </div>
+      ${leadSvg ? `<div class="mol-lead">${leadSvg}<div style="font-size:10px;color:var(--text-muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${lead.hop_class ? `<span class="hop-badge hop-${lead.hop_class.toLowerCase()}">Class ${esc(lead.hop_class)}</span> ` : ''}ROCS <b>${num(lead.rocs, 3)}</b>${lead.qed != null ? ` · QED ${num(lead.qed, 2)}` : ''}${lead.sa != null ? ` · SA ${num(lead.sa, 2)}` : ''}</div></div>` : ''}
+    </div>`;
+  }).join('');
 }
 
 function locateOnMap(runId) {
   state.searchQuery = runId;
   if ($('search')) $('search').value = runId;
-  const tab = document.querySelector('.nav-tab[data-view="view-map"]');
+  const tab = document.querySelector('.nav-tab[data-view="view-models"]');
   if (tab) tab.click();
 }
 
@@ -2809,341 +3196,323 @@ function comparePair(idA, idB) {
   if (tab) tab.click();
 }
 
-function showArrowsOnMap(axis) {
-  state.mapPairBy = axis;
-  const tab = document.querySelector('.nav-tab[data-view="view-map"]');
-  if (tab) tab.click();
+// ----------------------------------------------------------------------------- HYPERPARAMETER TRENDS (CONTROLLED MATCHED-PAIR)
+const TREND_FACTORS = [
+  { key: 'include_qed', label: 'Objective (QED)', get: r => (r.axes || {}).include_qed ? '+QED' : 'SA+ROCS', order: ['SA+ROCS', '+QED'] },
+  { key: 'minimize', label: 'Minimization (MMFF94s)', get: r => (r.axes || {}).minimize ? 'opt' : 'raw', order: ['raw', 'opt'] },
+  { key: 'epsilon', label: 'Exploration ε', get: r => (r.axes || {}).epsilon == null ? '—' : String((r.axes || {}).epsilon), order: ['0', '0.02', '0.05', '0.1', '0.15', '0.2'] },
+  { key: 'reward', label: 'Reward Scheme', get: r => (r.factors || {}).reward || '—', order: ['WS', 'PRCD', 'PRTD (min)', 'PRTD (mean)', 'PRTD (mutual)', 'HARR'] },
+  { key: 'reference_conformers', label: 'Ref Conformers K', get: r => (r.axes || {}).reference_conformers == null ? '—' : `K=${(r.axes || {}).reference_conformers}`, order: ['K=1', 'K=4'] },
+  { key: 'max_conformers', label: 'Conformer Budget C', get: r => (r.axes || {}).max_conformers == null ? '—' : `C=${(r.axes || {}).max_conformers}`, order: ['C=10', 'C=20', 'C=30'] },
+  { key: 'color_ff', label: 'Colour Force Field', get: r => String((r.axes || {}).color_ff || 'default'), order: ['default', 'fdef', 'oe_mills_dean'] },
+  { key: 'alignment_shape_weight', label: 'Align Shape Weight w', get: r => String((r.axes || {}).alignment_shape_weight ?? 0.5), order: ['0.1', '0.2', '0.3', '0.4', '0.5'] },
+  { key: 'cs_ratio', label: 'ROCS C:S Weight Ratio', get: r => {
+      const cw = (r.axes || {}).rocs_color_weight ?? 1, sw = (r.axes || {}).rocs_shape_weight ?? 1;
+      return `${Number(cw)}:${Number(sw)}`;
+    }, order: ['1:1', '1.2:0.8', '1.4:0.6'] },
+  { key: 'rocs_color_alpha', label: 'ROCS Colour Tversky α', get: r => String(Number((r.axes || {}).rocs_color_alpha ?? 1)), order: ['0.5', '0.7', '1'] },
+  { key: 'dissim', label: '2D Dissim · β', get: r => (r.factors || {}).dissim || 'off', order: ['off'] },
+];
+
+const HM_FACTORS = [
+  ...TREND_FACTORS,
+  { key: 'geometry', label: 'Geometry (K · opt/raw)', get: r => (r.factors || {}).geometry || '—', order: ['K1 · raw', 'K1 · opt', 'K4 · raw', 'K4 · opt'] },
+];
+
+function _orderedLevels(vals, preferred) {
+  const present = [...new Set(vals)];
+  const out = (preferred || []).filter(v => present.includes(v));
+  present.filter(v => !out.includes(v)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).forEach(v => out.push(v));
+  return out;
 }
 
-// ----------------------------------------------------------------------------- HIGHLIGHTS & FRONTIERS VIEW
-function renderHighlights() {
-  const crit = RANK_CRITERIA[state.rankCriterion] || RANK_CRITERIA.desired;
-  const filteredRuns = DATA.runs.filter(r => passesGlobalFilters(r));
-
-  document.querySelectorAll('.frontier-mode-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.fmode === state.frontierMode);
-    btn.onclick = () => { state.frontierMode = btn.dataset.fmode; renderHighlights(); };
-  });
-
-  // 1. Dual-Family Executive Podium
-  const renderPodiumCol = (famKey, title) => {
-    const famRuns = filteredRuns.filter(r => r.family_key === famKey && r.verdict !== 'pilot' && r.verdict !== 'incomplete');
-    const normBounds = getter => {
-      const vals = famRuns.map(getter).filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b);
-      if (!vals.length) return [0, 1];
-      const lo = vals[Math.floor(vals.length * 0.05)], hi = vals[Math.min(vals.length - 1, Math.ceil(vals.length * 0.95))];
-      return [lo, hi > lo ? hi : lo + 1];
-    };
-    const bDes = normBounds(r => STOP(r).desired_ratio);
-    const bCirc = normBounds(r => STOPDIV(r).circles_desired);
-    const bEdy = normBounds(EDY);
-    const bScaf = normBounds(r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null);
-    const bRocs = normBounds(r => STOP(r).rocs_median);
-    const pct = (v, [lo, hi]) => v == null ? 0 : Math.max(4, Math.min(100, (v - lo) / (hi - lo) * 100));
-
-    const podium = famRuns.filter(r => r.rank && r.rank <= 5).sort((a, b) => a.rank - b.rank);
-    const cardsHtml = podium.map(r => {
-      const s = STOP(r), div = STOPDIV(r), lead = r.lead || {}, leadSvg = MOL_SVG(lead);
-      const scafLog = div.effective_scaffolds ? Math.log10(Math.max(div.effective_scaffolds, 1)) : null;
-      const clsAnchor = state.highlightBlackAnchor && r.isBaselineAnchor ? ' is-baseline-anchor' : '';
-      const otherTop5 = Object.entries(r.criteriaRanks || {})
-        .filter(([ck, rk]) => ck !== state.rankCriterion && rk <= 5)
-        .map(([ck, rk]) => `<span class="crit-rank-pill">${esc((RANK_CRITERIA[ck] || {}).label || ck)} #${rk}</span>`)
-        .join(' ');
-      return `<div class="frontier-card${clsAnchor}" style="margin-bottom:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
-          <span style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
-            <span class="medal m${r.rank}">#${r.rank}</span>
-            <span class="verdict-pill vp-${r.verdict}">${r.verdict}</span>
-            ${r.frontier ? '<span class="star">★ frontier</span>' : ''}
-          </span>
-          <span style="display:flex;gap:4px;">
-            <button class="btn sm" onclick="showRunModalById('${r.run_id}')">Inspect</button>
-            <button class="btn sm" onclick="locateOnMap('${r.run_id}')">Map</button>
-          </span>
-        </div>
-        <h3>${esc(r.run_id)}</h3>
-        <div class="meta">${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)} · ${esc(r.factors.geometry)} · ${esc(r.factors.budget)} · ${esc(r.factors.color)}
-          · <b>${esc(crit.label)}: ${esc(crit.fmt(r.rankScore))}</b></div>
-        ${otherTop5 ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">${otherTop5}</div>` : ''}
-        <div class="bullet-row"><span>desired</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(s.desired_ratio, bDes)}%;background:#16a34a"></div></div><b>${num(s.desired_ratio, 3)}</b></div>
-        <div class="bullet-row"><span>#circ(des)</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(div.circles_desired, bCirc)}%;background:#0d9488"></div></div><b>${div.circles_desired != null ? Math.round(div.circles_desired).toLocaleString() : '—'}</b></div>
-        <div class="bullet-row"><span>EDY</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(EDY(r), bEdy)}%;background:#2563eb"></div></div><b>${num(EDY(r), 3)}</b></div>
-        <div class="bullet-row"><span>eff.scaf</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(scafLog, bScaf)}%;background:#0ea5e9"></div></div><b>${div.effective_scaffolds ? Math.round(div.effective_scaffolds).toLocaleString() : '—'}</b></div>
-        <div class="bullet-row"><span>ROCS med</span><div class="bullet-track"><div class="bullet-fill" style="width:${pct(s.rocs_median, bRocs)}%;background:#9333ea"></div></div><b>${num(s.rocs_median, 3)}</b></div>
-        ${leadSvg ? `<div class="mol-lead">${leadSvg}<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">${lead.hop_class ? `<span class="hop-badge hop-${lead.hop_class.toLowerCase()}">Class ${esc(lead.hop_class)}</span> ` : ''}ROCS <b>${num(lead.rocs)}</b>${lead.common_rocs != null ? ` · <span class="c3d-pill">3D ${num(lead.common_rocs)}</span>` : ''}${lead.qed != null ? ` · QED ${num(lead.qed, 2)}` : ''}${lead.sa != null ? ` · SA ${num(lead.sa, 2)}` : ''}<br>${esc(lead.smiles)}</div></div>` : ''}
-      </div>`;
-    }).join('') || '<div class="dim">No ranked runs match current filters.</div>';
-    return `<div class="podium-col"><h3><span>${esc(title)}</span><small style="color:var(--text-muted);font-weight:600;">n=${famRuns.length}</small></h3>${cardsHtml}</div>`;
-  };
-  $('podium-grid').innerHTML = renderPodiumCol('rocs', 'SA + ROCS') + renderPodiumCol('qed', 'SA + ROCS + QED');
-
-  // 1b. Top #1-#5 Enumerated Per Criterion (from currently filtered runs)
-  const critGrid = $('criteria-top5-grid');
-  if (critGrid) {
-    const renderFamList = (entries, critSpec) => {
-      if (!entries || !entries.length) return '<div class="dim" style="font-size:10.5px;">No eligible runs</div>';
-      return entries.map(({ rank, run, score }) => `
-        <div class="crit-row" onclick="showRunModalById('${run.run_id}')" title="${esc(run.run_id)} · ${esc(run.factors.reward)} ε=${esc(run.factors.epsilon)}">
-          <span class="medal m${rank}">#${rank}</span>
-          <span class="crit-run">${esc(run.label)}</span>
-          <span class="crit-val">${esc(critSpec.fmt(score))}</span>
-        </div>`).join('');
-    };
-    critGrid.innerHTML = Object.entries(RANK_CRITERIA).map(([ck, critSpec]) => {
-      const famData = (state.top5ByCriterion || {})[ck] || {};
-      const isAct = ck === state.rankCriterion;
-      return `<div class="crit-card${isAct ? ' active-crit' : ''}">
-        <h3>
-          <span>${esc(critSpec.label)}</span>
-          <button class="btn sm${isAct ? ' active' : ''}" onclick="$('rank-criterion').value='${ck}';$('rank-criterion').onchange();">${isAct ? 'Active' : 'Use'}</button>
-        </h3>
-        <div class="crit-fam-grid">
-          <div><div class="crit-fam-title">SA + ROCS</div>${renderFamList(famData.rocs, critSpec)}</div>
-          <div><div class="crit-fam-title">SA + ROCS + QED</div>${renderFamList(famData.qed, critSpec)}</div>
-        </div>
-      </div>`;
-    }).join('');
+function renderTrends() {
+  const mSel = $('trend-metric-select'), chkAll = $('chk-trend-include-all');
+  if (mSel) {
+    mSel.value = state.trendMetric;
+    mSel.onchange = () => { state.trendMetric = mSel.value; renderTrends(); };
+  }
+  if (chkAll) {
+    chkAll.checked = state.trendIncludeAll;
+    chkAll.onchange = () => { state.trendIncludeAll = chkAll.checked; renderTrends(); };
   }
 
-  // 2. Interactive Dual-Frontier SVG Charts
-  const renderFrontierChart = (famKey, title) => {
-    const famRuns = filteredRuns.filter(r => r.family_key === famKey && r.verdict !== 'pilot' && r.verdict !== 'incomplete');
-    const mode = state.frontierMode || 'breadth';
-    const xGet = mode === 'unique'
-      ? r => STOP(r).unique_ratio
-      : (mode === 'clean_hop' ? r => MEDCHEM(r).clean_true_hop_circles : r => STOPDIV(r).effective_scaffolds);
-    const yGet = mode === 'rocs'
-      ? r => STOP(r).rocs_median
-      : (mode === 'clean_hop' ? r => MEDCHEM(r).true_hop_rocs_max : r => STOP(r).desired_ratio);
-    const isLogX = mode !== 'unique' && mode !== 'clean_hop';
-    const pts = famRuns.map(r => ({ run: r, xv: xGet(r), yv: yGet(r) })).filter(p => p.xv != null && p.yv != null);
-    const W = 500, H = 265, m = { l: 48, r: 16, t: 24, b: 36 };
-    if (!pts.length) return `<div class="podium-col"><h3>${esc(title)}</h3><div class="dim">No scored points.</div></div>`;
+  const metricSpec = MAP_FIELDS[state.trendMetric] || MAP_FIELDS.clean_true_hop_circles;
+  const lowerBetter = metricSpec.dir === 'min';
 
-    const sx = v => isLogX ? Math.log10(Math.max(v, 1)) : v;
-    const xVals = pts.map(p => p.xv);
-    const xMin = isLogX ? Math.max(1, Math.min(...xVals) * 0.75) : 0;
-    const xMax = isLogX ? Math.max(4000, Math.max(...xVals) * 1.15) : (mode === 'clean_hop' ? Math.max(50, Math.max(...xVals) * 1.08) : 1);
-    const yVals = pts.map(p => p.yv);
-    const yMin = (mode === 'rocs' || mode === 'clean_hop') ? Math.max(0, Math.min(...yVals) - 0.04) : 0;
-    const yMax = (mode === 'rocs' || mode === 'clean_hop') ? Math.max(...yVals) + 0.04 : 1;
-    const X = v => m.l + (sx(v) - sx(xMin)) / (sx(xMax) - sx(xMin) || 1) * (W - m.l - m.r);
+  // Use global filters (except optionally include collapsed/unlearned so ε=0 collapse is visible!)
+  const pool = DATA.runs.filter(r => {
+    if (r.verdict === 'pilot' || r.verdict === 'incomplete') return false;
+    return passesGlobalFilters(r, { ignoreVerdict: state.trendIncludeAll });
+  });
+  const scoredPool = pool.filter(r => {
+    const v = metricSpec.get(r);
+    return v != null && Number.isFinite(Number(v));
+  });
+  if ($('trend-scope-note')) {
+    $('trend-scope-note').innerHTML = `Analyzing <b>${scoredPool.length}</b> full-scale runs (${state.globalFamily === 'both' ? 'All families' : (state.globalFamily === 'qed' ? '+QED' : 'SA+ROCS')}${state.trendIncludeAll ? ' · incl. collapsed' : ''})`;
+  }
+
+  // Helper: compute exact matched strata for one factor
+  const analyzeFactor = factor => {
+    // When globalFamily != 'both', ignore include_qed in strata only if factor === 'include_qed'
+    const basePool = factor.key === 'include_qed'
+      ? DATA.runs.filter(r => r.verdict !== 'pilot' && r.verdict !== 'incomplete' && passesGlobalFilters(r, { ignoreFamily: true, ignoreVerdict: state.trendIncludeAll }) && metricSpec.get(r) != null)
+      : scoredPool;
+    const otherFactors = TREND_FACTORS.filter(f => f.key !== factor.key);
+    const strataMap = new Map();
+    basePool.forEach(r => {
+      const sig = otherFactors.map(f => f.get(r)).join(' · ');
+      if (!strataMap.has(sig)) strataMap.set(sig, []);
+      strataMap.get(sig).push(r);
+    });
+
+    const strata = [];
+    strataMap.forEach((runsInStratum, sig) => {
+      const byLevel = new Map();
+      runsInStratum.forEach(r => {
+        const lv = factor.get(r);
+        if (!byLevel.has(lv)) byLevel.set(lv, []);
+        byLevel.get(lv).push(r);
+      });
+      if (byLevel.size < 2) return;
+      const levelStats = new Map();
+      byLevel.forEach((rlist, lv) => {
+        const vals = rlist.map(r => Number(metricSpec.get(r))).filter(Number.isFinite);
+        const bestRun = rlist.slice().sort((a, b) => (Number(metricSpec.get(b)) - Number(metricSpec.get(a))) * (lowerBetter ? -1 : 1))[0];
+        levelStats.set(lv, { med: _median(vals), n: rlist.length, col: rlist.filter(r => r.verdict === 'collapsed').length, repRun: bestRun });
+      });
+      strata.push({ sig, levelStats });
+    });
+
+    const allLevels = _orderedLevels(basePool.map(r => factor.get(r)), factor.order);
+    const levelMedians = new Map();
+    allLevels.forEach(lv => {
+      const vals = strata.map(st => st.levelStats.get(lv)).filter(Boolean).map(x => x.med);
+      if (vals.length) levelMedians.set(lv, _median(vals));
+    });
+    const rankedLevels = Array.from(levelMedians.entries())
+      .sort((a, b) => lowerBetter ? a[1] - b[1] : b[1] - a[1]);
+    const bestLv = rankedLevels.length ? rankedLevels[0][0] : null;
+    const worstLv = rankedLevels.length > 1 ? rankedLevels[rankedLevels.length - 1][0] : null;
+
+    // Pairwise delta across matched strata containing both worstLv and bestLv (or adjacent endpoints)
+    const deltas = [];
+    let wins = 0;
+    const pairs = [];
+    strata.forEach(st => {
+      const lvsPresent = allLevels.filter(lv => st.levelStats.has(lv));
+      if (lvsPresent.length < 2) return;
+      const aLv = (worstLv && st.levelStats.has(worstLv) && bestLv && st.levelStats.has(bestLv)) ? worstLv : lvsPresent[0];
+      const bLv = (worstLv && st.levelStats.has(worstLv) && bestLv && st.levelStats.has(bestLv)) ? bestLv : lvsPresent[lvsPresent.length - 1];
+      if (aLv === bLv) return;
+      const sa = st.levelStats.get(aLv), sb = st.levelStats.get(bLv);
+      const d = sb.med - sa.med;
+      deltas.push(d);
+      if ((lowerBetter && d < 0) || (!lowerBetter && d > 0)) wins++;
+      pairs.push({ sig: st.sig, aLv, bLv, aVal: sa.med, bVal: sb.med, delta: d, runA: sa.repRun, runB: sb.repRun });
+    });
+
+    const medDelta = _median(deltas);
+    const winRate = deltas.length ? (100 * wins / deltas.length) : null;
+    return { factor, strata, allLevels, levelMedians, bestLv, worstLv, medDelta, winRate, nStrata: strata.length, pairs };
+  };
+
+  const results = TREND_FACTORS.map(analyzeFactor).filter(res => res.nStrata > 0);
+  results.sort((a, b) => Math.abs(b.medDelta || 0) - Math.abs(a.medDelta || 0));
+  if (!results.some(r => r.factor.key === state.trendSelectedFactor) && results.length) {
+    state.trendSelectedFactor = results[0].factor.key;
+  }
+
+  // Panel A: Factor Effect Leaderboard
+  const maxAbs = Math.max(1e-6, ...results.map(r => Math.abs(r.medDelta || 0)));
+  const prec = metricSpec.prec != null ? metricSpec.prec : 2;
+  $('trend-factor-table').innerHTML = results.length ? `
+    <div class="scroll"><table class="data">
+      <thead><tr><th>Hyperparameter</th><th>Best vs Baseline</th><th class="num">Strata</th><th class="num">Med Δ</th><th class="num">Win %</th></tr></thead>
+      <tbody>${results.map(res => {
+        const isAct = res.factor.key === state.trendSelectedFactor;
+        const pctW = Math.max(4, Math.min(100, Math.abs(res.medDelta || 0) / maxAbs * 100));
+        const good = (lowerBetter ? (res.medDelta || 0) < 0 : (res.medDelta || 0) > 0);
+        const col = good ? '#10b981' : '#f43f5e';
+        const dStr = res.medDelta != null ? `${res.medDelta >= 0 ? '+' : ''}${num(res.medDelta, prec)}` : '—';
+        return `<tr class="factor-row${isAct ? ' active' : ''}" data-tfactor="${esc(res.factor.key)}">
+          <td><b>${esc(res.factor.label)}</b></td>
+          <td style="font-size:11px;color:var(--text-muted);">${esc(res.worstLv || '—')} → <b style="color:var(--text-main);">${esc(res.bestLv || '—')}</b></td>
+          <td class="num">${res.nStrata}</td>
+          <td class="num"><div class="delta-bar-wrap"><div class="delta-bar-track"><div class="delta-bar-fill" style="width:${pctW}%;background:${col};"></div></div><b style="color:${col};min-width:48px;text-align:right;">${dStr}</b></div></td>
+          <td class="num">${res.winRate != null ? num(res.winRate, 0) + '%' : '—'}</td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table></div>` : '<p class="dim">No matched strata available under current filters.</p>';
+
+  $('trend-factor-table').querySelectorAll('[data-tfactor]').forEach(tr => {
+    tr.onclick = () => { state.trendSelectedFactor = tr.dataset.tfactor; renderTrends(); };
+  });
+
+  // Panel B: Slopegraph SVG + Pairs Table for selected factor
+  const activeRes = results.find(r => r.factor.key === state.trendSelectedFactor);
+  if (activeRes) {
+    $('trend-slope-title').innerHTML = `<span>📉 ${esc(activeRes.factor.label)} → ${esc(metricSpec.short)}</span>
+      <small style="font-size:11px;color:var(--text-muted);font-weight:normal;">${activeRes.nStrata} matched strata · click any line/pair to open in Compare</small>`;
+    const lvs = activeRes.allLevels.filter(lv => activeRes.strata.some(st => st.levelStats.has(lv)));
+    const allVals = activeRes.strata.flatMap(st => lvs.map(lv => st.levelStats.get(lv)).filter(Boolean).map(x => x.med));
+    const W = 560, H = 260, m = { l: 58, r: 58, t: 22, b: 44 };
+    const yLo = Math.min(...allVals), yHi = Math.max(...allVals);
+    const yPad = (yHi - yLo) * 0.08 || 0.5;
+    const yMin = yLo - yPad, yMax = yHi + yPad;
+    const X = i => m.l + (lvs.length <= 1 ? (W - m.l - m.r) / 2 : i / (lvs.length - 1) * (W - m.l - m.r));
     const Y = v => H - m.b - (v - yMin) / (yMax - yMin || 1) * (H - m.t - m.b);
 
-    const front = _computePareto2D(pts, p => p.xv, p => p.yv, 'max', 'max').sort((a, b) => X(a.xv) - X(b.xv));
-    const frontSet = new Set(front.map(p => p.run.run_id));
-
-    let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;">`;
-    svg += `<text x="${(m.l + W - m.r) / 2}" y="15" text-anchor="middle" font-size="11.5" font-weight="750" fill="var(--text-main)">${esc(title)} (Pareto n=${front.length})</text>`;
-
-    // Iso-EDY curves in breadth mode
-    if (mode === 'breadth') {
-      [0.05, 0.15, 0.30].forEach(level => {
-        const coords = [];
-        for (let i = 0; i <= 40; i++) {
-          const lx = sx(xMin) + (sx(xMax) - sx(xMin)) * i / 40;
-          const scaf = Math.pow(10, lx);
-          const des = (level * 5000) / Math.max(scaf, 1);
-          if (des >= 0 && des <= 1) coords.push(`${X(scaf)},${Y(des)}`);
-        }
-        if (coords.length > 1) {
-          svg += `<polyline points="${coords.join(' ')}" fill="none" stroke="var(--text-soft)" stroke-width="1" stroke-dasharray="3 3" opacity="0.5"/>`;
-        }
-      });
-    }
+    let svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:var(--bg-page);border:1px solid var(--border-subtle);border-radius:8px;">`;
     [0, 0.25, 0.5, 0.75, 1].forEach(t => {
-      const yv = yMin + (yMax - yMin) * t;
-      svg += `<line x1="${m.l}" y1="${Y(yv)}" x2="${W - m.r}" y2="${Y(yv)}" stroke="var(--border-subtle)"/>
-        <text x="${m.l - 5}" y="${Y(yv) + 3}" text-anchor="end" font-size="9" fill="var(--text-soft)">${yv.toFixed(2)}</text>`;
+      const v = yMin + (yMax - yMin) * t;
+      svg += `<line x1="${m.l}" y1="${Y(v)}" x2="${W - m.r}" y2="${Y(v)}" stroke="var(--border-subtle)"/>`;
+      svg += `<text x="${m.l - 6}" y="${Y(v) + 3}" text-anchor="end" font-size="9" fill="var(--text-soft)">${num(v, prec)}</text>`;
     });
-    if (isLogX) {
-      [10, 50, 200, 1000, 3000].filter(v => v >= xMin && v <= xMax).forEach(v => {
-        svg += `<line x1="${X(v)}" y1="${m.t}" x2="${X(v)}" y2="${H - m.b}" stroke="var(--border-subtle)"/>
-          <text x="${X(v)}" y="${H - m.b + 13}" text-anchor="middle" font-size="9" fill="var(--text-soft)">${v >= 1000 ? (v / 1000) + 'k' : v}</text>`;
-      });
-    } else if (mode === 'clean_hop') {
-      [0, 0.25, 0.5, 0.75, 1].forEach(t => {
-        const v = Math.round(xMin + (xMax - xMin) * t);
-        svg += `<line x1="${X(v)}" y1="${m.t}" x2="${X(v)}" y2="${H - m.b}" stroke="var(--border-subtle)"/>
-          <text x="${X(v)}" y="${H - m.b + 13}" text-anchor="middle" font-size="9" fill="var(--text-soft)">${v}</text>`;
-      });
-    } else {
-      [0, 0.35, 0.70, 1.0].forEach(v => {
-        svg += `<line x1="${X(v)}" y1="${m.t}" x2="${X(v)}" y2="${H - m.b}" stroke="var(--border-subtle)"/>
-          <text x="${X(v)}" y="${H - m.b + 13}" text-anchor="middle" font-size="9" fill="var(--text-soft)">${v.toFixed(2)}</text>`;
-      });
-    }
-    svg += `<text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--text-muted)">${mode === 'unique' ? 'Uniqueness Ratio' : (mode === 'clean_hop' ? '#Clean True-Hop Circles@0.30' : 'Effective Scaffolds (log)')}</text>`;
 
-    if (front.length > 1) {
-      let d = `M ${X(front[0].xv)},${Y(front[0].yv)}`;
-      for (let i = 0; i < front.length - 1; i++) {
-        d += ` L ${X(front[i].xv)},${Y(front[i + 1].yv)} L ${X(front[i + 1].xv)},${Y(front[i + 1].yv)}`;
+    // Individual matched strata trajectories
+    activeRes.strata.forEach(st => {
+      const pts = [];
+      let firstRun = null, lastRun = null;
+      lvs.forEach((lv, i) => {
+        const cell = st.levelStats.get(lv);
+        if (cell) {
+          pts.push([X(i), Y(cell.med), lv, cell.med]);
+          if (!firstRun) firstRun = cell.repRun;
+          lastRun = cell.repRun;
+        }
+      });
+      if (pts.length >= 2) {
+        const up = pts[pts.length - 1][3] >= pts[0][3];
+        const good = lowerBetter ? !up : up;
+        const clickAttr = (firstRun && lastRun && firstRun.run_id !== lastRun.run_id)
+          ? `onclick="comparePair('${esc(firstRun.run_id)}','${esc(lastRun.run_id)}')" style="cursor:pointer;"`
+          : '';
+        svg += `<polyline points="${pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}" fill="none" stroke="${good ? '#10b981' : '#f43f5e'}" stroke-width="1.35" opacity="0.34" ${clickAttr}>
+          <title>Stratum: ${esc(st.sig)}\n${pts.map(p => `${p[2]}=${num(p[3], prec)}`).join(' → ')}\nClick to compare endpoints</title></polyline>`;
       }
-      svg += `<path d="${d}" fill="none" stroke="${famKey === 'qed' ? '#d97706' : '#2563eb'}" stroke-width="2" stroke-dasharray="5 3" opacity="0.8"/>`;
+    });
+
+    // Per-level IQR band + bold median line
+    const medPts = [], q25Pts = [], q75Pts = [];
+    lvs.forEach((lv, i) => {
+      const cells = activeRes.strata.map(st => st.levelStats.get(lv)).filter(Boolean);
+      const q = _quantiles(cells.map(c => c.med));
+      const nRuns = cells.reduce((acc, c) => acc + c.n, 0);
+      const nCol = cells.reduce((acc, c) => acc + c.col, 0);
+      const colPct = nRuns ? Math.round(100 * nCol / nRuns) : 0;
+      if (q) {
+        medPts.push([X(i), Y(q.med), q.med]);
+        q25Pts.push([X(i), Y(q.q25)]);
+        q75Pts.push([X(i), Y(q.q75)]);
+      }
+      svg += `<line x1="${X(i)}" y1="${m.t}" x2="${X(i)}" y2="${H - m.b}" stroke="var(--border-subtle)" stroke-dasharray="2 3"/>`;
+      svg += `<text x="${X(i)}" y="${H - m.b + 14}" text-anchor="middle" font-size="10.5" font-weight="750" fill="var(--text-main)">${esc(lv)}</text>`;
+      svg += `<text x="${X(i)}" y="${H - m.b + 26}" text-anchor="middle" font-size="8.5" fill="${colPct >= 25 ? '#dc2626' : 'var(--text-soft)'}">n=${cells.length}${colPct > 0 ? ` · ${colPct}% col` : ''}</text>`;
+    });
+    if (q25Pts.length >= 2) {
+      const poly = q75Pts.concat(q25Pts.slice().reverse()).map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      svg += `<polygon points="${poly}" fill="var(--brand-blue)" opacity="0.14"/>`;
     }
-    pts.forEach(({ run: r, xv, yv }) => {
-      const isF = frontSet.has(r.run_id);
-      const isAnchor = state.highlightBlackAnchor && r.isBaselineAnchor;
-      const isGray = state.highlightGrayLow && !!r.beatenByOne && !isF && !isAnchor;
-      svg += `<circle cx="${X(xv)}" cy="${Y(yv)}" r="${isF || isAnchor ? 5.2 : 3.2}" fill="${VCOLOR[r.verdict] || '#94a3b8'}"
-        fill-opacity="${isGray ? 0.25 : 0.88}" stroke="${isAnchor ? '#000000' : (isF ? '#f59e0b' : '#ffffff')}"
-        stroke-width="${isAnchor ? 2.6 : (isF ? 2 : 0.7)}" style="cursor:pointer;" onclick="showRunModalById('${r.run_id}')">
-        <title>${esc(r.run_id)} (${r.verdict}) · x=${num(xv, 2)}, y=${num(yv, 3)}</title></circle>`;
+    if (medPts.length >= 2) {
+      svg += `<polyline points="${medPts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}" fill="none" stroke="var(--brand-blue)" stroke-width="3"/>`;
+    }
+    medPts.forEach(([px, py, mv]) => {
+      svg += `<circle cx="${px}" cy="${py}" r="5" fill="var(--brand-blue)" stroke="#fff" stroke-width="1.6"><title>Matched median: ${num(mv, prec)}</title></circle>`;
+      svg += `<text x="${px}" y="${py - 9}" text-anchor="middle" font-size="9.5" font-weight="800" fill="var(--text-main)">${num(mv, prec)}</text>`;
     });
     svg += `</svg>`;
-    return `<div class="podium-col">${svg}</div>`;
-  };
-  $('frontier-charts').innerHTML = renderFrontierChart('rocs', 'SA + ROCS Frontier') + renderFrontierChart('qed', 'SA + ROCS + QED Frontier');
+    $('trend-slope-svg').innerHTML = svg;
 
-  // Frontier Champions Grid
-  const frontierRuns = filteredRuns.filter(r => r.frontier && !r.rank)
-    .sort((a, b) => (crit.get(b) ?? -Infinity) - (crit.get(a) ?? -Infinity));
-  $('frontier-cards').innerHTML = frontierRuns.map(r => {
-    const s = STOP(r), lead = r.lead || {}, leadSvg = MOL_SVG(lead), div = STOPDIV(r), rg = ROCS_GAIN(r);
-    return `<div class="frontier-card${state.highlightBlackAnchor && r.isBaselineAnchor ? ' is-baseline-anchor' : ''}">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;flex-wrap:wrap;">
-        <span style="display:flex;gap:5px;align-items:center;">
-          <span class="verdict-pill vp-${r.verdict}">${r.verdict}</span>
-          <span class="badge-pill">${r.family_key === 'qed' ? '+QED' : 'SA+ROCS'}</span>
-          <span class="star" title="Pareto frontier (desired vs unique)">★ frontier</span>
-        </span>
-        <span style="display:flex;gap:4px;">
-          <button class="btn sm" onclick="showRunModalById('${r.run_id}')">Inspect</button>
-          <button class="btn sm" onclick="locateOnMap('${r.run_id}')">Map</button>
-        </span>
-      </div>
-      <h3>${esc(r.run_id)}</h3>
-      <div class="meta">
-        ${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)} · ${esc(r.factors.geometry)} · ${esc(r.factors.budget)} · ${esc(r.factors.color)}<br>
-        desired: <b>${num(s.desired_ratio)}</b> · unique: <b>${num(s.unique_ratio)}</b> · #circ: <b>${div.circles_desired != null ? Math.round(div.circles_desired).toLocaleString() : '—'}</b> · eff.scaf: <b>${div.effective_scaffolds ? Math.round(div.effective_scaffolds).toLocaleString() : '—'}</b> · EDY: <b>${num(EDY(r), 4)}</b> · ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b>
-      </div>
-      ${leadSvg ? `<div class="mol-lead">${leadSvg}<div style="font-size:10px;color:var(--text-muted);margin-top:4px;">${lead.hop_class ? `<span class="hop-badge hop-${lead.hop_class.toLowerCase()}">Class ${esc(lead.hop_class)}</span> ` : ''}<b>Lead</b> (ROCS ${num(lead.rocs)}${lead.common_rocs != null ? `, 3D ${num(lead.common_rocs)}` : ''}${lead.qed != null ? `, QED ${num(lead.qed, 2)}` : ''}${lead.sa != null ? `, SA ${num(lead.sa, 2)}` : ''}): ${esc(lead.smiles)}</div></div>` : ''}
-    </div>`;
-  }).join('') || '<div class="dim">No additional frontier runs.</div>';
+    // Matched pairs table
+    const sortedPairs = activeRes.pairs.slice().sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 25);
+    $('trend-pairs-table').innerHTML = sortedPairs.length ? `<table class="data">
+      <thead><tr><th>Matched Background Config</th><th>Change</th><th class="num">A → B</th><th class="num">Δ</th><th></th></tr></thead>
+      <tbody>${sortedPairs.map(pr => {
+        const good = lowerBetter ? pr.delta < 0 : pr.delta > 0;
+        return `<tr>
+          <td style="font-size:10.5px;color:var(--text-muted);max-width:240px;overflow:hidden;text-overflow:ellipsis;" title="${esc(pr.sig)}">${esc(pr.sig)}</td>
+          <td>${esc(pr.aLv)} → <b>${esc(pr.bLv)}</b></td>
+          <td class="num">${num(pr.aVal, prec)} → <b>${num(pr.bVal, prec)}</b></td>
+          <td class="num ${good ? 'cell-good' : 'cell-warn'}">${pr.delta >= 0 ? '+' : ''}${num(pr.delta, prec)}</td>
+          <td><button type="button" class="btn sm" onclick="comparePair('${esc(pr.runA.run_id)}','${esc(pr.runB.run_id)}')">⚖️</button></td>
+        </tr>`;
+      }).join('')}</tbody></table>` : '';
+  } else {
+    $('trend-slope-svg').innerHTML = '<p class="dim">Select a factor on the left.</p>';
+    $('trend-pairs-table').innerHTML = '';
+  }
 
-  // 3. 1-Parameter Collapse Rescues & Factor Sensitivity (absorbing By Axis)
-  const allMatchAxes = ['include_qed', ...AXES_KEYS];
-  const rescues = [];
-  const sensitivity = AXES_KEYS.map(axis => {
-    const fixed = allMatchAxes.filter(a => a !== axis);
-    const groups = new Map();
-    filteredRuns.filter(r => r.verdict !== 'pilot' && r.verdict !== 'incomplete').forEach(r => {
-      const ax = r.axes || {};
-      const sig = fixed.map(k => String(ax[k])).join('|');
-      if (!groups.has(sig)) groups.set(sig, []);
-      groups.get(sig).push(r);
-    });
-    const dEdy = [], dDes = [];
-    groups.forEach(list => {
-      if (list.length < 2) return;
-      const edys = list.map(EDY).filter(v => v != null);
-      const dess = list.map(r => STOP(r).desired_ratio).filter(v => v != null);
-      if (edys.length >= 2) dEdy.push(Math.max(...edys) - Math.min(...edys));
-      if (dess.length >= 2) dDes.push(Math.max(...dess) - Math.min(...dess));
-      const bad = list.filter(r => r.verdict === 'collapsed' || r.verdict === 'concentrated' || r.verdict === 'unlearned');
-      const good = list.filter(r => r.verdict === 'clean').sort((a, b) => (EDY(b) ?? 0) - (EDY(a) ?? 0));
-      if (bad.length && good.length) {
-        const b = bad[0], g = good[0];
-        rescues.push({
-          axis,
-          fromVal: (b.axes || {})[axis],
-          toVal: (g.axes || {})[axis],
-          badRun: b,
-          goodRun: g,
-          deltaEdy: (EDY(g) ?? 0) - (EDY(b) ?? 0),
-          deltaDes: (STOP(g).desired_ratio ?? 0) - (STOP(b).desired_ratio ?? 0),
-        });
-      }
-    });
-    return {
-      axis,
-      pairs: dDes.length,
-      medSpanEdy: _median(dEdy) ?? 0,
-      medSpanDes: _median(dDes) ?? 0,
-    };
-  }).sort((a, b) => b.medSpanEdy - a.medSpanEdy);
+  // Panel C: 2D Hyperparameter Interaction Matrix
+  const rowSel = $('trend-hm-row'), colSel = $('trend-hm-col');
+  if (rowSel && !rowSel.options.length) {
+    const opts = HM_FACTORS.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join('');
+    rowSel.innerHTML = opts;
+    colSel.innerHTML = opts;
+  }
+  if (rowSel) {
+    rowSel.value = state.trendHmRow;
+    colSel.value = state.trendHmCol;
+    rowSel.onchange = () => { state.trendHmRow = rowSel.value; renderTrends(); };
+    colSel.onchange = () => { state.trendHmCol = colSel.value; renderTrends(); };
+  }
+  document.querySelectorAll('[data-hm]').forEach(btn => {
+    const [rk, ck] = btn.dataset.hm.split(',');
+    btn.classList.toggle('active', state.trendHmRow === rk && state.trendHmCol === ck);
+    btn.onclick = () => { state.trendHmRow = rk; state.trendHmCol = ck; renderTrends(); };
+  });
 
-  rescues.sort((a, b) => b.deltaEdy - a.deltaEdy);
-  const rescueRows = rescues.slice(0, 14).map(rc => `
-    <tr>
-      <td><b>${esc(rc.axis)}</b>: ${esc(rc.fromVal)} → <b>${esc(rc.toVal)}</b></td>
-      <td><span class="verdict-pill vp-${rc.badRun.verdict}">${rc.badRun.verdict}</span> → <span class="verdict-pill vp-clean">clean</span></td>
-      <td class="num cell-good">+${num(rc.deltaEdy, 3)}</td>
-      <td class="num">${rc.deltaDes >= 0 ? '+' : ''}${num(rc.deltaDes, 2)}</td>
-      <td>
-        <button class="btn sm" onclick="comparePair('${rc.badRun.run_id}','${rc.goodRun.run_id}')">⚖️ Compare</button>
-        <button class="btn sm" onclick="showArrowsOnMap('${rc.axis}')">🗺️ Arrows</button>
-      </td>
-    </tr>`).join('');
-  const maxSpan = Math.max(0.01, ...sensitivity.map(s => s.medSpanEdy));
-  const tornadoHtml = sensitivity.map(s => `
-    <div style="display:grid;grid-template-columns:150px 1fr 78px;align-items:center;gap:8px;margin:7px 0;font-size:11.5px;">
-      <b>${esc(s.axis)}</b>
-      <div class="bullet-track" style="height:11px;">
-        <div class="bullet-fill" style="width:${Math.max(3, s.medSpanEdy / maxSpan * 100)}%;background:var(--brand-indigo);"></div>
-      </div>
-      <span style="font-variant-numeric:tabular-nums;color:var(--text-muted);">ΔEDY ${num(s.medSpanEdy, 3)} (${s.pairs})</span>
-    </div>`).join('');
+  const rf = HM_FACTORS.find(f => f.key === state.trendHmRow) || HM_FACTORS[3];
+  const cf = HM_FACTORS.find(f => f.key === state.trendHmCol) || HM_FACTORS[2];
+  const hmPool = (rf.key === 'include_qed' || cf.key === 'include_qed')
+    ? DATA.runs.filter(r => r.verdict !== 'pilot' && r.verdict !== 'incomplete' && passesGlobalFilters(r, { ignoreFamily: true, ignoreVerdict: state.trendIncludeAll }) && metricSpec.get(r) != null)
+    : scoredPool;
+  const rLevels = _orderedLevels(hmPool.map(r => rf.get(r)), rf.order);
+  const cLevels = _orderedLevels(hmPool.map(r => cf.get(r)), cf.order);
+  const cells = new Map();
+  hmPool.forEach(r => {
+    const k = `${rf.get(r)}|||${cf.get(r)}`;
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(r);
+  });
+  const cellMeds = [];
+  cells.forEach(list => {
+    const m = _median(list.map(r => Number(metricSpec.get(r))).filter(Number.isFinite));
+    if (m != null) cellMeds.push(m);
+  });
+  const hmMin = cellMeds.length ? Math.min(...cellMeds) : 0;
+  const hmMax = cellMeds.length ? Math.max(...cellMeds) : 1;
 
-  $('rescue-diagnostics').innerHTML = `
-    <div class="podium-col">
-      <h3><span>Top 1-Parameter Collapse Rescues</span><small style="color:var(--text-muted);">${rescues.length} matched pairs</small></h3>
-      <div class="scroll"><table class="data">
-        <thead><tr><th>1-Axis Change</th><th>Transition</th><th>ΔEDY</th><th>ΔDes</th><th>Actions</th></tr></thead>
-        <tbody>${rescueRows || '<tr><td colspan="5" class="dim">No 1-axis rescues under current filters.</td></tr>'}</tbody>
-      </table></div>
-    </div>
-    <div class="podium-col">
-      <h3><span>Factor Sensitivity (Matched-Pair Median Range)</span><small style="color:var(--text-muted);">replaces By Axis</small></h3>
-      ${tornadoHtml}
-      <p style="font-size:11px;color:var(--text-muted);margin-top:10px;">Each bar measures the median matched-pair swing in EDY when changing only that axis while holding the other 7 axes fixed. Click <b>🗺️ Arrows</b> on the left to inspect trajectories in Collapse Map.</p>
-    </div>`;
-
-  // 4. Worst Collapsed Molecules + 1-Hop Rescue Badge
-  const collapsed = filteredRuns.filter(r => r.verdict === 'collapsed').sort((a, b) =>
-    ((a.arms.stop || {}).unique_ratio || 1) - ((b.arms.stop || {}).unique_ratio || 1)
-  );
-  const repeatCards = collapsed.flatMap(r => {
-    const cleanNb = getOneHopNeighbors(r).filter(nb => nb.run.verdict === 'clean')
-      .sort((a, b) => (EDY(b.run) ?? 0) - (EDY(a.run) ?? 0))[0];
-    const rescueTag = cleanNb
-      ? `<button class="rescue-badge" onclick="comparePair('${r.run_id}','${cleanNb.run.run_id}')">Rescued by ${esc(cleanNb.axis)}=${esc(cleanNb.toVal)} → ${Math.round(STOPDIV(cleanNb.run).effective_scaffolds || 0).toLocaleString()} scaf ⚖️</button>`
-      : '';
-    return (r.repeats || []).slice(0, 2).map(m => `
-      <div class="collapsed-mol-card">
-        ${MOL_SVG(m)}
-        <div class="meta">
-          <b>${m.count}× per 5000 draw</b> · ROCS ${num(m.rocs)}<br>
-          <span style="color:var(--v-collapsed);font-weight:700;">${esc(r.run_id)}</span> (unique ${num((r.arms.stop || {}).unique_ratio)})<br>
-          <code>${esc(m.smiles)}</code><br>
-          ${rescueTag}
+  let hmHtml = `<table class="hm-inter-table"><thead><tr><th>${esc(rf.label)} \\ ${esc(cf.label)}</th>${cLevels.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>`;
+  rLevels.forEach(rl => {
+    hmHtml += `<tr><th style="text-align:left;">${esc(rl)}</th>`;
+    cLevels.forEach(cl => {
+      const list = cells.get(`${rl}|||${cl}`) || [];
+      if (!list.length) { hmHtml += `<td style="color:var(--text-soft);">—</td>`; return; }
+      const vals = list.map(r => Number(metricSpec.get(r))).filter(Number.isFinite);
+      const med = _median(vals);
+      const nClean = list.filter(r => r.verdict === 'clean').length;
+      const nConc = list.filter(r => r.verdict === 'concentrated').length;
+      const nCol = list.filter(r => r.verdict === 'collapsed').length;
+      const best = list.slice().sort((a, b) => (Number(metricSpec.get(b)) - Number(metricSpec.get(a))) * (lowerBetter ? -1 : 1))[0];
+      const normT = (med - hmMin) / (hmMax - hmMin || 1);
+      const goodT = lowerBetter ? (1 - normT) : normT;
+      const bg = `rgba(16,185,129,${(0.08 + 0.42 * goodT).toFixed(2)})`;
+      hmHtml += `<td class="hm-inter-cell" style="background:${bg};" title="${esc(rl)} × ${esc(cl)} (n=${list.length})\nMedian ${esc(metricSpec.short)}: ${num(med, prec)}\nBest run: ${esc(best.run_id)} (click to inspect)" onclick="showRunModalById('${esc(best.run_id)}')">
+        <div class="hm-cell-val">${num(med, prec)}</div>
+        <div class="hm-cell-sub">n=${list.length}${nCol ? ` · ${nCol} col` : ''}</div>
+        <div class="hm-cell-bar">
+          <span style="width:${100 * nClean / list.length}%;background:#16a34a;"></span>
+          <span style="width:${100 * nConc / list.length}%;background:#d97706;"></span>
+          <span style="width:${100 * nCol / list.length}%;background:#dc2626;"></span>
         </div>
-      </div>`);
-  }).slice(0, 12);
-  $('collapsed-mols').innerHTML = repeatCards.join('') || '<div class="dim">No collapsed repeats recorded.</div>';
-
-  // 5. Decay Table with Peak Ep -> Stop Ep and Early-Stop Rescue
-  const decay = filteredRuns.filter(r => r.postpeak_decay != null).sort((a, b) => b.postpeak_decay - a.postpeak_decay).slice(0, 15);
-  $('decay-table').innerHTML = `<thead><tr>
-    <th>Run ID</th><th>Verdict</th><th>ε</th><th>Scheme</th><th>Peak → Stop Ep</th><th>Des @ Peak → Stop</th><th>Unique @ Peak</th><th>Unique @ Stop</th><th>Diversity Lost</th><th>Actions</th>
-  </tr></thead><tbody>${decay.map(r => {
-    const bu = (r.arms.best || {}).unique_ratio, su = (r.arms.stop || {}).unique_ratio;
-    const earlyClean = bu != null && bu >= 0.70 && su != null && su < 0.70;
-    return `<tr>
-      <td><b>${esc(r.run_id)}</b> ${earlyClean ? '<span class="verdict-pill vp-clean" title="Stopping at peak epoch kept unique >= 0.70">early-stop clean</span>' : ''}</td>
-      <td><span class="verdict-pill vp-${r.verdict}">${r.verdict}</span></td>
-      <td>${esc((r.axes || {}).epsilon)}</td>
-      <td>${esc((r.axes || {}).scheme)}</td>
-      <td class="num">${r.best_desired_epoch || '—'} → ${r.stop_epoch || '—'}</td>
-      <td class="num">${num((r.arms.best || {}).desired_ratio)} → ${num((r.arms.stop || {}).desired_ratio)}</td>
-      <td class="num">${num(bu)}</td>
-      <td class="num">${num(su)}</td>
-      <td class="num cell-warn">−${num(r.postpeak_decay)}</td>
-      <td><button class="btn sm" onclick="showRunModalById('${r.run_id}')">Inspect</button></td>
-    </tr>`;
-  }).join('')}</tbody>`;
+      </td>`;
+    });
+    hmHtml += `</tr>`;
+  });
+  hmHtml += `</tbody></table>`;
+  $('trend-heatmap').innerHTML = hmHtml;
 }
 
 // ----------------------------------------------------------------------------- ACCESSIBLE TABS & CARD RENDERERS
@@ -3261,66 +3630,12 @@ function _runScafSet(r) {
 }
 
 function renderCrossEval() {
-  const famSel = $('ce-family-scope'), axisSel = $('ce-axis-select');
-  if (famSel) {
-    famSel.value = state.ceFamily;
-    famSel.onchange = () => { state.ceFamily = famSel.value; renderCrossEval(); };
-  }
-  if (axisSel) {
-    axisSel.value = state.ceAxis;
-    axisSel.onchange = () => { state.ceAxis = axisSel.value; renderCrossEval(); };
-  }
-
   const baseRuns = DATA.runs.filter(r =>
-    passesGlobalFilters(r, { ignoreFamily: true })
+    passesGlobalFilters(r)
     && r.verdict !== 'pilot' && r.verdict !== 'incomplete'
-    && (state.ceFamily === 'all' || r.family_key === state.ceFamily)
   );
 
-  // 1. Parameter-Axis Cross-Model Matrix
-  const groups = new Map();
-  baseRuns.forEach(r => {
-    const val = (r.factors && r.factors[state.ceAxis]) ?? '—';
-    if (!groups.has(val)) groups.set(val, []);
-    groups.get(val).push(r);
-  });
-  const axisRows = Array.from(groups.entries()).map(([val, list]) => {
-    const n = list.length;
-    const cleanVerdictPct = 100 * list.filter(r => r.verdict === 'clean').length / Math.max(n, 1);
-    const desMed = _median(list.map(r => STOP(r).desired_ratio).filter(v => v != null));
-    const thCircMed = _median(list.map(r => MEDCHEM(r).clean_true_hop_circles).filter(v => v != null));
-    const mScafMed = _median(list.map(r => MEDCHEM(r).clean_meaningful_scaffolds).filter(v => v != null));
-    const cleanPctMed = _median(list.map(r => MEDCHEM(r).clean_pct).filter(v => v != null));
-    const hopPctMed = _median(list.map(r => MEDCHEM(r).true_hop_pct).filter(v => v != null));
-    const c3dMed = _median(list.map(r => COMMON3D(r).common_rocs_mean).filter(v => v != null));
-    const infMed = _median(list.map(r => COMMON3D(r).rocs_inflation_gap).filter(v => v != null));
-    return { val, n, cleanVerdictPct, desMed, thCircMed, mScafMed, cleanPctMed, hopPctMed, c3dMed, infMed };
-  }).sort((a, b) => (b.thCircMed ?? -1) - (a.thCircMed ?? -1));
-
-  $('ce-axis-matrix').innerHTML = axisRows.length ? `
-    <div class="scroll"><table class="data">
-      <thead><tr>
-        <th>${esc(state.ceAxis)}</th><th class="num">n</th><th class="num">Clean %</th>
-        <th class="num">Med Des</th><th class="num">#CleanHop</th>
-        <th class="num">#MeanScaf</th><th class="num">Gate-0 %</th>
-        <th class="num">Class-B %</th><th class="num">3D Mean</th>
-        <th class="num">3D Gap</th>
-      </tr></thead>
-      <tbody>${axisRows.map(row => `<tr>
-        <td><b>${esc(row.val)}</b></td>
-        <td class="num">${row.n}</td>
-        <td class="num ${row.cleanVerdictPct >= 60 ? 'cell-good' : (row.cleanVerdictPct < 30 ? 'cell-warn' : '')}">${num(row.cleanVerdictPct, 0)}%</td>
-        <td class="num">${num(row.desMed, 3)}</td>
-        <td class="num"><b>${row.thCircMed != null ? Math.round(row.thCircMed).toLocaleString() : '—'}</b></td>
-        <td class="num">${row.mScafMed != null ? Math.round(row.mScafMed).toLocaleString() : '—'}</td>
-        <td class="num">${row.cleanPctMed != null ? num(row.cleanPctMed, 1) + '%' : '—'}</td>
-        <td class="num">${row.hopPctMed != null ? num(row.hopPctMed, 1) + '%' : '—'}</td>
-        <td class="num">${row.c3dMed != null ? num(row.c3dMed, 3) : '—'}</td>
-        <td class="num ${row.infMed != null && row.infMed > 0.08 ? 'cell-warn' : ''}">${row.infMed != null ? (row.infMed >= 0 ? '+' : '') + num(row.infMed, 3) : '—'}</td>
-      </tr>`).join('')}</tbody>
-    </table></div>` : '<p class="dim">No runs match current filters.</p>';
-
-  // 2. Common Physical 3D Ruler Leaderboard + Parity SVG
+  // 1. Common Physical 3D Ruler Leaderboard + Parity SVG
   const ceSum = DATA.cross_eval_summary || {};
   const scored3d = baseRuns.filter(r => COMMON3D(r).common_rocs_mean != null)
     .sort((a, b) => (COMMON3D(b).common_rocs_mean ?? -1) - (COMMON3D(a).common_rocs_mean ?? -1));
@@ -3465,7 +3780,7 @@ function renderCrossEval() {
       ? `Held-out retrospective NMNAT2 reference: ${wl.n_actives} curated non-EGCG actives (${wl.n_potent_500nM} potent ≤500 nM; never used in RL training)`
       : '';
   }
-  const famFilter = arr => (arr || []).filter(s => state.ceFamily === 'all' || (s.families || []).includes(state.ceFamily));
+  const famFilter = arr => (arr || []).filter(s => state.globalFamily === 'both' || (s.families || []).includes(state.globalFamily));
   const consensus = famFilter(cs.consensus);
   const topHops = famFilter(cs.top_true_hops);
   const wlAdj = famFilter(cs.wetlab_adjacent);
@@ -4327,7 +4642,7 @@ function setupEvents() {
   // Tree controls (Hide 1-value floors, Depth, Compact, Sort, Edge color)
   if ($('btn-tree-hide-single')) {
     $('btn-tree-hide-single').onclick = () => {
-      const famRuns = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r));
+      const famRuns = DATA.runs.filter(r => r.family_key === state.family.key && passesGlobalFilters(r, { ignoreFamily: true }));
       state.layerOrder.forEach(id => {
         const vals = new Set(famRuns.map(r => (r.factors || {})[id] ?? '—'));
         if (vals.size <= 1) state.activeLayers.delete(id);
@@ -4343,6 +4658,7 @@ function setupEvents() {
   }
   document.querySelectorAll('[data-tree-depth]').forEach(btn => {
     btn.onclick = () => {
+      document.querySelectorAll('[data-tree-depth]').forEach(b => b.classList.toggle('active', b === btn));
       collapseTreeToDepth(Number(btn.dataset.treeDepth));
       renderTree({ center: true });
     };
@@ -4360,6 +4676,38 @@ function setupEvents() {
     $('sel-tree-edge').onchange = () => { state.treeEdgeColor = $('sel-tree-edge').value; renderTree(); };
   }
 
+  // Global family segmented toggle
+  document.querySelectorAll('#global-family-seg .seg-btn').forEach(btn => {
+    btn.onclick = () => {
+      const fam = btn.dataset.gfam;
+      state.globalFamily = fam;
+      if (fam === 'qed' || fam === 'rocs') {
+        const f = DATA.families.find(x => x.key === fam);
+        if (f) { state.family = f; renderFamilyTabs(); }
+      }
+      refreshActiveView();
+    };
+  });
+
+  // Clean + Concentrated quick toggle
+  if ($('btn-slice-cleanconc')) {
+    $('btn-slice-cleanconc').onclick = () => {
+      const isCleanConcOnly = state.verdictsOn.size === 2 && state.verdictsOn.has('clean') && state.verdictsOn.has('concentrated');
+      state.verdictsOn = isCleanConcOnly
+        ? new Set(VERDICTS.filter(v => v !== 'pilot'))
+        : new Set(['clean', 'concentrated']);
+      renderVerdictFilter();
+      refreshActiveView();
+    };
+  }
+
+  // More filters collapsible drawer
+  if ($('more-filters') && $('more-filters-panel')) {
+    $('more-filters').addEventListener('toggle', () => {
+      $('more-filters-panel').style.display = $('more-filters').open ? 'flex' : 'none';
+    });
+  }
+
   // Global slice presets & toggles
   const setParamFilter = (k, val) => {
     state.paramFilters[k] = val;
@@ -4375,7 +4723,6 @@ function setupEvents() {
       refreshActiveView();
     };
   };
-  bindParamSlice('btn-slice-qed', 'include_qed', 'true');
   bindParamSlice('btn-slice-fdef', 'color_ff', 'fdef');
   bindParamSlice('btn-slice-opt', 'minimize', 'true');
   bindParamSlice('btn-slice-k4', 'reference_conformers', '4');
@@ -4400,11 +4747,18 @@ function setupEvents() {
   }
   if ($('btn-global-reset-filters')) {
     $('btn-global-reset-filters').onclick = () => {
+      state.globalFamily = 'qed';
+      const qedFam = DATA.families.find(x => x.key === 'qed');
+      if (qedFam) { state.family = qedFam; renderFamilyTabs(); }
+      state.verdictsOn = new Set(['clean', 'concentrated']);
       state.paramFilters = {};
       state.anchorNeighborhoodOnly = false;
       state.only3DScored = false;
       state.onlyPhase2 = false;
+      state.searchQuery = '';
+      if ($('search')) $('search').value = '';
       document.querySelectorAll('[id^="gf-"], [id^="mf-"]').forEach(el => { el.value = ''; });
+      renderVerdictFilter();
       refreshActiveView();
     };
   }
@@ -4431,9 +4785,12 @@ function setupEvents() {
   // Search input
   $('search').oninput = e => {
     state.searchQuery = e.target.value.trim();
-    renderTree();
-    if (state.view === 'view-map') drawScatter();
+    if (state.view === 'view-models') {
+      if (state.explorerMode === '3d') drawScatter3D(); else drawScatter();
+      renderBestModelsShortlist();
+    }
     if (state.view === 'view-table') renderTable();
+    if (state.view === 'view-tree') renderTree();
   };
 
   // Light-dismiss fallback for browsers without native <dialog closedby="any">
@@ -4469,9 +4826,22 @@ function setupEvents() {
     $('btn-export-filtered-json').onclick = () => exportFilteredTable(true);
   }
 
-  // Export SVG (resolves CSS custom properties so exported files render cleanly standalone)
+  // Export SVG / 3D PNG (resolves CSS custom properties so exported files render cleanly standalone)
   $('btn-export-svg').onclick = () => {
-    const svgs = state.view === 'view-map' ? Array.from(document.querySelectorAll('#scatter-box svg')) : [$('edges')];
+    if (state.view === 'view-models' && state.explorerMode === '3d') {
+      const c = $('scatter-3d-canvas');
+      if (!c) return;
+      const a = document.createElement('a');
+      a.href = c.toDataURL('image/png');
+      a.download = 'best_models_3d.png';
+      a.click();
+      return;
+    }
+    const svgs = state.view === 'view-models'
+      ? Array.from(document.querySelectorAll('#scatter-box svg'))
+      : (state.view === 'view-trends'
+        ? Array.from(document.querySelectorAll('#trend-slope-svg svg'))
+        : [$('edges')]);
     if (!svgs.length || !svgs[0]) return;
     const cs = getComputedStyle(document.documentElement);
     const bg = (cs.getPropertyValue('--bg-surface') || '#ffffff').trim();
@@ -4491,7 +4861,10 @@ function setupEvents() {
       });
     const blob = new Blob([raw], { type:'image/svg+xml' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = state.view === 'view-map' ? 'collapse_map.svg' : 'atlas_export.svg'; a.click();
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = state.view === 'view-models' ? 'best_models_2d.svg' : (state.view === 'view-trends' ? 'hyperparameter_trends.svg' : 'atlas_export.svg');
+    a.click();
     URL.revokeObjectURL(url);
   };
 }
