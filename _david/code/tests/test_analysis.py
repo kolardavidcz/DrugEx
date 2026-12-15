@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import gzip
 import json
 import math
+import re
+import shutil
+import subprocess
 import tempfile
 import types
 import unittest
@@ -17,7 +22,9 @@ from _david.code.analysis import (
     _helpers as analysis_helpers,
 )
 from _david.code.analysis import (
+    atlas_v2,
     collapse,
+    cross_eval,
     diversity,
     metrics,
     scorecard,
@@ -498,6 +505,280 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertGreater(vol, 0.0)
         self.assertLessEqual(vol, 1.0)
         self.assertLess(dt, 1.0)
+
+    def test_collapse_curate_dual_tab_triple_distinct_and_meaningful_scaffolds(self):
+        rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
+        # Include modified SA=1.0 (without SA_raw) to prove modified [0,1] SA is never misread as raw SA=1.0.
+        rows = [
+            # Dirty high-ROCS PAINS (rhodanine) -> blocked from best_clean, shown with flags in best_desired
+            ("O=C1NC(=S)SC1=Cc1ccccc1", 1.55),
+            # Dirty high-ROCS long flexible chain (consec_rotb > 3)
+            ("CCCCCCCC(=O)Nc1ccc2ccccc2c1", 1.50),
+            # Clean Class A (chromane EGCG-lineage) with higher ROCS than Class B
+            ("COc1ccc2c(c1)OCC(c1ccccc1)C2", 1.45),
+            # Clean Class B scaffold 1 (two analogs sharing exact Murcko + GenMurcko -> 1 lead, 2 scaffold hits)
+            ("Cc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1", 1.35),
+            ("COc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1", 1.30),
+            # Clean Class B scaffold 2 (distinct >=2-ring core)
+            ("O=C(c1ccc2[nH]cnc2c1)N1CCOCC1", 1.25),
+            # Clean Class B single-ring molecule (must NOT enter >=2-ring scaffolds_top)
+            ("CC(=O)Nc1ccc(C)cc1", 1.20),
+        ]
+        can = [Chem.MolToSmiles(Chem.MolFromSmiles(s), canonical=True) for s, _ in rows]
+        df = pd.DataFrame(
+            {
+                "SMILES": [s for s, _ in rows],
+                "Canonical": can,
+                "Valid": [1] * len(rows),
+                "Desired": [1] * len(rows),
+                rocs_col: [r for _, r in rows],
+                "SA": [1.0] * len(rows),
+            }
+        )
+        collapse._CURATE_MOL_CACHE.clear()
+        res = collapse._curate_stop_arm(df, rocs_col, 1.0)
+
+        mc = res["medchem"]
+        self.assertEqual(mc["n_desired_unique"], len(rows))
+        self.assertGreater(mc["sa_median"], 1.2)
+        self.assertGreater(mc["pains_ab_pct"], 0.0)
+        self.assertGreater(mc["rotb_gt3_pct"], 0.0)
+
+        # Dual-tab contract: best_clean has only Gate-0 clean leads, Class B prioritized ahead of Class A
+        clean = res["best_clean"]
+        raw = res["best_desired"]
+        self.assertGreaterEqual(len(clean), 3)
+        self.assertTrue(all(c["clean"] for c in clean))
+        self.assertTrue(all(c["sa"] > 1.2 for c in clean))
+        self.assertEqual(clean[0]["hop_class"], "B")
+        self.assertEqual(clean[-1]["hop_class"], "A")
+        # Duplicate GenMurcko analog (row 4) must be excluded from best_clean by triple distinctness
+        clean_smiles = {c["smiles"] for c in clean}
+        self.assertIn(can[3], clean_smiles)
+        self.assertNotIn(can[4], clean_smiles)
+        # Raw tab retains top dirty molecules with explicit filter-failure flags
+        self.assertEqual(raw[0]["smiles"], can[0])
+        self.assertTrue(any(f in raw[0]["flags"] for f in ("PAINS", "BRENK")))
+        self.assertIn(can[1], {m["smiles"] for m in raw})
+
+        # Meaningful scaffolds: excludes single-ring cores (rings < 2) and aggregates multi-hit series
+        scafs = res["scaffolds_top"]
+        self.assertTrue(all(s["rings"] >= 2 for s in scafs))
+        scaf_hits = {s["best_mol_smiles"]: s["n_hits"] for s in scafs}
+        self.assertEqual(scaf_hits.get(can[3]), 2)
+
+    def test_cross_eval_dedup_resume_and_inflation_gap(self):
+        smi_shared = Chem.MolToSmiles(Chem.MolFromSmiles("O=C(c1ccc2[nH]cnc2c1)N1CCOCC1"))
+        smi_a = Chem.MolToSmiles(Chem.MolFromSmiles("Cc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1"))
+        smi_b = Chem.MolToSmiles(Chem.MolFromSmiles("c1ccc2ccccc2c1C(=O)N1CCCCC1"))
+        scan = {
+            "runs": [
+                {
+                    "run": "20261214_0001_opt",
+                    "verdict": "clean",
+                    "axes": {"include_qed": True, "minimize": True, "scheme": "PRCD"},
+                    "arms": {"stop": {"desired_ratio": 0.6}},
+                    "medchem": {"clean_true_hop_circles": 200, "true_hop_rocs_max": 1.2},
+                    "best_clean": [
+                        {"smiles": smi_shared, "rocs": 1.20},
+                        {"smiles": smi_a, "rocs": 1.10},
+                    ],
+                },
+                {
+                    "run": "20261214_0002_raw",
+                    "verdict": "clean",
+                    "axes": {"include_qed": True, "minimize": False, "scheme": "PRCD"},
+                    "arms": {"stop": {"desired_ratio": 0.5}},
+                    "medchem": {"clean_true_hop_circles": 180, "true_hop_rocs_max": 1.3},
+                    "best_clean": [
+                        {"smiles": smi_shared, "rocs": 1.40},
+                        {"smiles": smi_b, "rocs": 1.30},
+                    ],
+                },
+            ]
+        }
+        calls: list[list[str]] = []
+        fixed_scores = {
+            smi_shared: (1.10, 0.70, 0.40),
+            smi_a: (1.05, 0.65, 0.40),
+            smi_b: (0.95, 0.60, 0.35),
+        }
+
+        def _fake_scorer(batch: list[str]) -> dict[str, tuple[float, float, float]]:
+            calls.append(list(batch))
+            return {s: fixed_scores[s] for s in batch}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            scan_path = tmp_dir / "collapse_scan.json"
+            scan_path.write_text(json.dumps(scan), encoding="utf-8")
+
+            runs_path, mols_path = cross_eval.evaluate_cross_3d(
+                scan_path=scan_path,
+                out_dir=tmp_dir,
+                top_k=5,
+                family="qed",
+                score_smiles_fn=_fake_scorer,
+            )
+            # Shared molecule scored exactly once across the two runs
+            scored_list = [s for batch in calls for s in batch]
+            self.assertEqual(len(scored_list), 3)
+            self.assertEqual(set(scored_list), {smi_shared, smi_a, smi_b})
+
+            df_runs = pd.read_csv(runs_path, sep="\t").set_index("run")
+            # Run raw: native mean = 1.35, common mean = (1.10+0.95)/2 = 1.025 -> gap = +0.325
+            self.assertAlmostEqual(float(df_runs.loc["20261214_0002_raw", "common_rocs_mean"]), 1.025, places=4)
+            self.assertAlmostEqual(float(df_runs.loc["20261214_0002_raw", "rocs_inflation_gap"]), 0.325, places=4)
+            self.assertTrue(mols_path.is_file())
+
+            # Second invocation must hit cross_eval_3d_mols.tsv cache with 0 scorer calls
+            calls.clear()
+            cross_eval.evaluate_cross_3d(
+                scan_path=scan_path,
+                out_dir=tmp_dir,
+                top_k=5,
+                family="qed",
+                score_smiles_fn=_fake_scorer,
+            )
+            self.assertEqual(calls, [])
+
+    def test_atlas_v2_render_payload_vocab_and_native_dialog(self):
+        smi_a = Chem.MolToSmiles(Chem.MolFromSmiles("Cc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1"))
+        scaf_a = "O=c1[nH]c(-c2ccccc2)nc2ccccc12"
+        scan = {
+            "generated": "2026-12-15 12:00:00",
+            "roots": ["/tmp/test"],
+            "since": "20261110",
+            "counts": {"clean": 1},
+            "totals": {"runs": 1, "complete": 1, "killed": 0, "rebuildable": 0, "frontier": 1},
+            "runs": [
+                {
+                    "run": "20261215_0001_test",
+                    "repo": "current",
+                    "state": "complete",
+                    "verdict": "clean",
+                    "n_expected": 5000,
+                    "flags": [],
+                    "reasons": [],
+                    "frontier": True,
+                    "axes": {
+                        "scheme": "PRTD",
+                        "prtd_distance_metric": "mean",
+                        "epsilon": 0.1,
+                        "minimize": True,
+                        "reference_conformers": 4,
+                        "max_conformers": 20,
+                        "include_qed": True,
+                        "color_ff": "fdef",
+                        "beta": 0.2,
+                        "dissim_fp": "murcko_ecfp4",
+                    },
+                    "arms": {
+                        "stop": {"n": 5000, "desired_ratio": 0.62, "unique_ratio": 0.91, "valid_ratio": 0.99, "rocs_median": 0.95},
+                        "prior": {"n": 5000, "desired_ratio": 0.13, "unique_ratio": 0.96, "valid_ratio": 0.99, "rocs_median": 0.72},
+                    },
+                    "chemistry": {"stop": {"hac_median": 24}, "prior": {"hac_median": 24}},
+                    "medchem": {
+                        "n_desired_unique": 500,
+                        "clean_count": 400,
+                        "clean_pct": 80.0,
+                        "true_hop_count": 320,
+                        "true_hop_pct": 64.0,
+                        "class_a_count": 80,
+                        "clean_true_hop_circles": 140,
+                        "clean_meaningful_scaffolds": 90,
+                        "wetlab_near_hits": 12,
+                    },
+                    "lead": {"smiles": smi_a, "rocs": 1.22, "qed": 0.85, "sa": 2.4, "hop_class": "B", "clean": True},
+                    "best_clean": [{"smiles": smi_a, "rocs": 1.22, "qed": 0.85, "sa": 2.4, "hop_class": "B", "clean": True}],
+                    "best_desired": [{"smiles": smi_a, "rocs": 1.22, "qed": 0.85, "sa": 2.4, "hop_class": "B", "clean": True, "flags": []}],
+                    "scaffolds_top": [
+                        {
+                            "smiles": scaf_a,
+                            "n_hits": 5,
+                            "best_rocs": 1.22,
+                            "med_qed": 0.85,
+                            "med_sa": 2.4,
+                            "hop_class": "B",
+                            "egcg_murcko": 0.12,
+                            "rings": 3,
+                            "series_score": 1.54,
+                            "best_mol_smiles": smi_a,
+                            "best_mol_rocs": 1.22,
+                        }
+                    ],
+                    "clean_scaf_bag": [[scaf_a, 5, 1.22, "B", smi_a, 3]],
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            pd.DataFrame(
+                [
+                    {
+                        "run": "20261215_0001_test",
+                        "n_leads": 1,
+                        "n_scored": 1,
+                        "common_rocs_mean": 1.15,
+                        "common_rocs_median": 1.15,
+                        "common_rocs_max": 1.15,
+                        "common_shape_med": 0.72,
+                        "common_color_med": 0.43,
+                        "native_rocs_mean": 1.22,
+                        "rocs_inflation_gap": 0.07,
+                        "ruler_spec": cross_eval.RULER_SPEC,
+                    }
+                ]
+            ).to_csv(tmp_dir / "cross_eval_3d.tsv", sep="\t", index=False)
+            pd.DataFrame(
+                [
+                    {
+                        "canonical_smiles": smi_a,
+                        "common_rocs": 1.15,
+                        "common_shape": 0.72,
+                        "common_color": 0.43,
+                        "ruler_spec": cross_eval.RULER_SPEC,
+                    }
+                ]
+            ).to_csv(tmp_dir / "cross_eval_3d_mols.tsv", sep="\t", index=False)
+
+            payload = atlas_v2.tree_payload(scan, cross_eval_dir=tmp_dir)
+            self.assertEqual(payload["scaffold_vocab"], [scaf_a])
+            run_obj = payload["runs"][0]
+            self.assertEqual(run_obj["scaf_bag"], [[0, 5, 1.22, 1]])
+            self.assertEqual(run_obj["factors"]["dissim"], "murcko_ecfp4 · β=0.2")
+            self.assertAlmostEqual(run_obj["common_3d"]["common_rocs_mean"], 1.15)
+            self.assertAlmostEqual(run_obj["best_clean"][0]["common_rocs"], 1.15)
+            self.assertEqual(len(payload["campaign_scaffolds"]["consensus"]), 1)
+
+            out_html = tmp_dir / "atlas.html"
+            atlas_v2.render(payload, out_html)
+            html = out_html.read_text(encoding="utf-8")
+            self.assertIn('<dialog class="modal-dialog" id="run-dialog" closedby="any"', html)
+            self.assertIn('role="tablist"', html)
+            self.assertIn('hidden="until-found"', html)
+            self.assertIn(smi_a, payload["svgs"])
+            self.assertIn(scaf_a, payload["svgs"])
+            gz_match = re.search(
+                r'<script id="atlas-svgs-gz" type="text/plain">(.*?)</script>', html, re.S
+            )
+            self.assertIsNotNone(gz_match)
+            decoded_svgs = json.loads(
+                gzip.decompress(base64.b64decode(gz_match.group(1).strip())).decode("utf-8")
+            )
+            self.assertEqual(decoded_svgs, payload["svgs"])
+
+            if shutil.which("node"):
+                scripts = re.findall(
+                    r'<script(?![^>]*type="(?:application/json|text/plain)")[^>]*>(.*?)</script>',
+                    html,
+                    re.S,
+                )
+                self.assertEqual(len(scripts), 1)
+                js_path = tmp_dir / "atlas.js"
+                js_path.write_text(scripts[0], encoding="utf-8")
+                proc = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
 if __name__ == "__main__":

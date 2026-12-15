@@ -25,14 +25,17 @@ import contextlib
 import json
 import logging
 import math
+import os
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs
-from rdkit.Chem import Descriptors, Draw
+from rdkit.Chem import QED, Descriptors, Draw, FilterCatalog, rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.code.analysis._helpers import (
@@ -43,7 +46,13 @@ from _david.code.analysis._helpers import (
     read_table,
     run_date,
 )
-from _david.code.rl.config import PROJECT_ROOT
+from _david.code.analysis.metrics import (
+    _MOTIF_SMARTS,
+    _clean_sa_raw,
+    max_consecutive_rotatable_bonds,
+    sparse_sphere_exclusion,
+)
+from _david.code.rl.config import EGCG, PROJECT_ROOT
 from _david.code.rl.provenance import arm_is_complete, atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -71,12 +80,718 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 6
+COLLAPSE_CACHE_VERSION = 7
+
+#: Unfolded radius-2 Morgan count generator (avoids folded bit-collision/size bias).
+_MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
+#: EGCG-lineage SMARTS keys used for Class A (bioisostere) vs Class B (true hop) split.
+_LINEAGE_KEYS: tuple[str, ...] = (
+    "chromane",
+    "tetralin",
+    "dihydrobenzofuran",
+    "benzodioxane",
+    "chromane_bioisostere",
+)
+#: Curated wet-lab NMNAT2 reference table (held-out retrospective validation ONLY).
+WETLAB_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv"
+
+#: Gate-0 MedChem & hop calibration constants (aligned with scorecard.py & unfolded EGCG calibration).
+CLEAN_QED_GATE = 0.50
+CLEAN_SA_GATE = 3.74
+CLEAN_ROTB_GATE = 3
+HOP_EGCG_MURCKO_GATE = 0.50
+HOP_EGCG_GEN_GATE = 0.70
+LEAD_UNFOLDED_SIM_GATE = 0.30
+LEAD_MURCKO_SIM_GATE = 0.40
+WETLAB_NEAR_MOL_SIM = 0.36
+WETLAB_NEAR_MURCKO_SIM = 0.50
 
 #: canonical SMILES -> (heavy atoms, molecular weight, Murcko scaffold).
 _MOLECULES: dict[str, tuple[int, float, str] | None] = {}
+_MAX_MOLECULES_CACHE = 15_000
+#: canonical SMILES -> compact 2D MedChem/fingerprint curation entry (no Chem.Mol retained).
+_CURATE_MOL_CACHE: dict[str, dict[str, Any] | None] = {}
+_MAX_CURATE_CACHE = 8_000
 _run_date = run_date
 _read_table = read_table
+
+
+@lru_cache(maxsize=1)
+def _curation_catalogs() -> tuple[FilterCatalog.FilterCatalog, FilterCatalog.FilterCatalog]:
+    """Combined PAINS_A+B catalog and BRENK catalog (2 RDKit scans per molecule instead of 3)."""
+    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
+    p_ab = FilterCatalog.FilterCatalogParams()
+    p_ab.AddCatalog(enums.PAINS_A)
+    p_ab.AddCatalog(enums.PAINS_B)
+    p_brenk = FilterCatalog.FilterCatalogParams()
+    p_brenk.AddCatalog(enums.BRENK)
+    return FilterCatalog.FilterCatalog(p_ab), FilterCatalog.FilterCatalog(p_brenk)
+
+
+@lru_cache(maxsize=1)
+def _egcg_refs() -> tuple[Any, Any, Any]:
+    """Unfolded sparse-count ECFP4 fingerprints for EGCG (whole, Murcko, Generic-Murcko)."""
+    mol = Chem.MolFromSmiles(EGCG)
+    bm = MurckoScaffold.GetScaffoldForMol(mol)
+    gm = MurckoScaffold.MakeScaffoldGeneric(bm)
+    return (
+        _MORGAN_UNFOLDED.GetSparseCountFingerprint(mol),
+        _MORGAN_UNFOLDED.GetSparseCountFingerprint(bm),
+        _MORGAN_UNFOLDED.GetSparseCountFingerprint(gm),
+    )
+
+
+@lru_cache(maxsize=1)
+def _wetlab_actives() -> list[tuple[str, str, bool, Any, Any | None]]:
+    """Load the 40 held-out non-EGCG wet-lab NMNAT2 actives for retrospective proximity scoring."""
+    if not WETLAB_REF_PATH.is_file():
+        return []
+    try:
+        df = pd.read_csv(WETLAB_REF_PATH, sep="\t")
+    except Exception:
+        return []
+    if "canonical_smiles" not in df.columns or "is_active" not in df.columns:
+        return []
+    mask = df["is_active"].fillna(0).astype(int) == 1
+    if "is_egcg" in df.columns:
+        mask &= df["is_egcg"].fillna(0).astype(int) != 1
+    actives: list[tuple[str, str, bool, Any, Any | None]] = []
+    for _, row in df[mask].iterrows():
+        mol = Chem.MolFromSmiles(str(row["canonical_smiles"]))
+        if mol is None:
+            continue
+        fp_mol = _MORGAN_UNFOLDED.GetSparseCountFingerprint(mol)
+        bm = MurckoScaffold.GetScaffoldForMol(mol)
+        fp_mur = (
+            _MORGAN_UNFOLDED.GetSparseCountFingerprint(bm)
+            if (bm is not None and bm.GetNumAtoms() > 0)
+            else None
+        )
+        actives.append(
+            (
+                str(row.get("compound_id") or ""),
+                str(row.get("scaffold_family") or ""),
+                bool(int(row.get("is_potent_500nM") or 0)),
+                fp_mol,
+                fp_mur,
+            )
+        )
+    return actives
+
+
+def wetlab_actives_metadata() -> dict[str, Any]:
+    """Compact summary of the held-out wet-lab NMNAT2 active benchmark for atlas display."""
+    actives = _wetlab_actives()
+    families: dict[str, int] = {}
+    for _, fam, _, _, _ in actives:
+        if fam:
+            families[fam] = families.get(fam, 0) + 1
+    return {
+        "n_actives": len(actives),
+        "n_potent_500nM": sum(1 for _, _, pot, _, _ in actives if pot),
+        "families": families,
+    }
+
+
+@lru_cache(maxsize=1)
+def _wetlab_active_vectors() -> tuple[list[str], list[Any], list[Any], list[int]]:
+    """Pre-packed wet-lab active IDs and unfolded fingerprints for C++ BulkTanimoto."""
+    actives = _wetlab_actives()
+    ids: list[str] = []
+    mol_fps: list[Any] = []
+    mur_fps: list[Any] = []
+    mur_idx: list[int] = []
+    for i, (cid, _fam, _pot, fp_mol, fp_mur) in enumerate(actives):
+        ids.append(cid)
+        mol_fps.append(fp_mol)
+        if fp_mur is not None:
+            mur_fps.append(fp_mur)
+            mur_idx.append(i)
+    return ids, mol_fps, mur_fps, mur_idx
+
+
+def _curate_mol(
+    canonical: str,
+    sa_stored: float | None = None,
+    qed_stored: float | None = None,
+) -> dict[str, Any] | None:
+    """Compute and cache compact 2D MedChem, EGCG-hop, scaffold, and wet-lab proximity fields."""
+    if not canonical:
+        return None
+    if canonical in _CURATE_MOL_CACHE:
+        return _CURATE_MOL_CACHE[canonical]
+    mol = Chem.MolFromSmiles(canonical)
+    if mol is None:
+        if len(_CURATE_MOL_CACHE) < _MAX_CURATE_CACHE:
+            _CURATE_MOL_CACHE[canonical] = None
+        return None
+
+    qed_val = (
+        float(qed_stored)
+        if (qed_stored is not None and math.isfinite(qed_stored) and 0.0 <= qed_stored <= 1.0)
+        else float(QED.qed(mol))
+    )
+    sa_hint = (
+        float(sa_stored)
+        if (sa_stored is not None and math.isfinite(sa_stored) and 1.0 <= sa_stored < 9.99)
+        else None
+    )
+    sa_val = _clean_sa_raw(mol, sa_hint)
+    pains_ab_cat, brenk_cat = _curation_catalogs()
+    pains_ab = bool(pains_ab_cat.HasMatch(mol))
+    brenk = bool(brenk_cat.HasMatch(mol))
+    consec_rotb = max_consecutive_rotatable_bonds(mol)
+    lineage = any(
+        _MOTIF_SMARTS[k] is not None and mol.HasSubstructMatch(_MOTIF_SMARTS[k])
+        for k in _LINEAGE_KEYS
+    )
+
+    fp_folded = morgan_fp(mol)
+    fp_unfolded = _MORGAN_UNFOLDED.GetSparseCountFingerprint(mol)
+    sparse_keys = tuple(fp_unfolded.GetNonzeroElements().keys())
+
+    bm_smi = ""
+    gm_smi = ""
+    rings = 0
+    fp_mur = None
+    fp_gen = None
+    try:
+        bm = MurckoScaffold.GetScaffoldForMol(mol)
+        if bm is not None and bm.GetNumAtoms() > 0:
+            bm_smi = Chem.MolToSmiles(bm, canonical=True)
+            rings = int(bm.GetRingInfo().NumRings())
+            fp_mur = _MORGAN_UNFOLDED.GetSparseCountFingerprint(bm)
+            gm = MurckoScaffold.MakeScaffoldGeneric(bm)
+            if gm is not None and gm.GetNumAtoms() > 0:
+                gm_smi = Chem.MolToSmiles(gm, canonical=True)
+                fp_gen = _MORGAN_UNFOLDED.GetSparseCountFingerprint(gm)
+    except Exception:
+        bm_smi = ""
+        gm_smi = ""
+        rings = 0
+        fp_mur = None
+        fp_gen = None
+
+    egcg_mol_fp, egcg_mur_fp, egcg_gen_fp = _egcg_refs()
+    egcg_mol_sim = float(DataStructs.TanimotoSimilarity(fp_unfolded, egcg_mol_fp))
+    egcg_mur_sim = (
+        float(DataStructs.TanimotoSimilarity(fp_mur, egcg_mur_fp)) if fp_mur is not None else 0.0
+    )
+    egcg_gen_sim = (
+        float(DataStructs.TanimotoSimilarity(fp_gen, egcg_gen_fp)) if fp_gen is not None else 0.0
+    )
+
+    clean = (
+        qed_val >= CLEAN_QED_GATE
+        and math.isfinite(sa_val)
+        and sa_val <= CLEAN_SA_GATE
+        and not pains_ab
+        and not brenk
+        and consec_rotb <= CLEAN_ROTB_GATE
+    )
+    is_egcg_lineage = (
+        lineage
+        or egcg_mur_sim >= HOP_EGCG_MURCKO_GATE
+        or egcg_gen_sim >= HOP_EGCG_GEN_GATE
+    )
+    hop_class = "A" if is_egcg_lineage else "B"
+
+    flags: list[str] = []
+    if pains_ab:
+        flags.append("PAINS")
+    if brenk:
+        flags.append("BRENK")
+    if qed_val < CLEAN_QED_GATE:
+        flags.append("QED<0.5")
+    if not math.isfinite(sa_val) or sa_val > CLEAN_SA_GATE:
+        flags.append("SA>3.74")
+    if consec_rotb > CLEAN_ROTB_GATE:
+        flags.append(f"RotB={consec_rotb}")
+
+    nearest_active_id = ""
+    nearest_active_sim = 0.0
+    wetlab_near_hit = False
+    wl_ids, wl_mol_fps, wl_mur_fps, wl_mur_idx = _wetlab_active_vectors()
+    if wl_mol_fps:
+        mol_sims = DataStructs.BulkTanimotoSimilarity(fp_unfolded, wl_mol_fps)
+        if mol_sims:
+            best_i = max(range(len(mol_sims)), key=mol_sims.__getitem__)
+            nearest_active_sim = float(mol_sims[best_i])
+            nearest_active_id = wl_ids[best_i]
+            if nearest_active_sim >= WETLAB_NEAR_MOL_SIM:
+                wetlab_near_hit = True
+        if not wetlab_near_hit and fp_mur is not None and wl_mur_fps:
+            mur_sims = DataStructs.BulkTanimotoSimilarity(fp_mur, wl_mur_fps)
+            if mur_sims and max(mur_sims) >= WETLAB_NEAR_MURCKO_SIM:
+                wetlab_near_hit = True
+
+    entry: dict[str, Any] = {
+        "qed": qed_val,
+        "sa": sa_val,
+        "pains_ab": pains_ab,
+        "brenk": brenk,
+        "consec_rotb": consec_rotb,
+        "clean": clean,
+        "hop_class": hop_class,
+        "flags": flags,
+        "fp_folded": fp_folded,
+        "fp_unfolded": fp_unfolded,
+        "fp_mur": fp_mur,
+        "sparse_keys": sparse_keys,
+        "scaffold": bm_smi,
+        "gen_murcko": gm_smi,
+        "rings": rings,
+        "egcg_mol": egcg_mol_sim,
+        "egcg_murcko": egcg_mur_sim,
+        "egcg_gen": egcg_gen_sim,
+        "nearest_active_id": nearest_active_id,
+        "nearest_active_sim": nearest_active_sim,
+        "wetlab_near_hit": wetlab_near_hit,
+    }
+    if len(_CURATE_MOL_CACHE) >= _MAX_CURATE_CACHE:
+        _CURATE_MOL_CACHE.clear()
+    _CURATE_MOL_CACHE[canonical] = entry
+    return entry
+
+
+def _format_lead_card(
+    smi: str,
+    rocs: float,
+    cur: dict[str, Any],
+    *,
+    include_flags: bool = False,
+) -> dict[str, Any]:
+    """Serialize one curated molecule into an atlas modal lead card."""
+    card: dict[str, Any] = {
+        "smiles": smi,
+        "rocs": round(float(rocs), 3),
+        "qed": round(float(cur["qed"]), 3),
+        "sa": round(float(cur["sa"]), 2) if math.isfinite(cur["sa"]) else None,
+        "hop_class": cur["hop_class"],
+        "clean": bool(cur["clean"]),
+        "egcg_murcko": round(float(cur["egcg_murcko"]), 3),
+        "scaffold": cur["scaffold"],
+        "rings": int(cur["rings"]),
+        "nearest_active_id": cur["nearest_active_id"] or None,
+        "nearest_active_sim": round(float(cur["nearest_active_sim"]), 3)
+        if cur["nearest_active_id"]
+        else None,
+    }
+    if include_flags:
+        card["flags"] = list(cur["flags"])
+    return card
+
+
+def _extract_ranked_pool(
+    frame: pd.DataFrame,
+    rocs_column: str | None,
+    scale: float,
+    *,
+    desired_only: bool,
+    fallback_valid: bool,
+) -> list[tuple[str, float, float | None, float | None]]:
+    """Return unique canonical ``(smiles, rocs, sa_raw_hint, qed_hint)`` tuples sorted by ``ROCS DESC``."""
+    if not len(frame) or rocs_column is None:
+        return []
+    valid = frame[_numeric(frame, "Valid").fillna(0) == 1].copy()
+    if desired_only and "Desired" in valid.columns:
+        pool = valid[_numeric(valid, "Desired").fillna(0) == 1].copy()
+        if not len(pool) and fallback_valid:
+            pool = valid
+    else:
+        pool = valid
+    if not len(pool):
+        return []
+    col = "Canonical" if "Canonical" in pool.columns else "SMILES"
+    if col not in pool.columns:
+        return []
+    pool["_rocs"] = _numeric(pool, rocs_column) * scale
+    pool[col] = pool[col].fillna("").astype(str)
+    pool = pool[(pool[col] != "") & pool["_rocs"].notna()]
+    if pool.empty:
+        return []
+    # Never read the modified [0, 1] ``SA`` column as raw SA; only ``SA_raw`` holds raw [1, 10] SA.
+    agg_spec: dict[str, tuple[str, str]] = {"rocs_val": ("_rocs", "max")}
+    has_sa_raw = "SA_raw" in pool.columns
+    has_qed = "QED" in pool.columns
+    if has_sa_raw:
+        pool["_sa_raw"] = _numeric(pool, "SA_raw")
+        agg_spec["sa_raw_val"] = ("_sa_raw", "first")
+    if has_qed:
+        pool["_qed"] = _numeric(pool, "QED")
+        agg_spec["qed_val"] = ("_qed", "first")
+
+    grouped = (
+        pool.groupby(col, sort=False)
+        .agg(**agg_spec)
+        .reset_index()
+        .sort_values(by=["rocs_val", col], ascending=[False, True])
+    )
+    out: list[tuple[str, float, float | None, float | None]] = []
+    for row in grouped.itertuples(index=False, name=None):
+        smi = str(row[0])
+        rocs_v = float(row[1])
+        idx = 2
+        sa_v: float | None = None
+        qed_v: float | None = None
+        if has_sa_raw:
+            raw_sa = row[idx]
+            idx += 1
+            if raw_sa is not None and pd.notna(raw_sa):
+                sa_v = float(raw_sa)
+        if has_qed:
+            raw_qed = row[idx]
+            if raw_qed is not None and pd.notna(raw_qed):
+                qed_v = float(raw_qed)
+        out.append((smi, rocs_v, sa_v, qed_v))
+    return out
+
+
+def _select_clean_leads(
+    items: list[tuple[str, float, dict[str, Any]]],
+    count: int = 10,
+) -> list[dict[str, Any]]:
+    """Select up to ``count`` Gate-0 clean leads (Class B first, triple-distinct, ROCS DESC)."""
+    clean_b = [it for it in items if it[2]["clean"] and it[2]["hop_class"] == "B"]
+    clean_a = [it for it in items if it[2]["clean"] and it[2]["hop_class"] == "A"]
+
+    out: list[dict[str, Any]] = []
+    kept_unfolded: list[Any] = []
+    kept_murcko: list[Any] = []
+    kept_gen: set[str] = set()
+
+    for bucket in (clean_b, clean_a):
+        for smi, rocs, cur in bucket:
+            if len(out) >= count:
+                return out
+            gm = cur["gen_murcko"]
+            if gm and gm in kept_gen:
+                continue
+            fp_u = cur["fp_unfolded"]
+            if kept_unfolded and max(DataStructs.BulkTanimotoSimilarity(fp_u, kept_unfolded)) >= (
+                LEAD_UNFOLDED_SIM_GATE
+            ):
+                continue
+            fp_m = cur["fp_mur"]
+            if (
+                fp_m is not None
+                and kept_murcko
+                and max(DataStructs.BulkTanimotoSimilarity(fp_m, kept_murcko))
+                >= LEAD_MURCKO_SIM_GATE
+            ):
+                continue
+            kept_unfolded.append(fp_u)
+            if fp_m is not None:
+                kept_murcko.append(fp_m)
+            if gm:
+                kept_gen.add(gm)
+            out.append(_format_lead_card(smi, rocs, cur, include_flags=False))
+    return out
+
+
+def _select_raw_leads(
+    items: list[tuple[str, float, dict[str, Any]]],
+    count: int = 10,
+    *,
+    diverse_sim: float = LEAD_UNFOLDED_SIM_GATE,
+) -> list[dict[str, Any]]:
+    """Select up to ``count`` unfiltered diverse leads from already-curated ``items``."""
+    out: list[dict[str, Any]] = []
+    kept_folded: list[Any] = []
+    kept_unfolded: list[Any] = []
+    kept_scafs: set[str] = set()
+    for smi, rocs, cur in items:
+        fp_f = cur["fp_folded"]
+        fp_u = cur["fp_unfolded"]
+        if fp_f is None or fp_u is None:
+            continue
+        scaf = cur["scaffold"]
+        if scaf and scaf in kept_scafs:
+            continue
+        if kept_folded and max(DataStructs.BulkTanimotoSimilarity(fp_f, kept_folded)) >= diverse_sim:
+            continue
+        if (
+            kept_unfolded
+            and max(DataStructs.BulkTanimotoSimilarity(fp_u, kept_unfolded)) >= diverse_sim
+        ):
+            continue
+        kept_folded.append(fp_f)
+        kept_unfolded.append(fp_u)
+        if scaf:
+            kept_scafs.add(scaf)
+        out.append(_format_lead_card(smi, rocs, cur, include_flags=True))
+        if len(out) >= count:
+            break
+    return out
+
+
+def _curate_stop_arm(
+    frame: pd.DataFrame,
+    rocs_column: str | None,
+    scale: float,
+) -> dict[str, Any]:
+    """Compute Gate-0 MedChem/hop stats, dual-tab leads, and meaningful scaffolds for one stop arm."""
+    desired_pool = _extract_ranked_pool(
+        frame, rocs_column, scale, desired_only=True, fallback_valid=False
+    )
+    if not desired_pool:
+        raw_leads = _best_desired_molecules(
+            frame, rocs_column, scale, count=10, diverse_sim=LEAD_UNFOLDED_SIM_GATE
+        )
+        return {
+            "medchem": {
+                "n_desired_unique": 0,
+                "clean_count": 0,
+                "clean_pct": None,
+                "true_hop_count": 0,
+                "true_hop_pct": None,
+                "class_a_count": 0,
+                "egcg_clone_pct": None,
+                "pains_ab_pct": None,
+                "brenk_pct": None,
+                "rotb_gt3_pct": None,
+                "qed_median": None,
+                "sa_median": None,
+                "clean_rocs_median": None,
+                "true_hop_rocs_max": None,
+                "clean_true_hop_circles": 0,
+                "clean_meaningful_scaffolds": 0,
+                "wetlab_active_sim_p90": None,
+                "wetlab_near_hits": 0,
+                "wetlab_best_sim": None,
+                "wetlab_best_id": None,
+            },
+            "best_clean": [],
+            "best_desired": raw_leads,
+            "scaffolds_top": [],
+            "clean_scaf_bag": [],
+        }
+
+    curated: list[tuple[str, float, dict[str, Any]]] = []
+    for smi, rocs, sa_hint, qed_hint in desired_pool:
+        cur = _curate_mol(smi, sa_stored=sa_hint, qed_stored=qed_hint)
+        if cur is not None:
+            curated.append((smi, rocs, cur))
+
+    raw_leads = _select_raw_leads(curated, count=10, diverse_sim=LEAD_UNFOLDED_SIM_GATE)
+    n_tot = len(curated)
+    if n_tot == 0:
+        return {
+            "medchem": {
+                "n_desired_unique": 0,
+                "clean_count": 0,
+                "clean_pct": None,
+                "true_hop_count": 0,
+                "true_hop_pct": None,
+                "class_a_count": 0,
+                "egcg_clone_pct": None,
+                "pains_ab_pct": None,
+                "brenk_pct": None,
+                "rotb_gt3_pct": None,
+                "qed_median": None,
+                "sa_median": None,
+                "clean_rocs_median": None,
+                "true_hop_rocs_max": None,
+                "clean_true_hop_circles": 0,
+                "clean_meaningful_scaffolds": 0,
+                "wetlab_active_sim_p90": None,
+                "wetlab_near_hits": 0,
+                "wetlab_best_sim": None,
+                "wetlab_best_id": None,
+            },
+            "best_clean": [],
+            "best_desired": raw_leads,
+            "scaffolds_top": [],
+            "clean_scaf_bag": [],
+        }
+
+    clean_all = [it for it in curated if it[2]["clean"]]
+    clean_b = [it for it in clean_all if it[2]["hop_class"] == "B"]
+    clean_a = [it for it in clean_all if it[2]["hop_class"] == "A"]
+    n_clean = len(clean_all)
+    n_true_hop = len(clean_b)
+    n_egcg_clone = sum(1 for _, _, c in curated if c["hop_class"] == "A")
+    n_pains = sum(1 for _, _, c in curated if c["pains_ab"])
+    n_brenk = sum(1 for _, _, c in curated if c["brenk"])
+    n_rotb = sum(1 for _, _, c in curated if c["consec_rotb"] > CLEAN_ROTB_GATE)
+
+    qed_vals = [c["qed"] for _, _, c in curated if math.isfinite(c["qed"])]
+    sa_vals = [c["sa"] for _, _, c in curated if math.isfinite(c["sa"])]
+    clean_rocs = [rocs for _, rocs, _ in clean_all]
+
+    clean_th_circles = (
+        int(
+            sparse_sphere_exclusion(
+                [c["sparse_keys"] for _, _, c in clean_b],
+                sim_threshold=LEAD_UNFOLDED_SIM_GATE,
+                n_shuffles=0,
+            )["deterministic_count"]
+        )
+        if clean_b
+        else 0
+    )
+
+    seen_2ring: set[str] = set()
+    clean_2ring_keys: list[tuple[int, ...]] = []
+    for _, _, c in clean_all:
+        sc = c["scaffold"]
+        if c["rings"] >= 2 and sc and sc not in seen_2ring and c["fp_mur"] is not None:
+            seen_2ring.add(sc)
+            keys = tuple(c["fp_mur"].GetNonzeroElements().keys())
+            if keys:
+                clean_2ring_keys.append(keys)
+    clean_mean_scafs = (
+        int(
+            sparse_sphere_exclusion(
+                clean_2ring_keys,
+                sim_threshold=LEAD_MURCKO_SIM_GATE,
+                n_shuffles=0,
+            )["deterministic_count"]
+        )
+        if clean_2ring_keys
+        else 0
+    )
+
+    # Retrospective held-out wet-lab NMNAT2 proximity (clean desired preferred)
+    wl_pool = clean_all if clean_all else curated
+    wl_sims = [c["nearest_active_sim"] for _, _, c in wl_pool if c["nearest_active_id"]]
+    wl_best_sim: float | None = None
+    wl_best_id: str | None = None
+    if wl_sims:
+        best_wl_item = max(wl_pool, key=lambda it: it[2]["nearest_active_sim"])
+        wl_best_sim = round(float(best_wl_item[2]["nearest_active_sim"]), 3)
+        wl_best_id = best_wl_item[2]["nearest_active_id"] or None
+    wl_p90 = round(float(np.percentile(wl_sims, 90)), 3) if wl_sims else None
+    wl_near_hits = sum(1 for _, _, c in clean_all if c["wetlab_near_hit"])
+
+    medchem: dict[str, Any] = {
+        "n_desired_unique": n_tot,
+        "clean_count": n_clean,
+        "clean_pct": round(100.0 * n_clean / n_tot, 2),
+        "true_hop_count": n_true_hop,
+        "true_hop_pct": round(100.0 * n_true_hop / n_tot, 2),
+        "class_a_count": len(clean_a),
+        "egcg_clone_pct": round(100.0 * n_egcg_clone / n_tot, 2),
+        "pains_ab_pct": round(100.0 * n_pains / n_tot, 2),
+        "brenk_pct": round(100.0 * n_brenk / n_tot, 2),
+        "rotb_gt3_pct": round(100.0 * n_rotb / n_tot, 2),
+        "qed_median": round(float(np.median(qed_vals)), 3) if qed_vals else None,
+        "sa_median": round(float(np.median(sa_vals)), 2) if sa_vals else None,
+        "clean_rocs_median": round(float(np.median(clean_rocs)), 3) if clean_rocs else None,
+        "true_hop_rocs_max": round(float(clean_b[0][1]), 3) if clean_b else None,
+        "clean_true_hop_circles": clean_th_circles,
+        "clean_meaningful_scaffolds": clean_mean_scafs,
+        "wetlab_active_sim_p90": wl_p90,
+        "wetlab_near_hits": wl_near_hits,
+        "wetlab_best_sim": wl_best_sim,
+        "wetlab_best_id": wl_best_id,
+    }
+
+    best_clean = _select_clean_leads(curated, count=10)
+
+    # Meaningful clean scaffolds (>= 2 rings)
+    scaf_groups: dict[str, list[tuple[str, float, dict[str, Any]]]] = {}
+    for item in clean_all:
+        cur = item[2]
+        if cur["rings"] >= 2 and cur["scaffold"]:
+            scaf_groups.setdefault(cur["scaffold"], []).append(item)
+
+    scaf_summaries: list[dict[str, Any]] = []
+    for bm_smi, members in scaf_groups.items():
+        # members already ordered by ROCS DESC
+        best_smi, best_rocs, best_cur = members[0]
+        n_hits = len(members)
+        med_qed = float(np.median([m[2]["qed"] for m in members]))
+        m_sa = [m[2]["sa"] for m in members if math.isfinite(m[2]["sa"])]
+        med_sa = float(np.median(m_sa)) if m_sa else math.nan
+        series_score = float(best_rocs) * (1.0 + 0.15 * math.log1p(n_hits))
+        best_wl = max(members, key=lambda m: m[2]["nearest_active_sim"])
+        scaf_summaries.append(
+            {
+                "smiles": bm_smi,
+                "n_hits": n_hits,
+                "best_rocs": round(float(best_rocs), 3),
+                "med_qed": round(med_qed, 3),
+                "med_sa": round(med_sa, 2) if math.isfinite(med_sa) else None,
+                "hop_class": best_cur["hop_class"],
+                "egcg_murcko": round(float(best_cur["egcg_murcko"]), 3),
+                "rings": int(best_cur["rings"]),
+                "series_score": round(series_score, 4),
+                "best_mol_smiles": best_smi,
+                "best_mol_rocs": round(float(best_rocs), 3),
+                "nearest_active_id": best_wl[2]["nearest_active_id"] or None,
+                "nearest_active_sim": round(float(best_wl[2]["nearest_active_sim"]), 3)
+                if best_wl[2]["nearest_active_id"]
+                else None,
+                "_fp_mur": best_cur["fp_mur"],
+                "_gen_murcko": best_cur["gen_murcko"],
+            }
+        )
+
+    multi_hit = sorted(
+        [s for s in scaf_summaries if s["n_hits"] >= 2],
+        key=lambda s: (-s["series_score"], -s["n_hits"], -s["best_rocs"], s["smiles"]),
+    )
+    single_hit = sorted(
+        [s for s in scaf_summaries if s["n_hits"] == 1],
+        key=lambda s: (-s["series_score"], -s["best_rocs"], s["smiles"]),
+    )
+
+    scaffolds_top: list[dict[str, Any]] = []
+    kept_scaf_fps: list[Any] = []
+    kept_scaf_gen: set[str] = set()
+
+    def _try_add_scaf(s: dict[str, Any]) -> bool:
+        gm = s["_gen_murcko"]
+        if gm and gm in kept_scaf_gen:
+            return False
+        fp_m = s["_fp_mur"]
+        if (
+            fp_m is not None
+            and kept_scaf_fps
+            and max(DataStructs.BulkTanimotoSimilarity(fp_m, kept_scaf_fps)) >= LEAD_MURCKO_SIM_GATE
+        ):
+            return False
+        if fp_m is not None:
+            kept_scaf_fps.append(fp_m)
+        if gm:
+            kept_scaf_gen.add(gm)
+        scaffolds_top.append({k: v for k, v in s.items() if not k.startswith("_")})
+        return True
+
+    for s in multi_hit:
+        if len(scaffolds_top) >= 10:
+            break
+        _try_add_scaf(s)
+    if len(scaffolds_top) < 6:
+        for s in single_hit:
+            if len(scaffolds_top) >= 10:
+                break
+            _try_add_scaf(s)
+
+    bag_sorted = sorted(
+        scaf_summaries,
+        key=lambda s: (-s["n_hits"], -s["best_rocs"], s["smiles"]),
+    )
+    clean_scaf_bag = [
+        [
+            s["smiles"],
+            int(s["n_hits"]),
+            s["best_rocs"],
+            s["hop_class"],
+            s["best_mol_smiles"],
+            int(s["rings"]),
+        ]
+        for s in bag_sorted[:60]
+    ]
+
+    return {
+        "medchem": medchem,
+        "best_clean": best_clean,
+        "best_desired": raw_leads,
+        "scaffolds_top": scaffolds_top,
+        "clean_scaf_bag": clean_scaf_bag,
+    }
 
 
 def _describe(canonical: str) -> tuple[int, float, str] | None:
@@ -91,6 +806,8 @@ def _describe(canonical: str) -> tuple[int, float, str] | None:
         except Exception:
             scaffold = ""
         entry = (mol.GetNumHeavyAtoms(), float(Descriptors.MolWt(mol)), scaffold or "")
+    if len(_MOLECULES) >= _MAX_MOLECULES_CACHE:
+        _MOLECULES.clear()
     _MOLECULES[canonical] = entry
     return entry
 
@@ -211,50 +928,50 @@ def _best_desired_molecules(
     scale: float,
     count: int = 10,
     *,
-    diverse_sim: float | None = 0.40,
+    diverse_sim: float | None = LEAD_UNFOLDED_SIM_GATE,
 ) -> list[dict[str, Any]]:
-    """Top N unique desired molecules of an arm, ranked by ROCS (optionally #Circles-diverse)."""
-    if not len(frame) or rocs_column is None or count < 1:
+    """Top N unique desired molecules of an arm, ranked by ROCS (unfiltered, triple-diverse)."""
+    ranked = _extract_ranked_pool(frame, rocs_column, scale, desired_only=True, fallback_valid=True)
+    if not ranked or count < 1:
         return []
-    valid = frame[_numeric(frame, "Valid").fillna(0) == 1].copy()
-    desired_mols = (
-        valid[_numeric(valid, "Desired").fillna(0) == 1].copy()
-        if "Desired" in valid.columns
-        else valid.copy()
-    )
-    if not len(desired_mols):
-        desired_mols = valid
-    col = "Canonical" if "Canonical" in desired_mols.columns else "SMILES"
-    if col not in desired_mols.columns:
-        return []
-    desired_mols["_rocs"] = _numeric(desired_mols, rocs_column) * scale
-    desired_mols[col] = desired_mols[col].fillna("").astype(str)
-    desired_mols = desired_mols[(desired_mols[col] != "") & desired_mols["_rocs"].notna()]
-    if desired_mols.empty:
-        return []
-    grouped = (
-        desired_mols.groupby(col, sort=False)["_rocs"]
-        .max()
-        .reset_index()
-        .sort_values(by=["_rocs", col], ascending=[False, True])
-    )
     if count <= 1 or diverse_sim is None:
-        return [
-            {"smiles": str(row[col]), "rocs": round(float(row["_rocs"]), 3)}
-            for _, row in grouped.head(count).iterrows()
-        ]
+        out_single: list[dict[str, Any]] = []
+        for smi, rocs, sa_hint, qed_hint in ranked:
+            cur = _curate_mol(smi, sa_stored=sa_hint, qed_stored=qed_hint)
+            if cur is None:
+                continue
+            out_single.append(_format_lead_card(smi, rocs, cur, include_flags=True))
+            if len(out_single) >= count:
+                break
+        return out_single
+
     out: list[dict[str, Any]] = []
-    kept_fps: list[Any] = []
-    for _, row in grouped.iterrows():
-        smi = str(row[col])
-        mol = Chem.MolFromSmiles(smi)
-        fp = morgan_fp(mol) if mol is not None else None
-        if fp is None:
+    kept_folded: list[Any] = []
+    kept_unfolded: list[Any] = []
+    kept_scafs: set[str] = set()
+    for smi, rocs, sa_hint, qed_hint in ranked:
+        cur = _curate_mol(smi, sa_stored=sa_hint, qed_stored=qed_hint)
+        if cur is None:
             continue
-        if kept_fps and max(DataStructs.BulkTanimotoSimilarity(fp, kept_fps)) >= diverse_sim:
+        fp_f = cur["fp_folded"]
+        fp_u = cur["fp_unfolded"]
+        if fp_f is None or fp_u is None:
             continue
-        kept_fps.append(fp)
-        out.append({"smiles": smi, "rocs": round(float(row["_rocs"]), 3)})
+        scaf = cur["scaffold"]
+        if scaf and scaf in kept_scafs:
+            continue
+        if kept_folded and max(DataStructs.BulkTanimotoSimilarity(fp_f, kept_folded)) >= diverse_sim:
+            continue
+        if (
+            kept_unfolded
+            and max(DataStructs.BulkTanimotoSimilarity(fp_u, kept_unfolded)) >= diverse_sim
+        ):
+            continue
+        kept_folded.append(fp_f)
+        kept_unfolded.append(fp_u)
+        if scaf:
+            kept_scafs.add(scaf)
+        out.append(_format_lead_card(smi, rocs, cur, include_flags=True))
         if len(out) >= count:
             break
     return out
@@ -671,12 +1388,16 @@ def scan_run(run: Path, *, use_cache: bool = True) -> dict[str, Any] | None:
         rocs_col = _rocs_column(stop_frame)
         if result["label"] == "collapsed":
             record["repeats"] = _top_molecules(stop_frame, rocs_col, stop_scale, 3)
-        lead = _lead_molecule(stop_frame, rocs_col, stop_scale)
-        if lead and lead.get("smiles"):
-            record["lead"] = lead
-        record["best_desired"] = _best_desired_molecules(
-            stop_frame, rocs_col, stop_scale, count=10
-        )
+        curation = _curate_stop_arm(stop_frame, rocs_col, stop_scale)
+        record["medchem"] = curation["medchem"]
+        record["best_clean"] = curation["best_clean"]
+        record["best_desired"] = curation["best_desired"]
+        record["scaffolds_top"] = curation["scaffolds_top"]
+        record["clean_scaf_bag"] = curation["clean_scaf_bag"]
+        if curation["best_clean"]:
+            record["lead"] = curation["best_clean"][0]
+        elif curation["best_desired"]:
+            record["lead"] = curation["best_desired"][0]
 
     if use_cache:
         _save_collapse_cache(run, record)
@@ -726,12 +1447,19 @@ def _frontier(records: list[dict[str, Any]]) -> list[str]:
     return out
 
 
+def _scan_run_worker(args: tuple[Path, bool]) -> tuple[Path, dict[str, Any] | None]:
+    """Top-level picklable worker for parallel :func:`build`."""
+    run, use_cache = args
+    return run, scan_run(run, use_cache=use_cache)
+
+
 def build(
     roots: list[Path],
     out: Path | None = None,
     since: str = SINCE,
     *,
     use_cache: bool = True,
+    workers: int | None = None,
 ) -> Path:
     """Scan ``roots`` and write ``collapse_scan.json`` and ``collapse_scan.tsv``."""
     candidates: list[Path] = []
@@ -745,12 +1473,28 @@ def build(
     for run in sorted(candidates, key=lambda p: ("pilots_and_other" in p.parts, str(p))):
         chosen_dirs.setdefault(run.name, run)
 
-    records: list[dict[str, Any]] = []
+    to_scan: list[Path] = []
     for run in sorted(chosen_dirs.values(), key=lambda p: (p.name, str(p))):
         date = run_date(run.name)
         if date is not None and date < since:
             continue
-        record = scan_run(run, use_cache=use_cache)
+        to_scan.append(run)
+
+    n_workers = min(4, os.cpu_count() or 1) if workers is None else max(1, int(workers))
+    if n_workers <= 1 or len(to_scan) <= 2:
+        scanned = [(run, scan_run(run, use_cache=use_cache)) for run in to_scan]
+    else:
+        scanned = []
+        with ProcessPoolExecutor(max_workers=n_workers) as pool:
+            for done, item in enumerate(
+                pool.map(_scan_run_worker, [(run, use_cache) for run in to_scan]), start=1
+            ):
+                scanned.append(item)
+                if done % 25 == 0 or done == len(to_scan):
+                    logger.info("collapse scan progress: %d/%d runs", done, len(to_scan))
+
+    records: list[dict[str, Any]] = []
+    for run, record in scanned:
         if record is None:
             logger.warning("%s: no usable manifest; skipped", run.name)
             continue
@@ -800,6 +1544,7 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
     for r in payload["runs"]:
         stop = r["arms"].get("stop") or {}
         div = r.get("diversity") or {}
+        mc = r.get("medchem") or {}
         rows.append(
             {
                 "run": r["run"],
@@ -838,6 +1583,26 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
                 "sidechain_internal_div": div.get("sidechain_internal_diversity"),
                 "scaffold_entropy": div.get("scaffold_entropy_ratio"),
                 "edy": div.get("effective_desired_yield"),
+                "n_desired_unique": mc.get("n_desired_unique"),
+                "clean_count": mc.get("clean_count"),
+                "clean_pct": mc.get("clean_pct"),
+                "true_hop_count": mc.get("true_hop_count"),
+                "true_hop_pct": mc.get("true_hop_pct"),
+                "class_a_count": mc.get("class_a_count"),
+                "egcg_clone_pct": mc.get("egcg_clone_pct"),
+                "pains_ab_pct": mc.get("pains_ab_pct"),
+                "brenk_pct": mc.get("brenk_pct"),
+                "rotb_gt3_pct": mc.get("rotb_gt3_pct"),
+                "qed_median": mc.get("qed_median"),
+                "sa_median": mc.get("sa_median"),
+                "clean_rocs_median": mc.get("clean_rocs_median"),
+                "true_hop_rocs_max": mc.get("true_hop_rocs_max"),
+                "clean_true_hop_circles": mc.get("clean_true_hop_circles"),
+                "clean_meaningful_scaffolds": mc.get("clean_meaningful_scaffolds"),
+                "wetlab_active_sim_p90": mc.get("wetlab_active_sim_p90"),
+                "wetlab_near_hits": mc.get("wetlab_near_hits"),
+                "wetlab_best_sim": mc.get("wetlab_best_sim"),
+                "wetlab_best_id": mc.get("wetlab_best_id"),
             }
         )
     pd.DataFrame(rows).to_csv(path, sep="\t", index=False)
@@ -886,11 +1651,23 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="bypass per-run cache_stats/collapse_run.json and recompute from tables",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=min(4, os.cpu_count() or 1),
+        help="parallel worker processes for scanning runs (default: min(4, cpu_count))",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     roots = args.roots or [PROJECT_ROOT / "_david" / "output"]
-    scan_path = build(roots, out=args.out, since=args.since, use_cache=not args.no_cache)
+    scan_path = build(
+        roots,
+        out=args.out,
+        since=args.since,
+        use_cache=not args.no_cache,
+        workers=args.workers,
+    )
     print(f"scan data: {scan_path}")
     print(f"scan table: {scan_path.with_suffix('.tsv')}")
     print("atlas: python -m _david.code.analysis.atlas_v2")

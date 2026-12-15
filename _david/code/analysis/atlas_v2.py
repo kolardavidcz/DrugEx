@@ -17,14 +17,20 @@ modal, not a basis for ranking.
 from __future__ import annotations
 
 import argparse
+import base64
+import contextlib
+import gzip
 import json
 import logging
+import math
 import re
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
 from _david.code.analysis._helpers import iter_run_dirs
-from _david.code.analysis.collapse import _depict
+from _david.code.analysis.collapse import _depict, wetlab_actives_metadata
 from _david.code.analysis.collapse import build as scan_build
 from _david.code.analysis.diversity import load_profile
 from _david.code.rl.config import PROJECT_ROOT
@@ -43,6 +49,7 @@ LAYERS: tuple[dict[str, str], ...] = (
     {"id": "epsilon", "label": "exploration ε"},
     {"id": "color", "label": "colour force field"},
     {"id": "shape_color", "label": "shape/colour weight"},
+    {"id": "dissim", "label": "2D dissim · β"},
 )
 DEFAULT_LAYERS = [layer["id"] for layer in LAYERS]
 
@@ -97,6 +104,13 @@ def _factors(axes: dict[str, Any]) -> dict[str, str]:
         extra_bits.append(f"C({1.0 if ca is None else ca:g},{1.0 if cb is None else cb:g})")
     if extra_bits:
         shape_color = f"{shape_color} · {' '.join(extra_bits)}"
+    dissim_fp = axes.get("dissim_fp")
+    beta = axes.get("beta")
+    dissim_bits: list[str] = []
+    if dissim_fp and str(dissim_fp) not in ("none", "off", "None"):
+        dissim_bits.append(str(dissim_fp))
+    if beta is not None and float(beta) > 0:
+        dissim_bits.append(f"β={float(beta):g}")
     return {
         "reward": reward,
         "epsilon": "—" if epsilon is None else f"{epsilon:g}",
@@ -106,6 +120,7 @@ def _factors(axes: dict[str, Any]) -> dict[str, str]:
         "budget": "—" if cons is None else f"C{cons:g}",
         "color": str(axes.get("color_ff") or "—"),
         "shape_color": shape_color,
+        "dissim": " · ".join(dissim_bits) if dissim_bits else "off",
     }
 
 
@@ -124,7 +139,7 @@ def _constants(family_runs: list[dict[str, Any]], since: str | None) -> str:
         values = {str(r["axes"].get(key)) for r in family_runs}
         if len(values) == 1:
             pinned.append(f"{key}={values.pop()}")
-    draws = {r.get("n_expected") for r in family_runs}
+    draws = {r.get("n_expected") for r in family_runs if r.get("n_expected") is not None}
     scale = f"{max(draws):,}-molecule final arms" if draws else "final arms"
     bits = [
         f"runs from {since or 'the start'} onwards",
@@ -136,9 +151,105 @@ def _constants(family_runs: list[dict[str, Any]], since: str | None) -> str:
     return " · ".join(bits)
 
 
-def _tree_run(record: dict[str, Any], run_dir: Path | None = None) -> dict[str, Any]:
+def _load_cross_eval(
+    directory: Path | None,
+) -> tuple[dict[str, dict[str, Any]], dict[str, tuple[float, float, float]], str | None]:
+    """Load optional ``cross_eval_3d.tsv`` and ``cross_eval_3d_mols.tsv`` if present."""
+    if directory is None or not directory.is_dir():
+        return {}, {}, None
+    run_map: dict[str, dict[str, Any]] = {}
+    mol_map: dict[str, tuple[float, float, float]] = {}
+    ruler_spec: str | None = None
+
+    runs_path = directory / "cross_eval_3d.tsv"
+    if runs_path.is_file():
+        with contextlib.suppress(Exception):
+            df = pd.read_csv(runs_path, sep="\t")
+            for row in df.to_dict(orient="records"):
+                run_id = str(row.get("run") or "")
+                if not run_id:
+                    continue
+                if ruler_spec is None and row.get("ruler_spec"):
+                    ruler_spec = str(row["ruler_spec"])
+                run_map[run_id] = {
+                    "n_leads": int(row["n_leads"]) if pd.notna(row.get("n_leads")) else 0,
+                    "n_scored": int(row["n_scored"]) if pd.notna(row.get("n_scored")) else 0,
+                    "common_rocs_mean": round(float(row["common_rocs_mean"]), 4)
+                    if pd.notna(row.get("common_rocs_mean"))
+                    else None,
+                    "common_rocs_median": round(float(row["common_rocs_median"]), 4)
+                    if pd.notna(row.get("common_rocs_median"))
+                    else None,
+                    "common_rocs_max": round(float(row["common_rocs_max"]), 4)
+                    if pd.notna(row.get("common_rocs_max"))
+                    else None,
+                    "common_shape_med": round(float(row["common_shape_med"]), 4)
+                    if pd.notna(row.get("common_shape_med"))
+                    else None,
+                    "common_color_med": round(float(row["common_color_med"]), 4)
+                    if pd.notna(row.get("common_color_med"))
+                    else None,
+                    "native_rocs_mean": round(float(row["native_rocs_mean"]), 4)
+                    if pd.notna(row.get("native_rocs_mean"))
+                    else None,
+                    "rocs_inflation_gap": round(float(row["rocs_inflation_gap"]), 4)
+                    if pd.notna(row.get("rocs_inflation_gap"))
+                    else None,
+                    "ruler_spec": str(row.get("ruler_spec") or ""),
+                }
+
+    mols_path = directory / "cross_eval_3d_mols.tsv"
+    if mols_path.is_file():
+        with contextlib.suppress(Exception):
+            mdf = pd.read_csv(mols_path, sep="\t")
+            for row in mdf.itertuples(index=False):
+                smi = str(getattr(row, "canonical_smiles", "") or "")
+                if not smi:
+                    continue
+                if ruler_spec is None and hasattr(row, "ruler_spec") and row.ruler_spec:
+                    ruler_spec = str(row.ruler_spec)
+                try:
+                    c_rocs = float(row.common_rocs)
+                    c_shape = float(row.common_shape)
+                    c_color = float(row.common_color)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(c_rocs):
+                    mol_map[smi] = (c_rocs, c_shape, c_color)
+    return run_map, mol_map, ruler_spec
+
+
+def _attach_mol_3d(
+    cards: list[dict[str, Any]], mol_map: dict[str, tuple[float, float, float]]
+) -> list[dict[str, Any]]:
+    if not cards:
+        return []
+    out: list[dict[str, Any]] = []
+    for card in cards:
+        item = dict(card)
+        hit = mol_map.get(str(item.get("smiles") or ""))
+        if hit is not None:
+            item["common_rocs"] = round(hit[0], 3)
+        out.append(item)
+    return out
+
+
+def _tree_run(
+    record: dict[str, Any],
+    run_dir: Path | None = None,
+    *,
+    run_3d_map: dict[str, dict[str, Any]] | None = None,
+    mol_3d_map: dict[str, tuple[float, float, float]] | None = None,
+) -> dict[str, Any]:
     """Convert one collapse scan record into the template's run object."""
     axes = record.get("axes") or {}
+    m3d = mol_3d_map or {}
+    best_clean = _attach_mol_3d(record.get("best_clean") or [], m3d)
+    best_desired = _attach_mol_3d(record.get("best_desired") or [], m3d)
+    lead = dict(record["lead"]) if isinstance(record.get("lead"), dict) else record.get("lead")
+    if isinstance(lead, dict) and lead.get("smiles") in m3d:
+        lead["common_rocs"] = round(m3d[lead["smiles"]][0], 3)
+
     tree_run: dict[str, Any] = {
         "run_id": record["run"],
         "label": record["run"],
@@ -154,6 +265,7 @@ def _tree_run(record: dict[str, Any], run_dir: Path | None = None) -> dict[str, 
         "factors": _factors(axes),
         "arms": record.get("arms") or {},
         "chemistry": record.get("chemistry") or {},
+        "medchem": record.get("medchem") or {},
         "hac_drift": record.get("hac_drift"),
         "postpeak_decay": record.get("postpeak_decay"),
         "curve": record.get("curve") or {},
@@ -162,13 +274,18 @@ def _tree_run(record: dict[str, Any], run_dir: Path | None = None) -> dict[str, 
         "gmean_epoch": record.get("gmean_epoch"),
         "desired_frozen": record.get("desired_frozen"),
         "repeats": record.get("repeats") or [],
-        "lead": record.get("lead"),
-        "best_desired": record.get("best_desired") or [],
+        "lead": lead,
+        "best_clean": best_clean,
+        "best_desired": best_desired,
+        "scaffolds_top": record.get("scaffolds_top") or [],
         "missing": record.get("missing") or [],
         "frontier": bool(record.get("frontier")),
         "reasons": record.get("reasons") or [],
         "flags": record.get("flags") or [],
     }
+    if run_3d_map and record["run"] in run_3d_map:
+        tree_run["common_3d"] = run_3d_map[record["run"]]
+
     profile = load_profile(run_dir or (OUTPUT_ROOT / record["run"]))
     summary = record.get("diversity") or {}
     source = profile or summary
@@ -205,17 +322,190 @@ def _dedup_run_dirs(paths: list[Path]) -> dict[str, Path]:
     return chosen
 
 
-def tree_payload(scan: dict[str, Any]) -> dict[str, Any]:
+def _build_scaffold_index_and_campaign(
+    unique_records: list[dict[str, Any]],
+    runs: list[dict[str, Any]],
+) -> tuple[list[str], dict[str, list[dict[str, Any]]]]:
+    """Build compact global scaffold vocab, attach per-run ``scaf_bag``, and aggregate campaign scaffolds."""
+    vocab_idx: dict[str, int] = {}
+    vocab: list[str] = []
+
+    def _intern(smi: str) -> int:
+        idx = vocab_idx.get(smi)
+        if idx is None:
+            idx = len(vocab)
+            vocab_idx[smi] = idx
+            vocab.append(smi)
+        return idx
+
+    agg: dict[str, dict[str, Any]] = {}
+    for rec, tr in zip(unique_records, runs, strict=True):
+        raw_bag = rec.get("clean_scaf_bag") or []
+        compact_bag: list[list[Any]] = []
+        for entry in raw_bag:
+            if not entry or not entry[0]:
+                continue
+            smi = str(entry[0])
+            n_hits = int(entry[1])
+            best_rocs = round(float(entry[2]), 3)
+            is_b = 1 if str(entry[3]) == "B" else 0
+            compact_bag.append([_intern(smi), n_hits, best_rocs, is_b])
+        tr["scaf_bag"] = compact_bag
+
+        if tr["verdict"] not in ("clean", "concentrated"):
+            continue
+
+        # Aggregate rich metadata from scaffolds_top + clean_scaf_bag across non-collapsed runs
+        top_by_smi = {str(s["smiles"]): s for s in (rec.get("scaffolds_top") or []) if s.get("smiles")}
+        seen_in_run: set[str] = set()
+        for entry in raw_bag:
+            if not entry or not entry[0]:
+                continue
+            smi = str(entry[0])
+            n_hits = int(entry[1])
+            best_rocs = float(entry[2])
+            hop_cls = str(entry[3])
+            seen_in_run.add(smi)
+            slot = agg.get(smi)
+            if slot is None:
+                slot = {
+                    "smiles": smi,
+                    "n_runs": 0,
+                    "total_hits": 0,
+                    "best_rocs": -1.0,
+                    "hop_class": hop_cls,
+                    "best_run": tr["run_id"],
+                    "families": set(),
+                    "best_mol_smiles": None,
+                    "best_mol_rocs": None,
+                    "med_qed": None,
+                    "med_sa": None,
+                    "rings": None,
+                    "egcg_murcko": None,
+                    "nearest_active_id": None,
+                    "nearest_active_sim": None,
+                }
+                agg[smi] = slot
+            slot["n_runs"] += 1
+            slot["total_hits"] += n_hits
+            slot["families"].add(tr["family_key"])
+            if best_rocs > slot["best_rocs"]:
+                slot["best_rocs"] = round(best_rocs, 3)
+                slot["best_run"] = tr["run_id"]
+                if len(entry) >= 5 and entry[4]:
+                    slot["best_mol_smiles"] = str(entry[4])
+                    slot["best_mol_rocs"] = round(best_rocs, 3)
+            if slot["rings"] is None and len(entry) >= 6 and entry[5] is not None:
+                slot["rings"] = int(entry[5])
+            if slot["best_mol_smiles"] is None and len(entry) >= 5 and entry[4]:
+                slot["best_mol_smiles"] = str(entry[4])
+                slot["best_mol_rocs"] = round(best_rocs, 3)
+            meta = top_by_smi.get(smi)
+            if meta:
+                if slot["best_mol_rocs"] is None or (meta.get("best_mol_rocs") or 0) > (
+                    slot["best_mol_rocs"] or 0
+                ):
+                    slot["best_mol_smiles"] = meta.get("best_mol_smiles")
+                    slot["best_mol_rocs"] = meta.get("best_mol_rocs")
+                    slot["med_qed"] = meta.get("med_qed")
+                    slot["med_sa"] = meta.get("med_sa")
+                    slot["rings"] = meta.get("rings")
+                    slot["egcg_murcko"] = meta.get("egcg_murcko")
+                if meta.get("nearest_active_sim") is not None and (
+                    slot["nearest_active_sim"] is None
+                    or float(meta["nearest_active_sim"]) > float(slot["nearest_active_sim"])
+                ):
+                    slot["nearest_active_sim"] = meta["nearest_active_sim"]
+                    slot["nearest_active_id"] = meta.get("nearest_active_id")
+
+        for smi, meta in top_by_smi.items():
+            if smi in seen_in_run:
+                continue
+            slot = agg.get(smi)
+            if slot is None:
+                slot = {
+                    "smiles": smi,
+                    "n_runs": 1,
+                    "total_hits": int(meta.get("n_hits") or 1),
+                    "best_rocs": round(float(meta.get("best_rocs") or 0.0), 3),
+                    "hop_class": str(meta.get("hop_class") or "B"),
+                    "best_run": tr["run_id"],
+                    "families": {tr["family_key"]},
+                    "best_mol_smiles": meta.get("best_mol_smiles"),
+                    "best_mol_rocs": meta.get("best_mol_rocs"),
+                    "med_qed": meta.get("med_qed"),
+                    "med_sa": meta.get("med_sa"),
+                    "rings": meta.get("rings"),
+                    "egcg_murcko": meta.get("egcg_murcko"),
+                    "nearest_active_id": meta.get("nearest_active_id"),
+                    "nearest_active_sim": meta.get("nearest_active_sim"),
+                }
+                agg[smi] = slot
+
+    def _finalize(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for item in items:
+            copy = dict(item)
+            copy["families"] = sorted(item["families"])
+            out.append(copy)
+        return out
+
+    all_slots = list(agg.values())
+    consensus = sorted(
+        all_slots,
+        key=lambda s: (-s["n_runs"], -s["total_hits"], -s["best_rocs"], s["smiles"]),
+    )[:30]
+    top_true_hops = sorted(
+        [s for s in all_slots if s["hop_class"] == "B" and s["best_mol_smiles"]],
+        key=lambda s: (
+            -(s["best_rocs"] * (1.0 + 0.15 * math.log1p(s["total_hits"]))),
+            -s["best_rocs"],
+            s["smiles"],
+        ),
+    )[:30]
+    wetlab_adjacent = sorted(
+        [
+            s
+            for s in all_slots
+            if s["nearest_active_sim"] is not None and float(s["nearest_active_sim"]) >= 0.36
+        ],
+        key=lambda s: (-float(s["nearest_active_sim"]), -s["best_rocs"], s["smiles"]),
+    )[:30]
+
+    return vocab, {
+        "consensus": _finalize(consensus),
+        "top_true_hops": _finalize(top_true_hops),
+        "wetlab_adjacent": _finalize(wetlab_adjacent),
+    }
+
+
+def tree_payload(
+    scan: dict[str, Any],
+    *,
+    cross_eval_dir: Path | None = None,
+) -> dict[str, Any]:
     """Assemble the complete JSON payload embedded in ``collapse_tree_atlas.html``."""
     run_dirs = _dedup_run_dirs(iter_run_dirs(OUTPUT_ROOT))
+    ce_dir = cross_eval_dir if cross_eval_dir is not None else (PROJECT_ROOT / "_david" / "results" / "run_audit")
+    run_3d_map, mol_3d_map, ruler_spec = _load_cross_eval(ce_dir)
+
     seen_ids: set[str] = set()
     unique_records: list[dict[str, Any]] = []
     for record in scan["runs"]:
         if record["run"] not in seen_ids:
             seen_ids.add(record["run"])
             unique_records.append(record)
-    runs = [_tree_run(record, run_dirs.get(record["run"])) for record in unique_records]
+    runs = [
+        _tree_run(
+            record,
+            run_dirs.get(record["run"]),
+            run_3d_map=run_3d_map,
+            mol_3d_map=mol_3d_map,
+        )
+        for record in unique_records
+    ]
     _medals(runs)
+    scaffold_vocab, campaign_scaffolds = _build_scaffold_index_and_campaign(unique_records, runs)
 
     if len(unique_records) != len(scan["runs"]):
         counts: dict[str, int] = {}
@@ -276,6 +566,14 @@ def tree_payload(scan: dict[str, Any]) -> dict[str, Any]:
         "default_layers": list(DEFAULT_LAYERS),
         "counts": counts,
         "totals": totals,
+        "scaffold_vocab": scaffold_vocab,
+        "campaign_scaffolds": campaign_scaffolds,
+        "wetlab_summary": wetlab_actives_metadata(),
+        "cross_eval_summary": {
+            "n_runs": len(run_3d_map),
+            "n_mols": len(mol_3d_map),
+            "ruler_spec": ruler_spec,
+        },
     }
 
 
@@ -306,32 +604,51 @@ def _compact_svg(svg: str) -> str:
 def render(payload: dict[str, Any], out: Path) -> None:
     """Attach deduplicated compact inline SVG depictions and write the self-contained atlas."""
     svgs: dict[str, str] = {}
+
+    def _add(smi: Any) -> None:
+        if smi and isinstance(smi, str) and smi not in svgs:
+            svgs[smi] = _compact_svg(_depict(smi))
+
     for record in payload["runs"]:
         lead = record.get("lead")
         if lead and lead.get("smiles"):
             lead.pop("svg", None)
-            smi = lead["smiles"]
-            if smi not in svgs:
-                svgs[smi] = _compact_svg(_depict(smi))
+            _add(lead["smiles"])
+        for mol in (record.get("best_clean") or [])[:10]:
+            if mol.get("smiles"):
+                mol.pop("svg", None)
+                _add(mol["smiles"])
         for mol in (record.get("best_desired") or [])[:10]:
             if mol.get("smiles"):
                 mol.pop("svg", None)
-                smi = mol["smiles"]
-                if smi not in svgs:
-                    svgs[smi] = _compact_svg(_depict(smi))
-        for repeat in record.get("repeats") or []:
+                _add(mol["smiles"])
+        for scaf in (record.get("scaffolds_top") or [])[:10]:
+            _add(scaf.get("smiles"))
+            _add(scaf.get("best_mol_smiles"))
+        for repeat in (record.get("repeats") or [])[:3]:
             if repeat.get("smiles"):
                 repeat.pop("svg", None)
-                smi = repeat["smiles"]
-                if smi not in svgs:
-                    svgs[smi] = _compact_svg(_depict(smi))
+                _add(repeat["smiles"])
+
+    for bucket in (payload.get("campaign_scaffolds") or {}).values():
+        for scaf in bucket or []:
+            _add(scaf.get("smiles"))
+            _add(scaf.get("best_mol_smiles"))
+
     payload["svgs"] = svgs
-    serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    payload_no_svgs = {**payload, "svgs": {}}
+    serialized = json.dumps(payload_no_svgs, ensure_ascii=False, separators=(",", ":"))
     # Escape closing tag prefixes so embedded strings cannot terminate <script>.
     serialized = serialized.replace("</", "<\\/")
-    html = TEMPLATE.read_text(encoding="utf-8").replace("__PAYLOAD__", serialized)
+    svgs_raw = json.dumps(svgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    svgs_gz_b64 = base64.b64encode(gzip.compress(svgs_raw, compresslevel=6)).decode("ascii")
+    html = (
+        TEMPLATE.read_text(encoding="utf-8")
+        .replace("__PAYLOAD__", serialized, 1)
+        .replace("__SVGS_GZ__", svgs_gz_b64, 1)
+    )
     atomic_write_text(out, html, encoding="utf-8")
-    logger.info("wrote %s (%.1f MB)", out, out.stat().st_size / 1e6)
+    logger.info("wrote %s (%.1f MB, %d SVGs)", out, out.stat().st_size / 1e6, len(svgs))
 
 
 def _scan_is_stale(scan_path: Path, output_root: Path) -> bool:
@@ -375,7 +692,7 @@ def main(argv: list[str] | None = None) -> int:
     scan = json.loads(scan_path.read_text(encoding="utf-8"))
 
     out = args.out or run_audit_dir / "collapse_tree_atlas.html"
-    render(tree_payload(scan), out)
+    render(tree_payload(scan, cross_eval_dir=scan_path.parent), out)
     print(f"tree atlas: {out}")
     return 0
 
