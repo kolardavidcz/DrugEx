@@ -415,6 +415,57 @@
   .overlap-box b { font-size:16px; font-weight:800; }
   .shared-pill { display:inline-block; font-size:9px; font-weight:750; border-radius:4px; padding:1px 5px;
     background:rgba(37,99,235,.14); color:var(--brand-blue); }
+
+  /* 17.12 Meeting Presenter Session */
+  .meeting-shell { display:grid; grid-template-columns:275px 1fr; gap:16px; align-items:start; }
+  @media (max-width:960px) { .meeting-shell { grid-template-columns:1fr; } }
+  .meeting-rail { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius);
+    padding:12px; box-shadow:var(--shadow-sm); position:sticky; top:14px; }
+  .meeting-rail-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--border-subtle); }
+  .meeting-rail-head b { font-size:13px; font-weight:800; }
+  .meeting-rail-head span { font-size:11px; color:var(--text-soft); font-weight:650; }
+  .meeting-nav-item { width:100%; text-align:left; border:1px solid transparent; background:transparent; color:var(--text-main);
+    border-radius:8px; padding:8px 10px; margin-bottom:4px; cursor:pointer; display:flex; align-items:flex-start; gap:8px; transition:background .12s, border-color .12s; }
+  .meeting-nav-item:hover { background:var(--bg-surface-2); border-color:var(--border-subtle); }
+  .meeting-nav-item.active { background:rgba(37,99,235,.10); border-color:var(--brand-blue); }
+  .meeting-nav-num { flex:0 0 22px; height:22px; border-radius:6px; background:var(--bg-surface-2); border:1px solid var(--border-subtle);
+    font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; color:var(--text-muted); margin-top:1px; }
+  .meeting-nav-item.active .meeting-nav-num { background:var(--brand-blue); border-color:var(--brand-blue); color:#fff; }
+  .meeting-nav-body { flex:1; min-width:0; }
+  .meeting-nav-title { font-size:12px; font-weight:750; line-height:1.25; }
+  .meeting-nav-meta { font-size:10.5px; color:var(--text-soft); margin-top:2px; }
+  .meeting-card { background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:var(--radius);
+    padding:20px 24px; box-shadow:var(--shadow-sm); }
+  .meeting-card-top { display:flex; align-items:center; justify-content:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .meeting-pill { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:750; padding:3px 10px;
+    border-radius:999px; background:rgba(37,99,235,.12); color:var(--brand-blue); }
+  .meeting-pager { display:flex; gap:6px; }
+  .meeting-card h2 { font-size:20px; font-weight:850; letter-spacing:-0.02em; margin-bottom:8px; }
+  .meeting-banner { background:var(--bg-surface-2); border-left:4px solid var(--brand-blue); border-radius:8px;
+    padding:10px 14px; font-size:13px; color:var(--text-main); margin-bottom:16px; line-height:1.45; }
+  .meeting-points { margin:0 0 18px 18px; font-size:13.5px; line-height:1.58; color:var(--text-main); }
+  .meeting-points li { margin-bottom:7px; }
+  .meeting-actions-head { font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:800; color:var(--text-soft); margin-bottom:8px; }
+  .meeting-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .meeting-action-btn { display:inline-flex; align-items:center; gap:7px; padding:9px 14px; border-radius:9px;
+    font-size:12.5px; font-weight:750; cursor:pointer; border:1px solid var(--border-strong);
+    background:var(--bg-surface-2); color:var(--text-main); transition:transform .08s, border-color .12s, background .12s; }
+  .meeting-action-btn:hover { border-color:var(--brand-blue); transform:translateY(-1px); }
+  .meeting-action-btn.primary { background:var(--brand-blue); border-color:var(--brand-blue); color:#fff; }
+  .meeting-action-btn.primary:hover { filter:brightness(1.07); }
+  .meeting-live-box { border-top:1px solid var(--border-subtle); padding-top:14px; margin-top:6px; }
+  .meeting-live-box h3 { font-size:12.5px; font-weight:800; color:var(--text-muted); margin-bottom:10px; text-transform:uppercase; letter-spacing:.04em; }
+  .meeting-kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; }
+  .meeting-kpi-box { background:var(--bg-surface-2); border:1px solid var(--border-subtle); border-radius:9px; padding:10px 12px; }
+  .meeting-kpi-box span { display:block; font-size:10.5px; font-weight:700; color:var(--text-soft); text-transform:uppercase; }
+  .meeting-kpi-box b { font-size:19px; font-weight:850; color:var(--text-main); }
+  .meeting-kpi-box small { display:block; font-size:11px; color:var(--text-muted); margin-top:2px; }
+  .meeting-return-pill { padding:5px 12px; border-radius:999px; margin-left:4px;
+    border:1px solid var(--brand-blue); background:var(--brand-blue); color:#fff; font-size:12px; font-weight:800;
+    cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .meeting-return-pill:hover { filter:brightness(1.08); }
+  .meeting-decisions { display:grid; gap:8px; margin-top:12px; }
+  .meeting-decision-item { background:var(--bg-surface-2); border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px; font-size:13px; }
   footer { margin-top:24px; color:var(--text-soft); font-size:11.5px; }
   svg.rdmol path[stroke] { fill:none; fill-rule:evenodd; stroke-linecap:butt; stroke-linejoin:miter; }
   svg.rdmol path[stroke]:not([stroke-width]) { stroke-width:2px; }
@@ -431,9 +482,11 @@
     <div class="hero-kpis" id="kpis"></div>
   </div>
 
-  <!-- Navigation View Switcher (4 Primary + Quiet Utilities) -->
+  <!-- Navigation View Switcher (5 Primary + Quiet Utilities) -->
   <div class="nav-bar">
-    <button class="nav-tab active" data-view="view-models">🏆 Best Models</button>
+    <button class="nav-tab active" data-view="view-meeting">📅 17.12 Meeting</button>
+    <button type="button" class="meeting-return-pill" id="btn-back-meeting" style="display:none;"></button>
+    <button class="nav-tab" data-view="view-models">🏆 Best Models</button>
     <button class="nav-tab" data-view="view-trends">📈 Hyperparameter Trends</button>
     <button class="nav-tab" data-view="view-crosseval">🧬 Cross-Model &amp; Scaffolds</button>
     <button class="nav-tab" data-view="view-compare">⚖️ Compare</button>
@@ -489,21 +542,27 @@
     </div>
   </div>
 
-  <!-- VIEW 1 (DEFAULT): BEST MODELS & 2D/3D EXPLORER -->
-  <section class="view active" id="view-models">
+  <!-- VIEW 0 (DEFAULT): 17.12 SUPERVISOR MEETING SESSION (60 MIN) -->
+  <section class="view active" id="view-meeting">
+    <div class="meeting-shell" id="meeting-shell"></div>
+  </section>
+
+  <!-- VIEW 1: BEST MODELS & 2D/3D EXPLORER -->
+  <section class="view" id="view-models">
     <div class="map-wrap">
       <div class="explorer-head">
         <div class="seg-group" id="explorer-mode-seg" role="group" aria-label="Explorer dimension">
-          <button type="button" class="seg-btn active" data-emode="2d">2D Scatter</button>
-          <button type="button" class="seg-btn" data-emode="3d">3D Cube (Drag)</button>
+          <button type="button" class="seg-btn" data-emode="2d">2D Scatter</button>
+          <button type="button" class="seg-btn active" data-emode="3d">3D Cube (Drag)</button>
         </div>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-          <button type="button" class="btn sm active" data-preset="hop_quality" title="Clean Class-B true-hop circles vs Top true-hop ROCS (Z: Gate-0 Clean %)">True-Hop Pareto</button>
+          <button type="button" class="btn sm active" data-preset="main_3d_rocs" title="Main 3D view: #Circles Desired (d=0.60) × ROCS Median × Desired Ratio">3D: #Circles × ROCS × Desired</button>
+          <button type="button" class="btn sm" data-preset="main_3d_rocs_gain" title="Main 3D gain view: #Circles Desired × ROCS Improvement (Stop − Prior) × Desired Ratio">3D: #Circles × ΔROCS × Desired</button>
+          <button type="button" class="btn sm" data-preset="main_3d_scaf" title="Murcko core 3D view: #Scaffold-Circles@0.40 × ROCS Median × Desired Ratio">3D: #Scaf-Circles × ROCS</button>
+          <button type="button" class="btn sm" data-preset="hop_quality" title="Clean Class-B true-hop circles vs Top true-hop ROCS (Z: Gate-0 Clean %)">True-Hop Pareto</button>
           <button type="button" class="btn sm" data-preset="common_vs_native" title="Native ROCS vs Common Physical 3D Ruler with y=x zero-inflation line">Common 3D vs Native</button>
-          <button type="button" class="btn sm" data-preset="clean_vs_yield" title="Stop desired ratio vs Gate-0 MedChem clean %">Clean % vs Yield</button>
           <button type="button" class="btn sm" data-preset="clones_vs_hops" title="EGCG-lineage clone % vs Class-B true-hop %">EGCG Escape</button>
-          <button type="button" class="btn sm" data-preset="wetlab_enrichment" title="Clean true-hop circles vs held-out NMNAT2 active near-hits">NMNAT2 Enrichment</button>
-          <button type="button" class="btn sm" data-preset="collapse_map" title="Uniqueness vs Desired Ratio (Z: Unfolded #Circles@0.30)">Collapse Landscape</button>
+          <button type="button" class="btn sm" data-preset="collapse_map" title="Uniqueness vs Desired Ratio (Z: #Circles Desired)">Collapse Map</button>
         </div>
       </div>
       <div class="map-controls">
@@ -534,6 +593,8 @@
         </label>
         <label>Size:
           <select id="map-size-by">
+            <option value="desired">Desired Ratio (stop)</option>
+            <option value="circles_desired">#Circles Desired (d=0.60)</option>
             <option value="clean_meaningful_scaffolds">#Meaningful Scafs</option>
             <option value="clean_true_hop_circles">#Clean Hop Circ@0.30</option>
             <option value="clean_pct">Gate-0 Clean %</option>
@@ -588,16 +649,18 @@
       <h2>🏆 Top Ranked Models</h2>
       <label style="font-size:12px;font-weight:650;display:inline-flex;align-items:center;gap:6px;">Rank by:
         <select id="rank-criterion">
+          <option value="circles_desired">#Circles Desired (d=0.60)</option>
+          <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (Murcko)</option>
+          <option value="rocs_median">ROCS Median (stop)</option>
+          <option value="rocs_gain">ROCS Improvement (Stop − Prior)</option>
+          <option value="desired">Desired Ratio (stop)</option>
           <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
-          <option value="common_rocs_mean">Common 3D ROCS (Top-K Mean)</option>
+          <option value="common_rocs_mean">Common 3D ROCS (Top-5 Mean)</option>
           <option value="clean_meaningful_scaffolds">#Clean Meaningful Scaffolds (≥2r)</option>
           <option value="clean_pct">Gate-0 MedChem Clean %</option>
           <option value="wetlab_near_hits">Held-Out NMNAT2 Near-Hits</option>
-          <option value="desired">Desired Ratio (stop)</option>
-          <option value="edy">EDY (Desired × Eff. Scaffolds)</option>
-          <option value="rocs_median">ROCS Median</option>
           <option value="circles_unfolded_desired">#Circles Unf@0.30 (20-shuf)</option>
-          <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (20-shuf)</option>
+          <option value="edy">EDY (Desired × Eff. Scaffolds)</option>
         </select>
       </label>
     </div>
@@ -609,15 +672,18 @@
     <div class="trends-bar">
       <label style="font-weight:700;font-size:12px;display:inline-flex;align-items:center;gap:6px;">Outcome Metric:
         <select id="trend-metric-select">
+          <option value="circles_desired">#Circles Desired (d=0.60)</option>
+          <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (Murcko)</option>
+          <option value="rocs">ROCS Median (stop)</option>
+          <option value="rocs_gain">ROCS Improvement (Stop − Prior)</option>
+          <option value="desired">Stop Desired Ratio</option>
           <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
           <option value="clean_meaningful_scaffolds">#Clean Meaningful Scaffolds (≥2r)</option>
           <option value="clean_pct">Gate-0 MedChem Clean %</option>
           <option value="true_hop_pct">Class-B True-Hop %</option>
           <option value="egcg_clone_pct">EGCG-Lineage Clone % (lower better)</option>
-          <option value="rocs">ROCS Median (stop)</option>
           <option value="common_rocs_mean">Common Physical 3D ROCS</option>
           <option value="rocs_inflation_gap">3D Scoring Inflation Gap (lower better)</option>
-          <option value="desired">Stop Desired Ratio</option>
           <option value="unique">Stop Uniqueness Ratio</option>
           <option value="wetlab_near_hits">Held-Out NMNAT2 Near-Hits</option>
         </select>
@@ -1065,7 +1131,9 @@ function computeRunInsights() {
 
 // Application state
 const state = {
-  view: 'view-models',
+  view: 'view-meeting',
+  meetingPage: 0,
+  returnToMeetingPage: null,
   layerOrder: [...DATA.default_layers],
   activeLayers: new Set(DATA.default_layers),
   collapsedPaths: new Set(),
@@ -1080,7 +1148,7 @@ const state = {
   searchQuery: '',
   // Default to Clean + Concentrated so landing views stay razor-sharp (toggleable in 1 click)
   verdictsOn: new Set(['clean', 'concentrated']),
-  rankCriterion: 'clean_true_hop_circles',
+  rankCriterion: 'circles_desired',
   top5ByCriterion: {},
   highlightGrayLow: false,
   highlightBlackAnchor: true,
@@ -1089,13 +1157,13 @@ const state = {
   onlyPhase2: false,
   paramFilters: {},
   tableKey: 'clean_true_hop_circles', tableDesc: true,
-  // 2D / 3D Explorer state
-  explorerMode: '2d',
-  activeMapPreset: 'hop_quality',
-  mapX: 'clean_true_hop_circles', mapY: 'true_hop_rocs_max', mapZ: 'clean_pct',
+  // 2D / 3D Explorer state (defaults to 3D #Circles Desired × ROCS Median × Desired Ratio)
+  explorerMode: '3d',
+  activeMapPreset: 'main_3d_rocs',
+  mapX: 'circles_desired', mapY: 'rocs', mapZ: 'desired',
   mapColor: 'reward',
   mapShape: 'minimize',
-  mapSize: 'clean_meaningful_scaffolds',
+  mapSize: 'desired',
   mapPairBy: 'none',
   mapOptFrontier: true,
   mapOptRefs: true,
@@ -1104,7 +1172,7 @@ const state = {
   mapPinA: null, mapPinB: null,
   rotYaw: -0.68, rotPitch: 0.44, zoom3d: 1.0, show3dStems: true,
   // Hyperparameter Trends state
-  trendMetric: 'clean_true_hop_circles',
+  trendMetric: 'circles_desired',
   trendIncludeAll: true,
   trendSelectedFactor: 'epsilon',
   trendHmRow: 'reward',
@@ -1151,6 +1219,7 @@ function syncSliceButtons() {
 function refreshActiveView() {
   syncSliceButtons();
   computeDynamicRanks();
+  if (state.view === 'view-meeting') renderMeeting();
   if (state.view === 'view-models') renderModelsView();
   if (state.view === 'view-trends') renderTrends();
   if (state.view === 'view-crosseval') renderCrossEval();
@@ -1222,11 +1291,42 @@ function init() {
   setupNavigation();
   setupEvents();
   syncSliceButtons();
-  renderModelsView();
+  renderMeeting();
+  syncReturnPill();
   renderFooter();
 }
 
 // ----------------------------------------------------------------------------- Navigation
+function syncReturnPill() {
+  const pill = $('btn-back-meeting');
+  if (!pill) return;
+  if (state.returnToMeetingPage != null && state.view !== 'view-meeting') {
+    pill.textContent = `← Back to 17.12 (Page ${state.returnToMeetingPage + 1}/${MEETING_PAGES.length})`;
+    pill.style.display = 'inline-flex';
+  } else {
+    pill.style.display = 'none';
+  }
+}
+
+function switchToView(targetView) {
+  state.view = targetView;
+  document.querySelectorAll('.nav-tab').forEach(t => {
+    t.classList.toggle('active', t.getAttribute('data-view') === targetView);
+  });
+  document.querySelectorAll('section.view').forEach(s => {
+    s.classList.toggle('active', s.id === targetView);
+  });
+  syncReturnPill();
+  if (targetView === 'view-meeting') renderMeeting();
+  else if (targetView === 'view-models') renderModelsView();
+  else if (targetView === 'view-trends') renderTrends();
+  else if (targetView === 'view-crosseval') renderCrossEval();
+  else if (targetView === 'view-compare') renderComparator();
+  else if (targetView === 'view-table') renderTable();
+  else if (targetView === 'view-tree') renderTree({ center: true });
+  else if (targetView === 'view-rebuild') renderRebuild();
+}
+
 function setupNavigation() {
   const nRebuild = DATA.runs.filter(r => r.missing && r.missing.length).length;
   const rbBtn = $('nav-rebuild-btn');
@@ -1236,21 +1336,9 @@ function setupNavigation() {
   }
   document.querySelectorAll('.nav-tab').forEach(tab => {
     tab.onclick = () => {
-      document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
       const targetView = tab.getAttribute('data-view');
-      state.view = targetView;
-      document.querySelectorAll('section.view').forEach(s => s.classList.remove('active'));
-      $(targetView).classList.add('active');
-
-      // Lazy render target view
-      if (targetView === 'view-models') renderModelsView();
-      else if (targetView === 'view-trends') renderTrends();
-      else if (targetView === 'view-crosseval') renderCrossEval();
-      else if (targetView === 'view-compare') renderComparator();
-      else if (targetView === 'view-table') renderTable();
-      else if (targetView === 'view-tree') renderTree({ center: true });
-      else if (targetView === 'view-rebuild') renderRebuild();
+      if (targetView === 'view-meeting') state.returnToMeetingPage = null;
+      switchToView(targetView);
     };
   });
 
@@ -2023,35 +2111,45 @@ function populateMapAxisSelect(sel) {
 }
 
 const MAP_PRESETS = {
+  main_3d_rocs: {
+    mode: '3d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'reward', shape: 'minimize', size: 'desired', pair: 'none', refs: true,
+    desc: 'Main 3D trade-off: #Circles Desired (d=0.60) × ROCS Median × Desired Ratio',
+  },
+  main_3d_rocs_gain: {
+    mode: '3d', x: 'circles_desired', y: 'rocs_gain', z: 'desired',
+    color: 'reward', shape: 'minimize', size: 'desired', pair: 'none', refs: true,
+    desc: 'Main 3D gain trade-off: #Circles Desired × ROCS Improvement (Stop − Prior) × Desired Ratio',
+  },
+  main_3d_scaf: {
+    mode: '3d', x: 'scaffold_circles_desired', y: 'rocs', z: 'desired',
+    color: 'reward', shape: 'minimize', size: 'desired', pair: 'none', refs: true,
+    desc: 'Murcko ring-core 3D trade-off: #Scaffold-Circles@0.40 × ROCS Median × Desired Ratio',
+  },
   hop_quality: {
-    x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', z: 'clean_pct',
+    mode: '3d', x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', z: 'clean_pct',
     color: 'reward', shape: 'minimize', size: 'clean_meaningful_scaffolds', pair: 'none', refs: true,
     desc: 'Clean Class-B true-hop circles vs peak true-hop ROCS (3D Z: Gate-0 Clean %)',
   },
   common_vs_native: {
-    x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_circles',
+    mode: '2d', x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_circles',
     color: 'geometry', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true,
     desc: 'Native scoring-function ROCS vs Common Physical 3D Ruler (below y=x = inflated)',
   },
   clean_vs_yield: {
-    x: 'desired', y: 'clean_pct', z: 'clean_meaningful_scaffolds',
+    mode: '2d', x: 'desired', y: 'clean_pct', z: 'clean_meaningful_scaffolds',
     color: 'include_qed', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true,
-    desc: 'Stop desired yield vs Gate-0 MedChem clean % (3D Z: #Meaningful Scaffolds)',
+    desc: 'Stop desired yield vs Gate-0 MedChem clean % (+QED vs SA+ROCS)',
   },
   clones_vs_hops: {
-    x: 'egcg_clone_pct', y: 'true_hop_pct', z: 'true_hop_rocs_max',
+    mode: '2d', x: 'egcg_clone_pct', y: 'true_hop_pct', z: 'true_hop_rocs_max',
     color: 'reward', shape: 'minimize', size: 'clean_meaningful_scaffolds', pair: 'none', refs: true,
     desc: 'EGCG-lineage clone % (lower better) vs Class-B true-hop % (higher better)',
   },
-  wetlab_enrichment: {
-    x: 'clean_true_hop_circles', y: 'wetlab_near_hits', z: 'clean_pct',
-    color: 'geometry', shape: 'scheme', size: 'rocs', pair: 'none', refs: true,
-    desc: 'Clean true-hop circles vs retrospective held-out NMNAT2 active near-hits (≥ prior p99)',
-  },
   collapse_map: {
-    x: 'unique', y: 'desired', z: 'circles_unfolded_desired',
-    color: 'verdict', shape: 'family', size: 'edy', pair: 'none', refs: true,
-    desc: 'Mode-collapse landscape: stop uniqueness vs desired ratio (3D Z: Unfolded #Circles@0.30)',
+    mode: '2d', x: 'unique', y: 'desired', z: 'circles_desired',
+    color: 'verdict', shape: 'family', size: 'circles_desired', pair: 'none', refs: true,
+    desc: 'Mode-collapse landscape: stop uniqueness vs desired ratio (3D Z: #Circles Desired)',
   },
 };
 
@@ -2144,6 +2242,7 @@ function renderMap() {
       const p = MAP_PRESETS[key];
       if (!p) return;
       state.activeMapPreset = key;
+      if (p.mode) state.explorerMode = p.mode;
       state.mapX = p.x; state.mapY = p.y; state.mapZ = p.z || state.mapZ;
       state.mapColor = p.color; state.mapShape = p.shape; state.mapSize = p.size; state.mapPairBy = p.pair;
       if (p.refs !== undefined) state.mapOptRefs = p.refs;
@@ -2378,6 +2477,7 @@ function drawScatter() {
     scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
     rocs: r => STOP(r).rocs_median,
     rocs_gain: ROCS_GAIN,
+    desired: r => STOP(r).desired_ratio,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,
   };
   const isContColor = !!contGetters[state.mapColor];
@@ -2429,6 +2529,7 @@ function drawScatter() {
     circles_unfolded_desired: r => STOPDIV(r).circles_unfolded_desired,
     scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
     rocs: r => STOP(r).rocs_median,
+    desired: r => STOP(r).desired_ratio,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,
     hours: r => r.hours,
   };
@@ -2828,8 +2929,12 @@ function _resolveExplorerColorAndSize(validRuns) {
     common_rocs_mean: r => COMMON3D(r).common_rocs_mean,
     rocs_inflation_gap: r => COMMON3D(r).rocs_inflation_gap,
     wetlab_near_hits: r => MEDCHEM(r).wetlab_near_hits,
+    desired: r => STOP(r).desired_ratio,
+    circles_desired: r => STOPDIV(r).circles_desired,
+    scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
     edy: EDY,
     rocs: r => STOP(r).rocs_median,
+    rocs_gain: ROCS_GAIN,
   };
   const isCont = !!contGetters[state.mapColor];
   let cMin = 0, cMax = 1;
@@ -3194,6 +3299,427 @@ function comparePair(idA, idB) {
   state.cmpA = idA; state.cmpB = idB;
   const tab = document.querySelector('.nav-tab[data-view="view-compare"]');
   if (tab) tab.click();
+}
+
+// ----------------------------------------------------------------------------- 17.12 SUPERVISOR MEETING SESSION (60 MIN)
+function _findRun(id) {
+  return DATA.runs.find(r => r.run_id === id) || null;
+}
+
+function _meetingMiniTable(rows, cols) {
+  if (!rows.length) return '<p class="dim">No matching runs loaded.</p>';
+  return `<div class="scroll"><table class="data"><thead><tr>${cols.map(c => `<th class="${c.num ? 'num' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${cols.map(c => `<td class="${c.num ? 'num' : ''}">${c.render(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+const MEETING_PAGES = [
+  {
+    id: 'setup',
+    shortTitle: 'Thesis Framing & Scope',
+    minutes: 5,
+    title: '1. Thesis Framing — NMNAT2 Receptor-Free 3D Scaffold Hopping',
+    banner: 'First full model-comparison walkthrough: 341 DrugEx RL runs designed to scaffold-hop from EGCG toward human NMNAT2 (UniProt Q9BZQ4, 0 experimental PDBs, 0 ChEMBL records).',
+    points: [
+      '<b>Why receptor-free 3D RL:</b> Human NMNAT2 has no experimental crystal structure and zero ChEMBL bioactivity records, so we optimize 3D shape + pharmacophore alignment (ROCS) to EGCG alongside synthesizability (SA) and drug-likeness (QED).',
+      '<b>What is new today:</b> We systematically mapped mode collapse, Pareto vs Weighted Sum, exploration ε up to 0.20, conformer physics (MMFF94s + fdef + Tversky), and Phase-2 2D dissimilarity away from EGCG.',
+      '<b>How to read this session:</b> Every button below opens a pre-configured live chart or side-by-side comparison — click the blue <b>← Back to 17.12</b> pill in the top nav bar anytime to return here.',
+    ],
+    actions: [
+      { label: '🧊 Launch Main 3D View (#Circles × ROCS × Desired)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], preset: 'main_3d_rocs' } },
+      { label: '📋 Open Full 341-Run Table', cfg: { view: 'view-table', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'] } },
+    ],
+    liveTitle: 'Live Campaign Snapshot',
+    liveRender: () => {
+      const t = DATA.totals || {};
+      const ce = DATA.cross_eval_summary || {};
+      const qedN = DATA.runs.filter(r => r.family_key === 'qed').length;
+      const rocsN = DATA.runs.filter(r => r.family_key === 'rocs').length;
+      const p2N = DATA.runs.filter(r => ((r.factors || {}).dissim || 'off') !== 'off').length;
+      return `<div class="meeting-kpi-grid">
+        <div class="meeting-kpi-box"><span>Total RL Runs</span><b>${t.runs ?? DATA.runs.length}</b><small>${qedN} +QED · ${rocsN} SA+ROCS</small></div>
+        <div class="meeting-kpi-box"><span>Clean / Conc</span><b style="color:#16a34a;">${t.clean ?? 0} / ${t.concentrated ?? 0}</b><small>${t.collapsed ?? 0} collapsed · ${t.unlearned ?? 0} unlearned</small></div>
+        <div class="meeting-kpi-box"><span>Common 3D Scored</span><b style="color:var(--brand-indigo);">${ce.n_runs ?? 0}</b><small>${ce.n_mols ?? 0} unique leads on MMFF94s 1:1</small></div>
+        <div class="meeting-kpi-box"><span>Phase-2 Runs</span><b>${p2N}</b><small>2D dissimilarity + β=0.20 sweep</small></div>
+      </div>`;
+    },
+  },
+  {
+    id: 'core3d',
+    shortTitle: 'Main 3D Trade-Off',
+    minutes: 8,
+    title: '2. Core 3D Evaluation: #Circles × ROCS (and ΔROCS) × Desired',
+    banner: 'A single score hides failure modes — evaluating every model in 3D exposes diversity (#Circles), 3D alignment (ROCS & ΔROCS), and yield (Desired Ratio) simultaneously.',
+    points: [
+      '<b>X = #Circles Desired (d = 0.60, Tc &lt; 0.40):</b> Counts how many genuinely distinct desired molecules the model generated (prevents claiming victory on a collapsed single-series run).',
+      '<b>Y = ROCS Median AND ΔROCS (Stop − Prior):</b> Absolute ROCS shows 3D proximity to EGCG; <b>ΔROCS (improvement)</b> removes each setup’s prior baseline so we see how much 3D signal RL actually learned.',
+      '<b>Z = Desired Ratio (Desirability Yield):</b> Fraction of the 5,000 stop-arm molecules meeting all objective thresholds simultaneously.',
+      '<b>Murcko #Scaffold-Circles@0.40:</b> Strips side-chains down to ring cores before counting spheres, so decorating one core with -Me/-Et/-Cl never inflates diversity.',
+    ],
+    actions: [
+      { label: '🧊 3D: #Circles × ROCS × Desired', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], preset: 'main_3d_rocs' } },
+      { label: '🧊 3D: #Circles × ΔROCS (Improvement) × Desired', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], preset: 'main_3d_rocs_gain' } },
+      { label: '🧊 3D: #Scaffold-Circles (Murcko) × ROCS × Desired', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], preset: 'main_3d_scaf' } },
+    ],
+    liveTitle: 'Top +QED Runs on Core 3D Axes (Click any run ID to inspect)',
+    liveRender: () => {
+      const top = DATA.runs.filter(r => r.family_key === 'qed' && r.verdict === 'clean')
+        .sort((a, b) => (STOPDIV(b).circles_desired ?? -1) - (STOPDIV(a).circles_desired ?? -1)).slice(0, 6);
+      return _meetingMiniTable(top, [
+        { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
+        { label: 'Config', render: r => `${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)} · ${esc(r.factors.geometry)}` },
+        { label: '#Circles Des', num: true, render: r => `<b>${STOPDIV(r).circles_desired ?? '—'}</b>` },
+        { label: '#Scaf-Circ', num: true, render: r => STOPDIV(r).scaffold_circles_desired != null ? num(STOPDIV(r).scaffold_circles_desired, 1) : '—' },
+        { label: 'ROCS Med', num: true, render: r => num(STOP(r).rocs_median, 3) },
+        { label: 'ΔROCS', num: true, render: r => { const g = ROCS_GAIN(r); return g != null ? (g >= 0 ? '+' : '') + num(g, 3) : '—'; } },
+        { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
+      ]);
+    },
+  },
+  {
+    id: 'epsilon',
+    shortTitle: 'Exploration ε & Collapse',
+    minutes: 8,
+    title: '3. Exploration ε Sweep (0.0 → 0.20) & Mode Collapse Cliff',
+    banner: 'Closing the ε ∈ {0.15, 0.20} blind spot: Pareto stays 100% collapse-free at ε = 0.10–0.15 and peaks in diversity there, whereas ε ≤ 0.02 collapses ~98% of Pareto runs.',
+    points: [
+      '<b>Sharp collapse cliff:</b> At ε = 0.0 and 0.02, nearly every Pareto run (PRCD & PRTD) collapses or concentrates onto a few repeated structures.',
+      '<b>ε = 0.05 vs ε = 0.10–0.15:</b> ε = 0.05 maximizes raw ROCS median (~1.0–1.1) at the cost of tight chemical diversity; <b>ε = 0.10–0.15</b> opens wide scaffold diversity while keeping desired yield healthy (0.49–0.65).',
+      '<b>Brand-new Wave 1 (ε = 0.15 & 0.20):</b> Unlike Weighted Sum (which fails to learn at ε = 0.20), all 4 Pareto runs stayed 100% clean. At ε = 0.20, desired yield drops to ~0.35 with no further true-hop gain → <b>ε = 0.10–0.15 is the sweet spot</b>.',
+    ],
+    actions: [
+      { label: '📈 Matched-Pair Trends: Exploration ε (#Circles)', primary: true, cfg: { view: 'view-trends', family: 'qed', trendMetric: 'circles_desired', trendFactor: 'epsilon', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
+      { label: '🗺️ 2D Collapse Map (All Verdicts)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'collapse_map' } },
+      { label: '⚖️ Compare PRCD ε=0.05 vs ε=0.15', cfg: { view: 'view-compare', cmpA: '20261111_0441_p_m1e05r4c20q1', cmpB: '20261215_1358_prcd_m1_e15' } },
+    ],
+    liveTitle: 'Fresh Wave 1 (ε ∈ {0.15, 0.20}) vs Matched ε ∈ {0.05, 0.10} Baselines (m1, K4, C20, fdef, +QED)',
+    liveRender: () => {
+      const ids = [
+        '20261111_0441_p_m1e05r4c20q1',
+        '20261204_1909_p_m1e10r4c20q1_s46',
+        '20261215_1358_prcd_m1_e15',
+        '20261215_1358_prcd_m1_e20',
+        '20261214_0058_prtd_mean_m1_e10_r2',
+        '20261215_1358_prtd_mean_m1_e15',
+        '20261215_1449_prtd_mean_m1_e20',
+      ].map(_findRun).filter(Boolean);
+      return _meetingMiniTable(ids, [
+        { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
+        { label: 'Scheme', render: r => esc(r.factors.reward) },
+        { label: 'ε', num: true, render: r => `<b>${esc(r.factors.epsilon)}</b>` },
+        { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
+        { label: 'ROCS Med', num: true, render: r => num(STOP(r).rocs_median, 3) },
+        { label: '#Circles Des', num: true, render: r => `<b>${STOPDIV(r).circles_desired ?? '—'}</b>` },
+        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
+        { label: 'Common 3D', num: true, render: r => num(COMMON3D(r).common_rocs_mean, 3) },
+      ]);
+    },
+  },
+  {
+    id: 'schemes',
+    shortTitle: 'PRCD vs PRTD vs WS',
+    minutes: 8,
+    title: '4. Multi-Objective Schemes: PRCD vs PRTD (min / mean / mutual) vs WS',
+    banner: 'Weighted Sum looks diverse only because it barely pushes 3D ROCS and stalls at ε ≥ 0.10; PRCD and PRTD learn strongly and perform within seed noise of each other.',
+    points: [
+      '<b>Why Weighted Sum (WS) underperforms:</b> Even when WS stays clean at ε = 0.05, its desired ratio (~0.33) and ROCS median (~0.78) lag far behind Pareto (~0.64 / ~0.88), and at ε = 0.20, 78.6% of WS runs stop learning altogether.',
+      '<b>PRCD vs PRTD (min / mean / mutual):</b> PRCD spaces Pareto-front solutions in <i>property space</i>; PRTD spaces them by <i>2D Tanimoto distance</i> (min = nearest neighbor [DrugEx default], mean = average, mutual = mutual neighbor).',
+      '<b>Honest multi-seed verdict:</b> Across matched blocks and multi-seed replicates (n = 3–5) at ε = 0.10, PRCD and PRTD are statistically comparable (within seed noise). At ε = 0.15, <b>PRTD(mean)</b> hit the campaign record of <b>502 meaningful clean scaffolds</b> with only <b>10.1% EGCG clones</b>.',
+    ],
+    actions: [
+      { label: '📈 Trends: Reward Scheme on ROCS', primary: true, cfg: { view: 'view-trends', family: 'qed', trendMetric: 'rocs', trendFactor: 'reward', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
+      { label: '📈 Trends: Reward Scheme on #Circles Desired', cfg: { view: 'view-trends', family: 'qed', trendMetric: 'circles_desired', trendFactor: 'reward', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
+      { label: '⚖️ Compare PRCD vs PRTD(mean) (ε=0.15)', cfg: { view: 'view-compare', cmpA: '20261215_1358_prcd_m1_e15', cmpB: '20261215_1358_prtd_mean_m1_e15' } },
+      { label: '⚖️ Compare PRCD vs WS (ε=0.05)', cfg: { view: 'view-compare', cmpA: '20261111_0441_p_m1e05r4c20q1', cmpB: '20261112_0918_w_e05q1' } },
+    ],
+    liveTitle: 'Direct Scheme Comparison at Matched Backbone (m1, K4, C20, fdef, +QED)',
+    liveRender: () => {
+      const ids = [
+        '20261112_0918_w_e05q1',
+        '20261204_1909_p_m1e10r4c20q1_s46',
+        '20261204_1920_t_m1e10r4c20q1_s43',
+        '20261214_0058_prtd_mean_m1_e10_r2',
+        '20261208_0144_prtd_mut_m1_e10',
+        '20261215_1358_prtd_mean_m1_e15',
+      ].map(_findRun).filter(Boolean);
+      return _meetingMiniTable(ids, [
+        { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
+        { label: 'Scheme', render: r => `<b>${esc(r.factors.reward)}</b>` },
+        { label: 'ε', num: true, render: r => esc(r.factors.epsilon) },
+        { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
+        { label: 'ROCS / ΔROCS', num: true, render: r => `${num(STOP(r).rocs_median, 3)} (${ROCS_GAIN(r) >= 0 ? '+' : ''}${num(ROCS_GAIN(r), 3)})` },
+        { label: '#Circles Des', num: true, render: r => STOPDIV(r).circles_desired ?? '—' },
+        { label: '#MeanScaf', num: true, render: r => MEDCHEM(r).clean_meaningful_scaffolds ?? '—' },
+        { label: 'Common 3D', num: true, render: r => num(COMMON3D(r).common_rocs_mean, 3) },
+      ]);
+    },
+  },
+  {
+    id: 'physics',
+    shortTitle: '3D Physics & Fair Ruler',
+    minutes: 8,
+    title: '5. 3D Scoring Physics: MMFF94s, fdef, K/C Budget, & Tversky Grid',
+    banner: 'Training ROCS (and even ΔROCS) can only be compared within one scoring function — re-scoring leads on one shared MMFF94s 1:1 ruler exposes +0.08 unminimized score inflation.',
+    points: [
+      '<b>MMFF94s minimization (<code>opt</code> vs <code>raw</code>):</b> Unminimized (<code>raw</code>) conformers look higher during training, but when their top leads are relaxed and re-scored on the shared MMFF94s K=4 C=20 fdef 1:1 ruler, they drop below the <code>y = x</code> line by up to <b>+0.080</b>.',
+      '<b>Colour Force Field (<code>fdef</code> vs <code>default</code> / <code>oe_mills_dean</code>):</b> EGCG’s 8 phenolic −OH groups double-count as donors + acceptors (&gt;81% polar). <b>fdef</b> adds atomic hydrophobes (polar share 83% → 59%), giving heterocycles fair color credit — while in-loop <b>QED + SA</b> remain essential.',
+      '<b>Conformer budget (<code>K=4, C=20</code>) &amp; Tversky <code>C:S × Cα:Cβ</code>:</b> Moving <code>K=1 → K=4</code> lifts ROCS consistently; <code>C=20</code> matches <code>C=30</code> at lower cost. Asymmetric colour-weighted Tversky (<code>1.2:0.8, Cα=0.7</code>) scores well (<code>1.111</code> Common 3D) without decisively beating standard <code>1:1</code>.',
+    ],
+    actions: [
+      { label: '📏 2D: Common Physical 3D Ruler vs Native (y = x)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], only3D: true, preset: 'common_vs_native' } },
+      { label: '📈 Trends: MMFF94s Minimization (Matched Pairs)', cfg: { view: 'view-trends', family: 'qed', trendMetric: 'common_rocs_mean', trendFactor: 'minimize', trendIncludeAll: false, hmRow: 'geometry', hmCol: 'max_conformers' } },
+      { label: '📈 Trends: +QED vs SA+ROCS (All Families)', cfg: { view: 'view-trends', family: 'both', trendMetric: 'clean_pct', trendFactor: 'include_qed', trendIncludeAll: false } },
+    ],
+    liveTitle: 'Common Physical 3D Ruler: Top Honest Scores vs Largest Native-Score Inflation',
+    liveRender: () => {
+      const scored = DATA.runs.filter(r => r.family_key === 'qed' && COMMON3D(r).common_rocs_mean != null);
+      const topHonest = scored.slice().sort((a, b) => (COMMON3D(b).common_rocs_mean ?? -1) - (COMMON3D(a).common_rocs_mean ?? -1)).slice(0, 4);
+      const topInflated = scored.slice().sort((a, b) => (COMMON3D(b).rocs_inflation_gap ?? -9) - (COMMON3D(a).rocs_inflation_gap ?? -9)).slice(0, 3);
+      const combined = [...topHonest, ...topInflated.filter(x => !topHonest.some(y => y.run_id === x.run_id))];
+      return _meetingMiniTable(combined, [
+        { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
+        { label: 'Config', render: r => `${esc(r.factors.reward)} · ${esc(r.factors.geometry)} · ${esc(r.factors.color)}` },
+        { label: 'Native Top-5', num: true, render: r => num(COMMON3D(r).native_rocs_mean, 3) },
+        { label: 'Common 3D', num: true, render: r => `<b>${num(COMMON3D(r).common_rocs_mean, 3)}</b>` },
+        { label: 'Inflation Gap', num: true, render: r => {
+          const g = COMMON3D(r).rocs_inflation_gap;
+          return `<span class="${g > 0.05 ? 'cell-warn' : ''}">${g >= 0 ? '+' : ''}${num(g, 3)}</span>`;
+        } },
+      ]);
+    },
+  },
+  {
+    id: 'medchem',
+    shortTitle: 'MedChem & True Hops',
+    minutes: 7,
+    title: '6. Beyond Raw #Circles — Gate-0 MedChem & Class-B True Hops',
+    banner: 'Raw #Circles still counts PAINS/floppy junk and EGCG look-alikes. Two simple post-hoc filters isolate genuinely distinct, drug-like scaffold hops (#CleanHop).',
+    points: [
+      '<b>Gate-0 MedChem Clean (<code>Clean %</code>):</b> Passes <code>QED ≥ 0.50</code>, <code>SA ≤ 3.74</code> (easier to synthesize than EGCG), <b>0 PAINS A/B</b>, <b>0 Brenk alerts</b>, and <b>≤ 3 consecutive rotatable bonds</b>.',
+      '<b>Class A (EGCG Clone) vs Class B (True Scaffold Hop):</b> Molecules still containing chromane/tetralin/dihydrobenzofuran/benzodioxane motifs or Murcko Tc ≥ 0.50 to EGCG are tagged <b>Class A</b>; everything else is a <b>Class B true hop</b>.',
+      '<b>#CleanHop & #MeanScaf:</b> <code>#CleanHop</code> = unfolded #Circles run ONLY on molecules passing both Gate-0 Clean and Class B. <code>#MeanScaf</code> = unique ≥2-ring Murcko scaffolds among clean molecules.',
+    ],
+    actions: [
+      { label: '🧊 3D: True-Hop Pareto (#CleanHop × Hop ROCS × Clean %)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], preset: 'hop_quality' } },
+      { label: '🎯 2D: EGCG Clone % vs Class-B True-Hop %', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], preset: 'clones_vs_hops' } },
+      { label: '🧪 2D: Clean % vs Yield (+QED vs SA+ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'clean_vs_yield' } },
+    ],
+    liveTitle: 'Why +QED Matters: Gate-0 Clean % and Class-B Hop % Across Objective Families',
+    liveRender: () => {
+      const statsFor = fk => {
+        const rs = DATA.runs.filter(r => r.family_key === fk && r.verdict === 'clean');
+        return {
+          label: fk === 'qed' ? 'SA + ROCS + QED (+QED)' : 'SA + ROCS only (no QED)',
+          n: rs.length,
+          cleanPct: _median(rs.map(r => MEDCHEM(r).clean_pct).filter(v => v != null)),
+          hopPct: _median(rs.map(r => MEDCHEM(r).true_hop_pct).filter(v => v != null)),
+          cleanHop: _median(rs.map(r => MEDCHEM(r).clean_true_hop_circles).filter(v => v != null)),
+          scafs: _median(rs.map(r => MEDCHEM(r).clean_meaningful_scaffolds).filter(v => v != null)),
+        };
+      };
+      return _meetingMiniTable([statsFor('qed'), statsFor('rocs')], [
+        { label: 'Objective Family (Clean Runs)', render: x => `<b>${esc(x.label)}</b>` },
+        { label: 'n', num: true, render: x => x.n },
+        { label: 'Median Gate-0 Clean %', num: true, render: x => `<b>${num(x.cleanPct, 1)}%</b>` },
+        { label: 'Median Class-B Hop %', num: true, render: x => `${num(x.hopPct, 1)}%` },
+        { label: 'Median #CleanHop', num: true, render: x => `<b>${x.cleanHop != null ? Math.round(x.cleanHop) : '—'}</b>` },
+        { label: 'Median #MeanScaf', num: true, render: x => x.scafs != null ? Math.round(x.scafs) : '—' },
+      ]);
+    },
+  },
+  {
+    id: 'phase2',
+    shortTitle: 'Phase 2: 2D Dissim & β',
+    minutes: 8,
+    title: '7. Fresh Phase 2 Results — 2D Dissimilarity Away from EGCG & β = 0.20',
+    banner: 'Three decisive answers from Wave 2: β = 0.20 kills SMILES validity (5/6 failed), murcko_ecfp4 beats rdkfp at escaping EGCG cores, and 4-objective Pareto handles the 4th objective while WS degrades.',
+    points: [
+      '<b>Decisive negative result (<code>β = 0.20</code>):</b> Shifting the DrugEx reward baseline by β = 0.20 caused <b>5 out of 6 runs</b> to collapse to 0% valid SMILES around epochs 40–55 (the sole survivor fell to 82.6% EGCG clones) → <b>lock β = 0.0 permanently</b>.',
+      '<b><code>murcko_ecfp4</code> vs <code>rdkfp</code> (at β = 0.0):</b> At ε = 0.10, <code>murcko_ecfp4</code> cut EGCG clones to <b>11.1%</b> (60.8% Class-B hops, Common 3D <b>1.101</b>), whereas <code>rdkfp</code> was too easy to satisfy while keeping EGCG-like cores (<b>48.6% clones</b>).',
+      '<b>All-time peak 3D alignment (<code>murcko_ecfp4, ε = 0.05</code>):</b> Reached the campaign’s highest top-5 Common Physical 3D ROCS (<b>1.171</b>, peak <b>1.231</b> — all 5 leads are MedChem-clean Class-B true hops!), though bulk diversity still requires ε ≥ 0.10.',
+      '<b>4-Objective WS (<code>p2_ws_mur_b00_e10</code>):</b> Adding a 4th objective pushed WS down to desired 0.203 / Common 3D 1.017, whereas 4-objective PRCD learned smoothly (desired 0.589 / Common 3D 1.101).',
+    ],
+    actions: [
+      { label: '⚖️ Compare: Phase-1 Baseline vs murcko_ecfp4 (ε=0.10)', primary: true, cfg: { view: 'view-compare', cmpA: '20261204_1909_p_m1e10r4c20q1_s46', cmpB: '20261215_1449_p2_mur_b00_e10' } },
+      { label: '⚖️ Compare: murcko_ecfp4 vs rdkfp (ε=0.10)', cfg: { view: 'view-compare', cmpA: '20261215_1449_p2_mur_b00_e10', cmpB: '20261215_1449_p2_rdk_b00_e10' } },
+      { label: '🧊 3D: Filter to Phase-2 Runs (All Verdicts)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], onlyPhase2: true, preset: 'main_3d_rocs' } },
+    ],
+    liveTitle: 'Complete Wave-2 Phase-2 Table (Pulled 16.12)',
+    liveRender: () => {
+      const p2 = DATA.runs.filter(r => r.run_id.startsWith('20261215_1449_p2_')).sort((a, b) => a.run_id.localeCompare(b.run_id));
+      return _meetingMiniTable(p2, [
+        { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
+        { label: 'Scheme · ε', render: r => `${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)}` },
+        { label: '2D Dissim · β', render: r => `<b>${esc(r.factors.dissim)}</b>` },
+        { label: 'Verdict', render: r => `<span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>` },
+        { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
+        { label: 'Clone %', num: true, render: r => MEDCHEM(r).egcg_clone_pct != null ? num(MEDCHEM(r).egcg_clone_pct, 1) + '%' : '—' },
+        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
+        { label: 'Common 3D', num: true, render: r => `<b>${num(COMMON3D(r).common_rocs_mean, 3)}</b>` },
+      ]);
+    },
+  },
+  {
+    id: 'decisions',
+    shortTitle: 'Molecules & Decisions',
+    minutes: 8,
+    title: '8. Live Molecule Showcase & 3 Decisions to Agree On Today',
+    banner: 'Inspect real Class-B candidate structures and scaffolds from our 3 complementary winner archetypes, then align on the final stretch toward thesis submission.',
+    points: [
+      '<b>Breadth Winner (<code>prtd_mean_m1_e15</code>):</b> 439 #CleanHop, 502 meaningful ≥2-ring scaffolds, 10.1% EGCG clones, Common 3D 1.072.',
+      '<b>Balanced EGCG-Escape Winner (<code>p2_mur_b00_e10</code>):</b> 311 #CleanHop, 11.1% EGCG clones, 60.8% Class-B hops, Common 3D 1.101.',
+      '<b>Peak 3D Alignment Winner (<code>p2_mur_b00_e05</code>):</b> All-time high Common 3D <b>1.171</b> (peak 1.231, 5/5 clean Class-B true hops) — ideal partner in a multi-model ensemble.',
+    ],
+    actions: [
+      { label: '🧬 Open Cross-Model Ensemble & Scaffolds (incl. Retrospective NMNAT2 Check)', primary: true, cfg: { view: 'view-crosseval', family: 'qed', verdicts: ['clean', 'concentrated'] } },
+      { label: '🔬 Inspect Breadth Winner (prtd_mean_m1_e15)', cfg: { modalRunId: '20261215_1358_prtd_mean_m1_e15' } },
+      { label: '🔬 Inspect Balanced Winner (p2_mur_b00_e10)', cfg: { modalRunId: '20261215_1449_p2_mur_b00_e10' } },
+      { label: '🔬 Inspect Peak-3D Winner (p2_mur_b00_e05)', cfg: { modalRunId: '20261215_1449_p2_mur_b00_e05' } },
+    ],
+    liveTitle: 'Top Archetype Lead Previews & 3 Decisions for Martin',
+    liveRender: () => {
+      const picks = [
+        ['Breadth Winner (ε=0.15)', '20261215_1358_prtd_mean_m1_e15'],
+        ['Balanced Escape (murcko, ε=0.10)', '20261215_1449_p2_mur_b00_e10'],
+        ['Peak 3D Hops (murcko, ε=0.05)', '20261215_1449_p2_mur_b00_e05'],
+      ];
+      const cards = picks.map(([tag, id]) => {
+        const r = _findRun(id);
+        if (!r) return '';
+        const lead = (r.best_clean && r.best_clean[0]) || r.lead || {};
+        const c3 = COMMON3D(r), mc = MEDCHEM(r);
+        return `<div class="model-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+            <span class="verdict-pill vp-clean">${esc(tag)}</span>
+            <button type="button" class="btn sm" onclick="showRunModalById('${esc(r.run_id)}')">Inspect</button>
+          </div>
+          <h3 title="${esc(r.run_id)}">${esc(r.run_id)}</h3>
+          <div class="m-kpis">
+            <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_circles ?? '—'}</b></div>
+            <div class="m-kpi"><span>Common 3D</span><b>${num(c3.common_rocs_mean, 3)}</b></div>
+            <div class="m-kpi"><span>Clone %</span><b>${mc.egcg_clone_pct != null ? num(mc.egcg_clone_pct, 1) + '%' : '—'}</b></div>
+            <div class="m-kpi"><span>#MeanScaf</span><b>${mc.clean_meaningful_scaffolds ?? '—'}</b></div>
+          </div>
+          ${lead.smiles ? `<div class="mol-lead">${MOL_SVG(lead)}<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">Top clean lead · ROCS <b>${num(lead.rocs, 3)}</b> · QED ${num(lead.qed, 2)} · SA ${num(lead.sa, 2)}</div></div>` : ''}
+        </div>`;
+      }).join('');
+      return `<div class="shortlist-grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr));">${cards}</div>
+        <div class="meeting-decisions">
+          <div class="meeting-decision-item"><b>Decision 1 — Lock production ensemble &amp; stop grid search?</b> Run 3–5 replicate seeds on <code>PRTD(mean) ε=0.15</code> + <code>PRCD ε=0.10/0.15 murcko_ecfp4</code> (<code>β=0.0</code>) and freeze hyperparameter tuning?</div>
+          <div class="meeting-decision-item"><b>Decision 2 — Scope of remaining ideas:</b> Do we still need CONFORGE / torsion-angle reference selection as a final mini-ablation, or is the 341-run grid + MMFF94s + Phase-2 2D dissimilarity already sufficient for a bachelor’s thesis?</div>
+          <div class="meeting-decision-item"><b>Decision 3 — Final candidate deliverable:</b> How many diverse Class-B scaffold series (e.g. 10–30 leads as SDF + 3D EGCG overlays + MedChem/SA cards) should we prepare for the Results chapter and Prof. Brancale?</div>
+        </div>`;
+    },
+  },
+];
+
+function setMeetingPage(idx) {
+  state.meetingPage = Math.max(0, Math.min(MEETING_PAGES.length - 1, idx));
+  renderMeeting();
+}
+
+function launchMeetingAction(pageIdx, actIdx) {
+  const page = MEETING_PAGES[pageIdx];
+  if (!page || !page.actions || !page.actions[actIdx]) return;
+  const cfg = page.actions[actIdx].cfg || {};
+  if (cfg.modalRunId) {
+    showRunModalById(cfg.modalRunId);
+    return;
+  }
+  state.returnToMeetingPage = pageIdx;
+  if (cfg.family) {
+    state.globalFamily = cfg.family;
+    if (cfg.family === 'qed' || cfg.family === 'rocs') {
+      const f = DATA.families.find(x => x.key === cfg.family);
+      if (f) { state.family = f; renderFamilyTabs(); }
+    }
+  }
+  if (cfg.verdicts) {
+    state.verdictsOn = new Set(cfg.verdicts);
+    renderVerdictFilter();
+  }
+  state.paramFilters = cfg.paramFilters ? { ...cfg.paramFilters } : {};
+  document.querySelectorAll('[id^="gf-"], [id^="mf-"]').forEach(el => {
+    const k = el.id.slice(3);
+    el.value = state.paramFilters[k] || '';
+  });
+  state.only3DScored = !!cfg.only3D;
+  state.onlyPhase2 = !!cfg.onlyPhase2;
+  state.anchorNeighborhoodOnly = false;
+  state.searchQuery = '';
+  if ($('search')) $('search').value = '';
+
+  if (cfg.preset && MAP_PRESETS[cfg.preset]) {
+    const p = MAP_PRESETS[cfg.preset];
+    state.activeMapPreset = cfg.preset;
+    if (p.mode) state.explorerMode = p.mode;
+    state.mapX = p.x; state.mapY = p.y; state.mapZ = p.z || state.mapZ;
+    state.mapColor = p.color; state.mapShape = p.shape; state.mapSize = p.size; state.mapPairBy = p.pair;
+    if (p.refs !== undefined) state.mapOptRefs = p.refs;
+  }
+  if (cfg.trendMetric) state.trendMetric = cfg.trendMetric;
+  if (cfg.trendFactor) state.trendSelectedFactor = cfg.trendFactor;
+  if (cfg.trendIncludeAll !== undefined) state.trendIncludeAll = cfg.trendIncludeAll;
+  if (cfg.hmRow) state.trendHmRow = cfg.hmRow;
+  if (cfg.hmCol) state.trendHmCol = cfg.hmCol;
+  if (cfg.cmpA) state.cmpA = cfg.cmpA;
+  if (cfg.cmpB) state.cmpB = cfg.cmpB;
+
+  syncSliceButtons();
+  computeDynamicRanks();
+  switchToView(cfg.view || 'view-models');
+}
+
+function renderMeeting() {
+  const host = $('meeting-shell');
+  if (!host) return;
+  const idx = Math.max(0, Math.min(MEETING_PAGES.length - 1, state.meetingPage));
+  state.meetingPage = idx;
+  const page = MEETING_PAGES[idx];
+  const totalMin = MEETING_PAGES.reduce((s, p) => s + (p.minutes || 0), 0);
+
+  const railHtml = `<aside class="meeting-rail" aria-label="17.12 Meeting agenda">
+    <div class="meeting-rail-head"><b>📅 17.12 Meeting</b><span>${MEETING_PAGES.length} pages · ~${totalMin} min</span></div>
+    ${MEETING_PAGES.map((p, i) => `
+      <button type="button" class="meeting-nav-item ${i === idx ? 'active' : ''}" data-mpage="${i}">
+        <span class="meeting-nav-num">${i + 1}</span>
+        <span class="meeting-nav-body">
+          <div class="meeting-nav-title">${esc(p.shortTitle)}</div>
+          <div class="meeting-nav-meta">~${p.minutes} min · ${(p.actions || []).length} live preset${(p.actions || []).length === 1 ? '' : 's'}</div>
+        </span>
+      </button>`).join('')}
+  </aside>`;
+
+  const actionsHtml = (page.actions || []).map((a, ai) => `
+    <button type="button" class="meeting-action-btn ${a.primary ? 'primary' : ''}" data-mact="${ai}">${esc(a.label)}</button>`).join('');
+
+  const cardHtml = `<article class="meeting-card">
+    <div class="meeting-card-top">
+      <span class="meeting-pill">Session 17.12 · Page ${idx + 1} / ${MEETING_PAGES.length} · ~${page.minutes} min</span>
+      <div class="meeting-pager">
+        <button type="button" class="btn sm" id="btn-meeting-prev" ${idx === 0 ? 'disabled' : ''}>← Prev</button>
+        <button type="button" class="btn sm" id="btn-meeting-next" ${idx === MEETING_PAGES.length - 1 ? 'disabled' : ''}>Next →</button>
+      </div>
+    </div>
+    <h2>${esc(page.title)}</h2>
+    <div class="meeting-banner">${page.banner}</div>
+    <ul class="meeting-points">${(page.points || []).map(pt => `<li>${pt}</li>`).join('')}</ul>
+    <div class="meeting-actions-head">Live Interactive Presets (click to jump straight into the live Atlas)</div>
+    <div class="meeting-actions">${actionsHtml}</div>
+    <div class="meeting-live-box">
+      <h3>${esc(page.liveTitle || 'Live Data')}</h3>
+      ${page.liveRender ? page.liveRender() : ''}
+    </div>
+  </article>`;
+
+  host.innerHTML = railHtml + cardHtml;
+  host.querySelectorAll('[data-mpage]').forEach(btn => {
+    btn.onclick = () => setMeetingPage(Number(btn.dataset.mpage));
+  });
+  host.querySelectorAll('[data-mact]').forEach(btn => {
+    btn.onclick = () => launchMeetingAction(idx, Number(btn.dataset.mact));
+  });
+  if ($('btn-meeting-prev')) $('btn-meeting-prev').onclick = () => setMeetingPage(idx - 1);
+  if ($('btn-meeting-next')) $('btn-meeting-next').onclick = () => setMeetingPage(idx + 1);
 }
 
 // ----------------------------------------------------------------------------- HYPERPARAMETER TRENDS (CONTROLLED MATCHED-PAIR)
@@ -4807,11 +5333,23 @@ function setupEvents() {
       downOutside = false;
     });
   }
+  if ($('btn-back-meeting')) {
+    $('btn-back-meeting').onclick = () => {
+      if (state.returnToMeetingPage != null) state.meetingPage = state.returnToMeetingPage;
+      state.returnToMeetingPage = null;
+      switchToView('view-meeting');
+    };
+  }
   window.onkeydown = e => {
     const tgt = e.target;
     const editing = tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(tgt.tagName));
-    if (!editing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'f' && state.view === 'view-tree' && !dlg.open) {
+    if (editing || e.ctrlKey || e.metaKey || e.altKey || (dlg && dlg.open)) return;
+    if (e.key === 'f' && state.view === 'view-tree') {
       $('btn-zoom-fit').click();
+    } else if (state.view === 'view-meeting' && e.key === 'ArrowRight') {
+      setMeetingPage(state.meetingPage + 1);
+    } else if (state.view === 'view-meeting' && e.key === 'ArrowLeft') {
+      setMeetingPage(state.meetingPage - 1);
     }
   };
 
