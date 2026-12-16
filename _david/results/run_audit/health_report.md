@@ -1,34 +1,64 @@
 # DrugEx Run Health Report
 
-Generated: `2026-12-14 12:38:31` · Root: `/home/kolar/DrugEx/_david/output` · Total runs: **317**
+Generated: `2026-12-16 23:41:39` · Root: `/home/kolar/DrugEx/_david/output` · Total runs: **341**
 
 ## Summary
 
 | category | count | meaning |
 |---|---:|---|
-| `healthy` | 279 | model + complete TSVs + required figures + report.md |
-| `no_model_saved` | 1 | missing `desired_ratio_at_stop.pkg` (needs diagnosis / re-run) |
+| `healthy` | 289 | model + complete TSVs + required figures + report.md |
+| `no_model_saved` | 11 | missing `desired_ratio_at_stop.pkg` (needs diagnosis / re-run) |
 | `no_eval_dataset` | 0 | model saved or training finished, missing/incomplete evaluation TSVs (rebuild) |
-| `missing_figures_or_report` | 37 | datasets complete, missing/partial PNGs or `report.md` or late error |
+| `missing_figures_or_report` | 41 | datasets complete, missing/partial PNGs or `report.md` or late error |
 
-## No Model Saved (Failed / Unfinished Training) (1)
+## No Model Saved (Failed / Unfinished Training) (11)
 
 | run | state | ep | figs | diagnosis |
 |---|---|---:|---:|---|
 | `20261206_0110_timing_scale_3ep_c16` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mean_m0_e10` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mean_m1_e00` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mean_m1_e02` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mean_m1_e05` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mean_m1_e10` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mut_m0_e00` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mut_m0_e02` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mut_m0_e05` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261208_0138_prtd_mut_m0_e10` | failed | 0 | 0/8 | stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1. |
+| `20261215_1449_p2_off_b20_e10` | failed | 45 | 0/8 | stopped_mid_training (epoch 45, 4.5h): OSError: File error: Invalid input file /scratch/local.ssd/kolardavidcz/job_26533723.pbs-m1/tmp/tmph0xqlg0d/conformers.sdf |
 
 ### Ready Remediation Commands
 
 ```bash
 # 20261206_0110_timing_scale_3ep_c16: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
 python -m _david.code.tools.metacentrum.submit submit --name timing_scale_3ep_c16 -- epochs=3 min_epochs=3 n_final=100
+# 20261208_0138_prtd_mean_m0_e10: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mean_m0_e10 -- scheme=PRTD prtd_distance_metric=mean minimize=False epochs=70
+# 20261208_0138_prtd_mean_m1_e00: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mean_m1_e00 -- scheme=PRTD prtd_distance_metric=mean epsilon=0.0 epochs=70
+# 20261208_0138_prtd_mean_m1_e02: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mean_m1_e02 -- scheme=PRTD prtd_distance_metric=mean epsilon=0.02 epochs=70
+# 20261208_0138_prtd_mean_m1_e05: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mean_m1_e05 -- scheme=PRTD prtd_distance_metric=mean epsilon=0.05 epochs=70
+# 20261208_0138_prtd_mean_m1_e10: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mean_m1_e10 -- scheme=PRTD prtd_distance_metric=mean epochs=70
+# 20261208_0138_prtd_mut_m0_e00: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mut_m0_e00 -- scheme=PRTD prtd_distance_metric=mutual epsilon=0.0 minimize=False epochs=70
+# 20261208_0138_prtd_mut_m0_e02: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mut_m0_e02 -- scheme=PRTD prtd_distance_metric=mutual epsilon=0.02 minimize=False epochs=70
+# 20261208_0138_prtd_mut_m0_e05: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mut_m0_e05 -- scheme=PRTD prtd_distance_metric=mutual epsilon=0.05 minimize=False epochs=70
+# 20261208_0138_prtd_mut_m0_e10: stopped_in_setup_or_prior (epoch 0, 0.0h): 16 cores requested but worker pool failed to start. Run as `python -m _david.code.rl`, set DRUGEX_MP_CONTEXT=fork, or pass --set n_jobs=1.
+python -m _david.code.tools.metacentrum.submit submit --name prtd_mut_m0_e10 -- scheme=PRTD prtd_distance_metric=mutual minimize=False epochs=70
+# 20261215_1449_p2_off_b20_e10: stopped_mid_training (epoch 45, 4.5h): OSError: File error: Invalid input file /scratch/local.ssd/kolardavidcz/job_26533723.pbs-m1/tmp/tmph0xqlg0d/conformers.sdf
+python -m _david.code.tools.metacentrum.submit submit --name p2_off_b20_e10 -- beta=0.2
 ```
 
 ## No Evaluation Dataset (Model Saved, Needs Rebuild) (0)
 
 _none_
 
-## Missing or Partial Figures / Report (37)
+## Missing or Partial Figures / Report (41)
 
 | run | state | ep | figs | diagnosis |
 |---|---|---:|---:|---|
@@ -69,6 +99,10 @@ _none_
 | `20261116_0218_dw_m0e02r1c30q1` | complete | 70 | 9/8 | missing report.md; analysis failed in run.log |
 | `20261206_0110_timing_flagship_70ep_c32` | complete | 70 | 0/8 | missing report.md; missing figure slots 01,02,03,04,05,06,07,09 |
 | `20261206_0231_timing_scale_3ep_c64` | complete | 3 | 0/8 | missing report.md; missing figure slots 01,02,03,04,05,06,07,09 |
+| `20261215_1449_p2_mur_b20_e05` | complete | 56 | 7/8 | missing figure slots 05 |
+| `20261215_1449_p2_mur_b20_e10` | complete | 58 | 5/8 | missing report.md; missing figure slots 01,05,07 |
+| `20261215_1449_p2_off_b20_e05` | complete | 63 | 5/8 | missing report.md; missing figure slots 01,05,07 |
+| `20261215_1449_p2_rdk_b20_e10` | complete | 58 | 7/8 | missing figure slots 05 |
 
 ### Ready Remediation Commands
 
@@ -147,9 +181,17 @@ python -m _david.code.analysis /home/kolar/DrugEx/_david/output/QED/WS/K1_raw/C3
 python -m _david.code.analysis /home/kolar/DrugEx/_david/output/new_runs/20261206_0110_timing_flagship_70ep_c32
 # 20261206_0231_timing_scale_3ep_c64: missing report.md; missing figure slots 01,02,03,04,05,06,07,09
 python -m _david.code.analysis /home/kolar/DrugEx/_david/output/new_runs/20261206_0231_timing_scale_3ep_c64
+# 20261215_1449_p2_mur_b20_e05: missing figure slots 05
+python -m _david.code.analysis /home/kolar/DrugEx/_david/output/new_runs/20261215_1449_p2_mur_b20_e05
+# 20261215_1449_p2_mur_b20_e10: missing report.md; missing figure slots 01,05,07
+python -m _david.code.analysis /home/kolar/DrugEx/_david/output/new_runs/20261215_1449_p2_mur_b20_e10
+# 20261215_1449_p2_off_b20_e05: missing report.md; missing figure slots 01,05,07
+python -m _david.code.analysis /home/kolar/DrugEx/_david/output/new_runs/20261215_1449_p2_off_b20_e05
+# 20261215_1449_p2_rdk_b20_e10: missing figure slots 05
+python -m _david.code.analysis /home/kolar/DrugEx/_david/output/new_runs/20261215_1449_p2_rdk_b20_e10
 ```
 
-## Runs With Scoring Timeouts or High Zero-Conformer Drop Counts (76)
+## Runs With Scoring Timeouts or High Zero-Conformer Drop Counts (78)
 
 | run | scoring_timeouts | zero_conf_mols | dropped/total |
 |---|---:|---:|---:|
