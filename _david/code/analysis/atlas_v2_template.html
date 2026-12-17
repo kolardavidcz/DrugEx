@@ -1246,10 +1246,10 @@ const state = {
   anchorNeighborhoodOnly: false,
   only3DScored: false,
   onlyTversky: false,
-  rocsWeightSlice: '',
+  rocsWeightSlice: 'std',
   onlyPhase2: false,
   dissimSlice: '',
-  paramFilters: {},
+  paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' },
   tableKey: 'clean_true_hop_circles', tableDesc: true,
   // 2D / 3D Explorer state (defaults to 2D #Circles Desired × ROCS Median; 3D Cube optional)
   explorerMode: '2d',
@@ -2282,6 +2282,56 @@ function populateMapAxisSelect(sel) {
 }
 
 const MAP_PRESETS = {
+  act1_3d_des_uniq_circ: {
+    mode: '3d', x: 'desired', y: 'unique', z: 'circles_desired',
+    color: 'include_qed', shape: 'family', size: 'rocs', pair: 'none', refs: true, grayDom: false,
+    desc: 'Act 1 (3D Big Picture): Desired (X) × Uniqueness (Y) × #Circles Desired (Z), colored by Family (+QED vs SA+ROCS)',
+  },
+  act1_2d_rocs_qed: {
+    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'include_qed', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
+    desc: 'Act 1 (2D): #Circles Desired vs ROCS Median, colored by Family (+QED vs SA+ROCS)',
+  },
+  act2_3d_epsilon: {
+    mode: '3d', x: 'desired', y: 'rocs', z: 'circles_desired',
+    color: 'epsilon', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
+    desc: 'Act 2 (3D ε Ridge): Desired (X) × ROCS (Y) × #Circles (Z), colored by Exploration ε',
+  },
+  act2_2d_reward: {
+    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'reward', shape: 'minimize', size: 'desired', pair: 'none', refs: true, grayDom: false,
+    desc: 'Act 2 (2D Reward): #Circles Desired vs ROCS Median, colored by Reward Scheme (WS / PRCD / PRTD)',
+  },
+  act2_2d_k_refs: {
+    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'geometry', shape: 'scheme', size: 'desired', pair: 'reference_conformers', refs: true, grayDom: false,
+    desc: 'Act 2 (2D K=1 → K=4): #Circles vs ROCS with matched K=1 → K=4 arrows',
+  },
+  act2_2d_c_budget: {
+    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'max_conformers', shape: 'minimize', size: 'desired', pair: 'max_conformers', refs: true, grayDom: false,
+    desc: 'Act 2 (2D Conformer Budget): #Circles vs ROCS with matched C10 → C20 → C30 arrows',
+  },
+  act2_2d_color_ff: {
+    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'color_ff', shape: 'minimize', size: 'desired', pair: 'color_ff', refs: true, grayDom: false,
+    desc: 'Act 2 (2D Colour FF): #Circles vs ROCS comparing default, fdef, and oe_mills_dean',
+  },
+  act3_2d_tversky_rocs: {
+    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'rocs_weights', shape: 'scheme', size: 'desired', pair: 'none', refs: true, grayDom: false,
+    desc: 'Act 3 (2D Weights Contrast): ROCS C:S & Tversky α/β runs highlighted against faded 1:1 TanimotoCombo baselines',
+  },
+  act3_2d_tversky_3d: {
+    mode: '2d', x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_circles',
+    color: 'rocs_weights', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true, grayDom: false,
+    desc: 'Act 3 (2D Fair Ruler): Native vs Common Physical 3D ROCS — C:S & Tversky α/β vs 1:1 TanimotoCombo',
+  },
+  act4_2d_egcg_escape: {
+    mode: '2d', x: 'egcg_clone_pct', y: 'true_hop_pct', z: 'clean_true_hop_circles',
+    color: 'dissim', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true, grayDom: false, hiDissim: true,
+    desc: 'Act 4 (2D EGCG Escape): EGCG-Close % (lower better) vs Class-B True-Hop % (higher better), colored by 2D Dissim · β',
+  },
   tradeoff_2d_des_circ: {
     mode: '2d', x: 'circles_desired', y: 'desired', z: 'rocs',
     color: 'reward', shape: 'family', size: 'rocs', pair: 'none', refs: true, grayDom: false,
@@ -2704,10 +2754,10 @@ function drawScatter() {
     },
     include_qed: { false: '#2563eb', true: '#f59e0b' },
     color_ff: { default: '#64748b', fdef: '#16a34a', oe_mills_dean: '#9333ea' },
-    cs_ratio: { '1:1': '#64748b', '1.2:0.8': '#2563eb', '1.4:0.6': '#ec4899' },
-    rocs_color_alpha: { '1': '#64748b', '0.7': '#0ea5e9', '0.5': '#f59e0b' },
+    cs_ratio: { '1:1': '#cbd5e1', '1.2:0.8': '#2563eb', '1.4:0.6': '#ec4899' },
+    rocs_color_alpha: { '1': '#cbd5e1', '0.7': '#0ea5e9', '0.5': '#f59e0b' },
     rocs_weights: {
-      '1:1 · Tanimoto': '#64748b',
+      '1:1 · Tanimoto': '#cbd5e1',
       'CS 1:1 · C(0.7,1)': '#0ea5e9', 'CS 1:1 · C(0.5,1)': '#0284c7',
       'CS 1.2:0.8': '#2563eb', 'CS 1.2:0.8 · C(0.7,1)': '#10b981', 'CS 1.2:0.8 · C(0.5,1)': '#059669',
       'CS 1.4:0.6': '#9333ea', 'CS 1.4:0.6 · C(0.7,1)': '#ec4899', 'CS 1.4:0.6 · C(0.5,1)': '#e11d48',
@@ -3010,25 +3060,27 @@ function drawScatter() {
       const isPinned = r.run_id === state.mapPinA || r.run_id === state.mapPinB;
       const isAnchor = !!(state.highlightBlackAnchor && r.isBaselineAnchor);
       const isDissimHi = !!(state.mapOptHiDissim && _hasDissim(r));
-      const isPhase2ColorFocus = state.mapColor === 'dissim' && !_isPhase2Run(r);
-      const isPriority = isFront || isMedal || isPinned || isAnchor || isDissimHi;
+      const isTverskyColorFocus = (state.mapColor === 'rocs_weights' || state.mapColor === 'cs_ratio' || state.mapColor === 'rocs_color_alpha');
+      const isTverskyHi = isTverskyColorFocus && _isTverskyRun(r);
+      const isFadedBg = (state.mapColor === 'dissim' && !_isPhase2Run(r)) || (isTverskyColorFocus && !_isTverskyRun(r));
+      const isPriority = isFront || isMedal || isPinned || isAnchor || isDissimHi || isTverskyHi;
       const isGrayDom = state.mapOptGrayDom && !isPriority;
       const isGrayLow = state.highlightGrayLow && !!r.beatenByOne && !isPriority;
       const isMutedGray = isGrayDom || isGrayLow;
-      const layer = isPinned ? 5 : (isDissimHi ? 4 : (isAnchor ? 3 : (isFront || isMedal ? 2 : (isMutedGray || isPhase2ColorFocus ? 0 : 1))));
-      return { it, isFront, isMedal, isPinned, isAnchor, isDissimHi, isPhase2ColorFocus, isMutedGray, layer };
+      const layer = isPinned ? 5 : ((isDissimHi || isTverskyHi) ? 4 : (isAnchor ? 3 : (isFront || isMedal ? 2 : (isMutedGray || isFadedBg ? 0 : 1))));
+      return { it, isFront, isMedal, isPinned, isAnchor, isDissimHi, isTverskyHi, isFadedBg, isMutedGray, layer };
     }).sort((a, b) => a.layer - b.layer);
 
-    drawItems.forEach(({ it: { run: r, x, y }, isFront, isMedal, isPinned, isAnchor, isDissimHi, isPhase2ColorFocus, isMutedGray }) => {
+    drawItems.forEach(({ it: { run: r, x, y }, isFront, isMedal, isPinned, isAnchor, isDissimHi, isTverskyHi, isFadedBg, isMutedGray }) => {
       const cx = X(x), cy = Y(y);
       const matched = matchSearch(r);
-      const baseRadius = getRadius(r, isFront || isMedal || isAnchor || isDissimHi);
+      const baseRadius = getRadius(r, isFront || isMedal || isAnchor || isDissimHi || isTverskyHi);
       const radius = isMutedGray ? Math.max(3.0, baseRadius * 0.82) : baseRadius;
       const col = isMutedGray ? '#94a3b8' : getColor(r);
       const shape = getShape(r);
-      const opacity = !matched ? 0.10 : (isMutedGray ? 0.28 : (isPhase2ColorFocus ? 0.36 : (isFront || isMedal || isPinned || isAnchor || isDissimHi ? 0.96 : 0.84)));
-      const stroke = isPinned ? '#ec4899' : (isAnchor ? '#000000' : (isMedal ? '#f59e0b' : (isFront ? 'var(--text-main)' : (isMutedGray ? '#cbd5e1' : '#ffffff'))));
-      const strokeW = isPinned ? 2.8 : (isAnchor ? 3.2 : (isMedal ? 2.4 : (isFront ? 1.8 : (isMutedGray ? 0.7 : 0.9))));
+      const opacity = !matched ? 0.10 : (isMutedGray ? 0.28 : (isFadedBg ? 0.34 : (isFront || isMedal || isPinned || isAnchor || isDissimHi || isTverskyHi ? 0.96 : 0.84)));
+      const stroke = isPinned ? '#ec4899' : (isAnchor ? '#000000' : (isTverskyHi ? '#0f172a' : (isMedal ? '#f59e0b' : (isFront ? 'var(--text-main)' : (isMutedGray ? '#cbd5e1' : '#ffffff')))));
+      const strokeW = isPinned ? 2.8 : (isAnchor ? 3.2 : (isTverskyHi ? 1.8 : (isMedal ? 2.4 : (isFront ? 1.8 : (isMutedGray ? 0.7 : 0.9)))));
       svg += `<g class="map-pt" data-run-id="${esc(r.run_id)}" style="cursor:pointer;">`;
       if (isDissimHi && matched) {
         svg += `<circle cx="${cx}" cy="${cy}" r="${radius + 3.8}" fill="none" stroke="${_dissimHaloColor(r)}" stroke-width="2.2" opacity="0.92" pointer-events="none"/>`;
@@ -3196,10 +3248,10 @@ function _resolveExplorerColorAndSize(validRuns) {
     },
     include_qed: { false: '#2563eb', true: '#f59e0b' },
     color_ff: { default: '#64748b', fdef: '#16a34a', oe_mills_dean: '#9333ea' },
-    cs_ratio: { '1:1': '#64748b', '1.2:0.8': '#2563eb', '1.4:0.6': '#ec4899' },
-    rocs_color_alpha: { '1': '#64748b', '0.7': '#0ea5e9', '0.5': '#f59e0b' },
+    cs_ratio: { '1:1': '#cbd5e1', '1.2:0.8': '#2563eb', '1.4:0.6': '#ec4899' },
+    rocs_color_alpha: { '1': '#cbd5e1', '0.7': '#0ea5e9', '0.5': '#f59e0b' },
     rocs_weights: {
-      '1:1 · Tanimoto': '#64748b',
+      '1:1 · Tanimoto': '#cbd5e1',
       'CS 1:1 · C(0.7,1)': '#0ea5e9', 'CS 1:1 · C(0.5,1)': '#0284c7',
       'CS 1.2:0.8': '#2563eb', 'CS 1.2:0.8 · C(0.7,1)': '#10b981', 'CS 1.2:0.8 · C(0.5,1)': '#059669',
       'CS 1.4:0.6': '#9333ea', 'CS 1.4:0.6 · C(0.7,1)': '#ec4899', 'CS 1.4:0.6 · C(0.5,1)': '#e11d48',
@@ -3400,9 +3452,11 @@ function drawScatter3D() {
     const isMedal = !!(p.run.rank && p.run.rank <= 5);
     const isPinned = p.run.run_id === state.mapPinA || p.run.run_id === state.mapPinB;
     const isAnchor = !!(state.highlightBlackAnchor && p.run.isBaselineAnchor);
-    const isPriority = isFront || isMedal || isPinned || isAnchor || (state.mapOptHiDissim && _hasDissim(p.run));
+    const isTverskyColorFocus = (state.mapColor === 'rocs_weights' || state.mapColor === 'cs_ratio' || state.mapColor === 'rocs_color_alpha');
+    const isTverskyHi = isTverskyColorFocus && _isTverskyRun(p.run);
     const isDissimHi = !!(state.mapOptHiDissim && _hasDissim(p.run));
-    const isPhase2ColorFocus = state.mapColor === 'dissim' && !_isPhase2Run(p.run);
+    const isPriority = isFront || isMedal || isPinned || isAnchor || isDissimHi || isTverskyHi;
+    const isPhase2ColorFocus = (state.mapColor === 'dissim' && !_isPhase2Run(p.run)) || (isTverskyColorFocus && !_isTverskyRun(p.run));
     const isMutedGray = (state.mapOptGrayDom && !isPriority) || (state.highlightGrayLow && !!p.run.beatenByOne && !isPriority);
     const matched = matchSearch(p.run);
     const radius = getRadius(p.run, isFront || isDissimHi) * (0.85 + 0.15 * pr.persp) * (isMutedGray ? 0.82 : 1.0);
@@ -3680,107 +3734,103 @@ function _meetingMiniTable(rows, cols) {
 
 const MEETING_PAGES = [
   {
-    id: 'setup',
-    shortTitle: 'Thesis Framing & Scope',
-    minutes: 5,
-    title: '1. Thesis Framing — NMNAT2 Receptor-Free 3D Scaffold Hopping',
-    banner: 'First full model-comparison walkthrough: 341 DrugEx RL runs designed to scaffold-hop from EGCG toward human NMNAT2 (UniProt Q9BZQ4, 0 experimental PDBs, 0 ChEMBL records).',
+    id: 'act1',
+    shortTitle: '1. Trade-Off & MedChem',
+    minutes: 12,
+    title: 'Act 1. Core Trade-Off (Desired × Uniqueness × #Circles) & MedChem Filters',
+    banner: 'Default clean backbone: K=4, C=20, fdef, 1:1 TanimotoCombo (81 Phase-1 full-scale runs: 58 +QED, 23 SA+ROCS — excludes pilot & incomplete). Start with the 3D big picture, then prove why +QED wins even on non-circular pharma filters.',
     points: [
-      '<b>Why receptor-free 3D RL:</b> Human NMNAT2 has no experimental crystal structure and zero ChEMBL bioactivity records, so we optimize 3D shape + pharmacophore alignment (ROCS) to EGCG alongside synthesizability (SA) and drug-likeness (QED).',
-      '<b>What is new today:</b> We systematically mapped mode collapse, Pareto vs Weighted Sum, exploration ε up to 0.20, conformer physics (MMFF94s + fdef + Tversky), and Phase-2 2D dissimilarity away from EGCG.',
-      '<b>How to read this session:</b> Every button below opens a pre-configured live chart or side-by-side comparison — click the blue <b>← Back to 17.12</b> pill in the top nav bar anytime to return here.',
+      '<b>Why 3D shines here (<code>Desired × Uniqueness × Z:#Circles</code>, colored by QED):</b> In 2D (<code>Desired × Uniqueness</code>), a run with <code>unique=0.90</code> looks healthy even if all molecules are methyl/ethyl variants of one core. Putting <code>#Circles</code> on vertical <b>Z</b> exposes hidden series concentration immediately.',
+      '<b>Honest apples-to-oranges note on Desired Ratio:</b> <code>SA+ROCS</code> has 2 thresholds whereas <code>+QED</code> has 3, so <code>SA+ROCS</code> scores slightly higher raw <code>Desired</code> and <code>ROCS</code> (+0.04) simply by having one fewer constraint.',
+      '<b>MedChem Filters &amp; Non-Circular Proof for <code>+QED</code>:</b> Current Atlas <code>Gate-0 Clean</code> checks <code>QED ≥ 0.50</code>, <code>SA ≤ 3.74</code>, <code>¬PAINS_AB</code>, <code>¬BRENK</code>, and <code>consec_rotb ≤ 3</code> (note: our filter audit proved <code>consec_rotb ≤ 3</code> should be diagnostic-only). Crucially, <code>+QED</code> still wins on <b>completely independent pharma filters</b> (zero QED gate): <code>PAINS_AB</code> <b>14.2% → 2.5%</b>, Novartis <code>NIBR</code> <b>9.8% → 1.1%</b> (9× lower), Eli Lilly Demerits <b>33.4% → 11.0%</b> (3× lower), and more surviving <code>!PAINS_AB ∧ !Glaxo ∧ !NIBR</code> circles (<b>982</b> vs <b>849</b>).',
+      '<b>Unbiased Class A vs Class B Hops (v8):</b> Pure 2D EGCG scaffold distance (<code>Murcko Tc ≥ 0.50</code> or <code>GenMurk Tc ≥ 0.70</code> → Class A; no 6,6-benzofused SMARTS ban, preserving Brancale THQX/benzomorpholine scaffolds).',
     ],
     actions: [
-      { label: '📊 Start in 2D: #Circles × Desired (All Families)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_des_circ' } },
-      { label: '🌫️ Gray 2D Variant: #Circles × ROCS (Pareto Focus)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_gray' } },
-      { label: '📋 Open Full 341-Run Table', cfg: { view: 'view-table', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'] } },
+      { label: '🧊 3D Big Picture: Desired × Uniqueness × Z:#Circles (Color: QED)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_3d_des_uniq_circ' } },
+      { label: '🧪 2D MedChem: Gate-0 Clean % vs Yield (+QED vs SA+ROCS)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'clean_vs_yield' } },
+      { label: '📊 2D: #Circles × ROCS (Color: QED)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_2d_rocs_qed' } },
+      { label: '🌫️ Gray 2D: Pareto Focus (#Circles × ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'tradeoff_2d_gray' } },
+      { label: '📊 2D: True-Hop Pareto (#CleanHop × Hop ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'hop_quality_2d' } },
     ],
-    liveTitle: 'Live Campaign Snapshot',
+    liveTitle: 'Act 1 Snapshot on Clean Backbone (K=4 · C=20 · fdef · 1:1 TanimotoCombo · Phase-1 Clean Runs)',
     liveRender: () => {
-      const t = DATA.totals || {};
-      const ce = DATA.cross_eval_summary || {};
-      const qedN = DATA.runs.filter(r => r.family_key === 'qed').length;
-      const rocsN = DATA.runs.filter(r => r.family_key === 'rocs').length;
-      const p2N = DATA.runs.filter(r => ((r.factors || {}).dissim || 'off') !== 'off').length;
-      return `<div class="meeting-kpi-grid">
-        <div class="meeting-kpi-box"><span>Total RL Runs</span><b>${t.runs ?? DATA.runs.length}</b><small>${qedN} +QED · ${rocsN} SA+ROCS</small></div>
-        <div class="meeting-kpi-box"><span>Clean / Conc</span><b style="color:#16a34a;">${t.clean ?? 0} / ${t.concentrated ?? 0}</b><small>${t.collapsed ?? 0} collapsed · ${t.unlearned ?? 0} unlearned</small></div>
-        <div class="meeting-kpi-box"><span>Common 3D Scored</span><b style="color:var(--brand-indigo);">${ce.n_runs ?? 0}</b><small>${ce.n_mols ?? 0} unique leads on MMFF94s 1:1</small></div>
-        <div class="meeting-kpi-box"><span>Phase-2 Runs</span><b>${p2N}</b><small>2D dissimilarity + β=0.20 sweep</small></div>
-      </div>`;
-    },
-  },
-  {
-    id: 'core2d',
-    shortTitle: 'Core 2D Trade-Offs',
-    minutes: 8,
-    title: '2. Introducing the Trade-Off in 2D: Desired, #Circles & ROCS (ΔROCS)',
-    banner: 'Start in clear 2D plots before any 3D view: maximizing Desired Ratio or ROCS alone collapses chemical diversity (#Circles). Use the Gray 2D variant to fade dominated runs so only the Pareto frontier pops.',
-    points: [
-      '<b>2D #1 — #Circles Desired vs Desired Ratio:</b> Exposes why yield alone is misleading: collapsed runs achieve high Desired Ratio on a handful of repeated molecules, while healthy models sit on the upper-right Pareto staircase.',
-      '<b>2D #2 — #Circles Desired vs ROCS Median &amp; ΔROCS:</b> Maps diversity against 3D alignment to EGCG; <b>ΔROCS (Stop − Prior)</b> strips out each setup’s prior offset to isolate true RL learning.',
-      '<b>Gray 2D Variant (<code>Gray non-Pareto</code>):</b> Fades all dominated runs to neutral gray so the non-dominated Pareto winners stand out cleanly (toggleable in 1 click on any 2D plot).',
-      '<b>Both families visible (<code>SA+ROCS</code> ● vs <code>+QED</code> ◆) + Murcko cores:</b> Each family draws its own dashed Pareto frontier; switch to <code>#Scaffold-Circles@0.40</code> for ring-core diversity (3D Cube stays optional if helpful).',
-    ],
-    actions: [
-      { label: '📊 2D: #Circles × Desired Ratio', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_des_circ' } },
-      { label: '📊 2D: #Circles × ROCS Median', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_rocs_circ' } },
-      { label: '🌫️ Gray 2D: #Circles × ROCS (Pareto Focus)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_gray' } },
-      { label: '🌫️ Gray 2D: #Circles × Desired (Pareto Focus)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_des_gray' } },
-      { label: '📊 2D: #Circles × ΔROCS (Improvement)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_gain_circ' } },
-      { label: '📊 2D: #Scaffold-Circles (Murcko) × ROCS', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_scaf' } },
-      { label: '🧊 Optional 3D Cube (Desired × ROCS × Z:#Circles)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'main_3d_rocs' } },
-    ],
-    liveTitle: 'Top Clean Runs on Core Axes (Follows top +QED / SA+ROCS / All filter · click any run ID)',
-    liveRender: () => {
-      const fam = state.globalFamily;
-      const top = DATA.runs.filter(r => (fam === 'both' || r.family_key === fam) && r.verdict === 'clean')
-        .sort((a, b) => (STOPDIV(b).circles_desired ?? -1) - (STOPDIV(a).circles_desired ?? -1)).slice(0, 8);
-      return _meetingMiniTable(top, [
-        { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
-        { label: 'Family', render: r => `<span class="fam-pill fp-${r.family_key === 'qed' ? 'qed' : 'rocs'}">${r.family_key === 'qed' ? '+QED' : 'SA+ROCS'}</span>` },
-        { label: 'Config', render: r => `${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)} · ${esc(r.factors.geometry)}` },
-        { label: '#Circles Des', num: true, render: r => `<b>${STOPDIV(r).circles_desired ?? '—'}</b>` },
-        { label: '#Scaf-Circ', num: true, render: r => STOPDIV(r).scaffold_circles_desired != null ? num(STOPDIV(r).scaffold_circles_desired, 1) : '—' },
-        { label: 'ROCS Med', num: true, render: r => num(STOP(r).rocs_median, 3) },
-        { label: 'ΔROCS', num: true, render: r => { const g = ROCS_GAIN(r); return g != null ? (g >= 0 ? '+' : '') + num(g, 3) : '—'; } },
-        { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
+      const backbone = DATA.runs.filter(r =>
+        r.verdict === 'clean' && !_isTverskyRun(r) && !_isPhase2Run(r)
+        && Number((r.axes || {}).reference_conformers) === 4
+        && Number((r.axes || {}).max_conformers) === 20
+        && String((r.axes || {}).color_ff) === 'fdef'
+      );
+      const statsFor = fk => {
+        const rs = backbone.filter(r => r.family_key === fk);
+        return {
+          label: fk === 'qed' ? 'SA + ROCS + QED (+QED)' : 'SA + ROCS only (no QED)',
+          n: rs.length,
+          des: _median(rs.map(r => STOP(r).desired_ratio).filter(v => v != null)),
+          rocs: _median(rs.map(r => STOP(r).rocs_median).filter(v => v != null)),
+          circ: _median(rs.map(r => STOPDIV(r).circles_desired).filter(v => v != null)),
+          pains: _median(rs.map(r => MEDCHEM(r).pains_ab_pct).filter(v => v != null)),
+          brenk: _median(rs.map(r => MEDCHEM(r).brenk_pct).filter(v => v != null)),
+          cleanPct: _median(rs.map(r => MEDCHEM(r).clean_pct).filter(v => v != null)),
+          cleanHop: _median(rs.map(r => MEDCHEM(r).clean_true_hop_circles).filter(v => v != null)),
+        };
+      };
+      return _meetingMiniTable([statsFor('qed'), statsFor('rocs')], [
+        { label: 'Family (K4·C20·fdef·1:1 Clean)', render: x => `<b>${esc(x.label)}</b>` },
+        { label: 'n', num: true, render: x => x.n },
+        { label: 'Desired', num: true, render: x => num(x.des, 2) },
+        { label: 'ROCS', num: true, render: x => num(x.rocs, 3) },
+        { label: '#Circles', num: true, render: x => x.circ != null ? Math.round(x.circ) : '—' },
+        { label: 'PAINS_AB %', num: true, render: x => `<b>${num(x.pains, 1)}%</b>` },
+        { label: 'BRENK %', num: true, render: x => `${num(x.brenk, 1)}%` },
+        { label: 'Gate-0 Clean %', num: true, render: x => `<b>${num(x.cleanPct, 1)}%</b>` },
+        { label: '#CleanHop', num: true, render: x => `<b>${x.cleanHop != null ? Math.round(x.cleanHop) : '—'}</b>` },
       ]);
     },
   },
   {
-    id: 'epsilon',
-    shortTitle: 'Exploration ε & Collapse',
-    minutes: 8,
-    title: '3. Exploration ε Sweep (0.0 → 0.20) & Mode Collapse Cliff',
-    banner: 'Closing the ε ∈ {0.15, 0.20} blind spot: Pareto stays 100% collapse-free at ε = 0.10–0.15 and peaks in diversity there, whereas ε ≤ 0.02 collapses ~98% of Pareto runs.',
+    id: 'act2',
+    shortTitle: '2. Property Ablations',
+    minutes: 18,
+    title: 'Act 2. Hyperparameter Properties — 1st Visualize, 2nd Matched-Pair Proof',
+    banner: 'For every hyperparameter, inspect the visual distribution FIRST (releasing only that axis from K=4, C=20, fdef, 1:1), then verify the exact ceteris-paribus matched-pair trend SECOND.',
     points: [
-      '<b>Sharp collapse cliff:</b> At ε = 0.0 and 0.02, nearly every Pareto run (PRCD & PRTD) collapses or concentrates onto a few repeated structures.',
-      '<b>ε = 0.05 vs ε = 0.10–0.15:</b> ε = 0.05 maximizes raw ROCS median (~1.0–1.1) at the cost of tight chemical diversity; <b>ε = 0.10–0.15</b> opens wide scaffold diversity while keeping desired yield healthy (0.49–0.65).',
-      '<b>Brand-new Wave 1 (ε = 0.15 & 0.20):</b> Unlike Weighted Sum (which fails to learn at ε = 0.20), all 4 Pareto runs stayed 100% clean. At ε = 0.20, desired yield drops to ~0.35 with no further true-hop gain → <b>ε = 0.10–0.15 is the sweet spot</b>.',
+      '<b>Exploration <code>ε</code> (3D Cube wins here):</b> <code>Desired × ROCS × Z:#Circles</code> colored by <code>ε</code> shows the whole ridge at once: <code>ε ≤ 0.02</code> collapses to the floor, <code>ε = 0.05</code> climbs ROCS at low Z diversity, <b><code>ε = 0.10–0.15</code> peaks cleanly</b>, and <code>ε = 0.20</code> drops Desired yield to ~0.35.',
+      '<b>Reward Scheme (2D is sharper):</b> <code>WS</code> stalls at low ROCS (~0.78) and fails to learn at <code>ε=0.20</code>; <b><code>PRCD</code> and <code>PRTD (min/mean/mutual)</code></b> sit together on the Pareto frontier within seed noise (at <code>ε=0.15</code>, <code>PRCD</code> hit <b>493</b> and <code>PRTD(mean)</code> hit <b>475 #CleanHop / 502 #MeanScaf</b>).',
+      '<b>MMFF94s Minimization (2D <code>y = x</code> is decisive):</b> Unminimized (<code>raw</code>) conformers look higher during training but drop up to <b>+0.080</b> below <code>y = x</code> on the shared MMFF94s 1:1 physical ruler.',
+      '<b>Reference Conformers (<code>K=1 → K=4</code>), Conformer Budget (<code>C=10 → 20 → 30</code>) &amp; Colour FF (<code>default / fdef / oe_mills_dean</code>):</b> 2D arrow plots release one axis at a time — <code>K=4</code> consistently lifts 3D ROCS, <code>C=20</code> matches <code>C=30</code> at lower cost, and <code>fdef</code> fixes EGCG’s 8-OH polar double-counting (83% → 59%).',
     ],
     actions: [
-      { label: '📈 Matched-Pair Trends: Exploration ε (#Circles)', primary: true, cfg: { view: 'view-trends', family: 'qed', trendMetric: 'circles_desired', trendFactor: 'epsilon', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
-      { label: '🗺️ 2D Collapse Map (All Verdicts)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'collapse_map' } },
-      { label: '⚖️ Compare PRCD ε=0.05 vs ε=0.15', cfg: { view: 'view-compare', cmpA: '20261111_0441_p_m1e05r4c20q1', cmpB: '20261215_1358_prcd_m1_e15' } },
+      { label: '🧊 1st Visual (3D): Exploration ε Ridge', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act2_3d_epsilon' } },
+      { label: '📈 2nd Compare: Trends — Exploration ε', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'circles_desired', trendFactor: 'epsilon', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
+      { label: '📊 1st Visual (2D): Reward Schemes (WS/PRCD/PRTD)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act2_2d_reward' } },
+      { label: '📈 2nd Compare: Trends — Reward Scheme (ROCS)', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'rocs', trendFactor: 'reward', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
+      { label: '📏 1st Visual (2D): MMFF94s Common 3D vs Native (y=x)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], only3D: true, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'common_vs_native' } },
+      { label: '📈 2nd Compare: Trends — MMFF94s Minimization', cfg: { view: 'view-trends', family: 'qed', rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'common_rocs_mean', trendFactor: 'minimize', trendIncludeAll: false, hmRow: 'geometry', hmCol: 'max_conformers' } },
+      { label: '📊 1st Visual (2D): Ref Conformers K=1 → K=4', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act2_2d_k_refs' } },
+      { label: '📈 2nd Compare: Trends — Ref Conformers K', cfg: { view: 'view-trends', family: 'qed', paramFilters: { max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'rocs', trendFactor: 'reference_conformers', trendIncludeAll: false, hmRow: 'geometry', hmCol: 'max_conformers' } },
+      { label: '📊 1st Visual (2D): Budget C10 → C20 → C30', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act2_2d_c_budget' } },
+      { label: '📈 2nd Compare: Trends — Conformer Budget C', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'rocs', trendFactor: 'max_conformers', trendIncludeAll: false, hmRow: 'geometry', hmCol: 'max_conformers' } },
+      { label: '📊 1st Visual (2D): Colour FF (default / fdef / oe)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', max_conformers: '20' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act2_2d_color_ff' } },
+      { label: '📈 2nd Compare: Trends — Colour Force Field', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'rocs', trendFactor: 'color_ff', trendIncludeAll: false, hmRow: 'color_ff', hmCol: 'geometry' } },
     ],
-    liveTitle: 'Fresh Wave 1 (ε ∈ {0.15, 0.20}) vs Matched ε ∈ {0.05, 0.10} Baselines (m1, K4, C20, fdef, +QED)',
+    liveTitle: 'Key Backbone Benchmarks: ε Sweep & Scheme Comparison (m1, K=4, C=20, fdef, 1:1, +QED)',
     liveRender: () => {
       const ids = [
+        '20261112_0918_w_e05q1',
         '20261111_0441_p_m1e05r4c20q1',
         '20261204_1909_p_m1e10r4c20q1_s46',
-        '20261215_1358_prcd_m1_e15',
-        '20261215_1358_prcd_m1_e20',
+        '20261204_1920_t_m1e10r4c20q1_s43',
         '20261214_0058_prtd_mean_m1_e10_r2',
+        '20261215_1358_prcd_m1_e15',
         '20261215_1358_prtd_mean_m1_e15',
-        '20261215_1449_prtd_mean_m1_e20',
+        '20261215_1358_prcd_m1_e20',
       ].map(_findRun).filter(Boolean);
       return _meetingMiniTable(ids, [
         { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
-        { label: 'Scheme', render: r => esc(r.factors.reward) },
+        { label: 'Scheme', render: r => `<b>${esc(r.factors.reward)}</b>` },
         { label: 'ε', num: true, render: r => `<b>${esc(r.factors.epsilon)}</b>` },
         { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
-        { label: 'ROCS Med', num: true, render: r => num(STOP(r).rocs_median, 3) },
+        { label: 'ROCS (Δ)', num: true, render: r => `${num(STOP(r).rocs_median, 3)} (${ROCS_GAIN(r) >= 0 ? '+' : ''}${num(ROCS_GAIN(r), 3)})` },
         { label: '#Circles Des', num: true, render: r => `<b>${STOPDIV(r).circles_desired ?? '—'}</b>` },
         { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
         { label: 'Common 3D', num: true, render: r => num(COMMON3D(r).common_rocs_mean, 3) },
@@ -3788,146 +3838,70 @@ const MEETING_PAGES = [
     },
   },
   {
-    id: 'schemes',
-    shortTitle: 'PRCD vs PRTD vs WS',
-    minutes: 8,
-    title: '4. Multi-Objective Schemes: PRCD vs PRTD (min / mean / mutual) vs WS',
-    banner: 'Weighted Sum looks diverse only because it barely pushes 3D ROCS and stalls at ε ≥ 0.10; PRCD and PRTD learn strongly and perform within seed noise of each other.',
+    id: 'act3',
+    shortTitle: '3. ROCS C:S & α/β Weights',
+    minutes: 10,
+    title: 'Act 3. ROCS C:S & Tversky α/β Weights (in Direct Contrast to Standard 1:1)',
+    banner: 'All 8 asymmetric Tversky / colour-weighted runs (C:S ∈ {1:1, 1.2:0.8, 1.4:0.6} × Cα ∈ {1.0, 0.7, 0.5}) contrasted directly against the matched 1:1 TanimotoCombo backbone (K=4, C=20, fdef, opt, +QED).',
     points: [
-      '<b>Why Weighted Sum (WS) underperforms:</b> Even when WS stays clean at ε = 0.05, its desired ratio (~0.33) and ROCS median (~0.78) lag far behind Pareto (~0.64 / ~0.88), and at ε = 0.20, 78.6% of WS runs stop learning altogether.',
-      '<b>PRCD vs PRTD (min / mean / mutual):</b> PRCD spaces Pareto-front solutions in <i>property space</i>; PRTD spaces them by <i>2D Tanimoto distance</i> (min = nearest neighbor [DrugEx default], mean = average, mutual = mutual neighbor).',
-      '<b>Honest multi-seed verdict:</b> Across matched blocks and multi-seed replicates (n = 3–5) at ε = 0.10, PRCD and PRTD are statistically comparable (within seed noise). At ε = 0.15, <b>PRTD(mean)</b> hit the campaign record of <b>502 meaningful clean scaffolds</b> with only <b>10.1% EGCG clones</b>.',
+      '<b>Why we tested C:S &amp; Tversky Cα/Cβ:</b> EGCG has 8 phenolic −OH groups; lowering Colour Tversky <code>Cα</code> (0.7 / 0.5, keeping <code>Cβ = 1.0</code>) stops penalizing extra pharmacophores on larger scaffolds, while up-weighting Colour (<code>1.2:0.8</code>, <code>1.4:0.6</code>) emphasizes 3D pharmacophore match over pure shape.',
+      '<b>Why 2D + Common Physical 3D Ruler is essential here:</b> Changing <code>C:S</code> or <code>Cα</code> changes the native ROCS scale — only the shared <b>MMFF94s 1:1 Common Physical 3D Ruler</b> tests whether leads genuinely align better in 3D.',
+      '<b>Verdict vs 1:1 rest:</b> Asymmetric runs stay 100% clean (8/8) and mild colour weighting (<code>1.2:0.8, Cα=0.7</code> → <b>1.111</b> Common 3D) performs competitively, but does <b>not</b> decisively beat standard <code>1:1 TanimotoCombo</code> — keeping <code>1:1</code> as the cleaner, non-overfitted default.',
     ],
     actions: [
-      { label: '📈 Trends: Reward Scheme on ROCS', primary: true, cfg: { view: 'view-trends', family: 'qed', trendMetric: 'rocs', trendFactor: 'reward', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
-      { label: '📈 Trends: Reward Scheme on #Circles Desired', cfg: { view: 'view-trends', family: 'qed', trendMetric: 'circles_desired', trendFactor: 'reward', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
-      { label: '⚖️ Compare PRCD vs PRTD(mean) (ε=0.15)', cfg: { view: 'view-compare', cmpA: '20261215_1358_prcd_m1_e15', cmpB: '20261215_1358_prtd_mean_m1_e15' } },
-      { label: '⚖️ Compare PRCD vs WS (ε=0.05)', cfg: { view: 'view-compare', cmpA: '20261111_0441_p_m1e05r4c20q1', cmpB: '20261112_0918_w_e05q1' } },
+      { label: '🎨 1st Visual (2D): C:S & Tversky α/β vs Faded 1:1 Rest (#Circles × ROCS)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', preset: 'act3_2d_tversky_rocs' } },
+      { label: '📏 2nd Fair Ruler (2D): Common 3D vs Native (C:S · α/β vs 1:1)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, only3D: true, rocsWeightSlice: '', dissimSlice: 'off', preset: 'act3_2d_tversky_3d' } },
+      { label: '🎛️ 3rd Grid: 3×3 C:S × Cα Heatmap (Common 3D ROCS)', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', trendMetric: 'common_rocs_mean', trendFactor: 'rocs_color_alpha', trendIncludeAll: false, hmRow: 'cs_ratio', hmCol: 'rocs_color_alpha' } },
+      { label: '🎛️ 3×3 C:S × Cα Heatmap (#Circles Desired)', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', trendMetric: 'circles_desired', trendFactor: 'rocs_color_alpha', trendIncludeAll: false, hmRow: 'cs_ratio', hmCol: 'rocs_color_alpha' } },
     ],
-    liveTitle: 'Direct Scheme Comparison at Matched Backbone (m1, K4, C20, fdef, +QED)',
+    liveTitle: 'All 8 ROCS C:S × Tversky α/β Runs vs Matched 1:1 TanimotoCombo Baseline (K4·C20·fdef·opt·ε=0.10)',
     liveRender: () => {
-      const ids = [
-        '20261112_0918_w_e05q1',
-        '20261204_1909_p_m1e10r4c20q1_s46',
-        '20261204_1920_t_m1e10r4c20q1_s43',
-        '20261214_0058_prtd_mean_m1_e10_r2',
-        '20261208_0144_prtd_mut_m1_e10',
-        '20261215_1358_prtd_mean_m1_e15',
-      ].map(_findRun).filter(Boolean);
-      return _meetingMiniTable(ids, [
+      const baseRef = _findRun('20261204_1909_p_m1e10r4c20q1_s46');
+      const tvRuns = DATA.runs.filter(r => _isTverskyRun(r) && r.verdict !== 'pilot' && r.verdict !== 'incomplete')
+        .sort((a, b) => (COMMON3D(b).common_rocs_mean ?? -1) - (COMMON3D(a).common_rocs_mean ?? -1));
+      const rows = (baseRef ? [baseRef] : []).concat(tvRuns);
+      return _meetingMiniTable(rows, [
         { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
-        { label: 'Scheme', render: r => `<b>${esc(r.factors.reward)}</b>` },
-        { label: 'ε', num: true, render: r => esc(r.factors.epsilon) },
+        { label: 'ROCS C:S · α/β', render: r => _isTverskyRun(r) ? `<b>${esc(_rocsWeightsTag(r))}</b>` : `<span class="dim">1:1 · Tanimoto (ref)</span>` },
         { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
-        { label: 'ROCS / ΔROCS', num: true, render: r => `${num(STOP(r).rocs_median, 3)} (${ROCS_GAIN(r) >= 0 ? '+' : ''}${num(ROCS_GAIN(r), 3)})` },
         { label: '#Circles Des', num: true, render: r => STOPDIV(r).circles_desired ?? '—' },
-        { label: '#MeanScaf', num: true, render: r => MEDCHEM(r).clean_meaningful_scaffolds ?? '—' },
-        { label: 'Common 3D', num: true, render: r => num(COMMON3D(r).common_rocs_mean, 3) },
-      ]);
-    },
-  },
-  {
-    id: 'physics',
-    shortTitle: '3D Physics & Fair Ruler',
-    minutes: 8,
-    title: '5. 3D Scoring Physics: MMFF94s, fdef, K/C Budget, & Tversky Grid',
-    banner: 'Training ROCS (and even ΔROCS) can only be compared within one scoring function — re-scoring leads on one shared MMFF94s 1:1 ruler exposes +0.08 unminimized score inflation.',
-    points: [
-      '<b>MMFF94s minimization (<code>opt</code> vs <code>raw</code>):</b> Unminimized (<code>raw</code>) conformers look higher during training, but when their top leads are relaxed and re-scored on the shared MMFF94s K=4 C=20 fdef 1:1 ruler, they drop below the <code>y = x</code> line by up to <b>+0.080</b>.',
-      '<b>Colour Force Field (<code>fdef</code> vs <code>default</code> / <code>oe_mills_dean</code>):</b> EGCG’s 8 phenolic −OH groups double-count as donors + acceptors (&gt;81% polar). <b>fdef</b> adds atomic hydrophobes (polar share 83% → 59%), giving heterocycles fair color credit — while in-loop <b>QED + SA</b> remain essential.',
-      '<b>Conformer budget (<code>K=4, C=20</code>) &amp; Tversky <code>C:S × Cα:Cβ</code>:</b> Moving <code>K=1 → K=4</code> lifts ROCS consistently; <code>C=20</code> matches <code>C=30</code> at lower cost. Asymmetric colour-weighted Tversky (<code>1.2:0.8, Cα=0.7</code>) scores well (<code>1.111</code> Common 3D) without decisively beating standard <code>1:1</code>.',
-    ],
-    actions: [
-      { label: '📏 2D: Common Physical 3D Ruler vs Native (y = x)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], only3D: true, preset: 'common_vs_native' } },
-      { label: '🎛️ Trends: 3×3 ROCS C:S × Tversky α/β Grid', cfg: { view: 'view-trends', family: 'qed', trendMetric: 'common_rocs_mean', trendFactor: 'rocs_color_alpha', trendIncludeAll: false, hmRow: 'cs_ratio', hmCol: 'rocs_color_alpha' } },
-      { label: '📈 Trends: MMFF94s Minimization (Matched Pairs)', cfg: { view: 'view-trends', family: 'qed', trendMetric: 'common_rocs_mean', trendFactor: 'minimize', trendIncludeAll: false, hmRow: 'geometry', hmCol: 'max_conformers' } },
-      { label: '📈 Trends: +QED vs SA+ROCS (All Families)', cfg: { view: 'view-trends', family: 'both', trendMetric: 'clean_pct', trendFactor: 'include_qed', trendIncludeAll: false } },
-    ],
-    liveTitle: 'Common Physical 3D Ruler: Top Honest Scores vs Largest Native-Score Inflation',
-    liveRender: () => {
-      const scored = DATA.runs.filter(r => r.family_key === 'qed' && COMMON3D(r).common_rocs_mean != null);
-      const topHonest = scored.slice().sort((a, b) => (COMMON3D(b).common_rocs_mean ?? -1) - (COMMON3D(a).common_rocs_mean ?? -1)).slice(0, 4);
-      const topInflated = scored.slice().sort((a, b) => (COMMON3D(b).rocs_inflation_gap ?? -9) - (COMMON3D(a).rocs_inflation_gap ?? -9)).slice(0, 3);
-      const combined = [...topHonest, ...topInflated.filter(x => !topHonest.some(y => y.run_id === x.run_id))];
-      return _meetingMiniTable(combined, [
-        { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
-        { label: 'Config', render: r => `${esc(r.factors.reward)} · ${esc(r.factors.geometry)} · ${esc(r.factors.color)}` },
-        { label: 'Native Top-5', num: true, render: r => num(COMMON3D(r).native_rocs_mean, 3) },
+        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
+        { label: 'Native Top-10', num: true, render: r => num(COMMON3D(r).native_rocs_mean, 3) },
         { label: 'Common 3D', num: true, render: r => `<b>${num(COMMON3D(r).common_rocs_mean, 3)}</b>` },
-        { label: 'Inflation Gap', num: true, render: r => {
-          const g = COMMON3D(r).rocs_inflation_gap;
-          return `<span class="${g > 0.05 ? 'cell-warn' : ''}">${g >= 0 ? '+' : ''}${num(g, 3)}</span>`;
-        } },
+        { label: '3D Gap', num: true, render: r => { const g = COMMON3D(r).rocs_inflation_gap; return g != null ? `${g >= 0 ? '+' : ''}${num(g, 3)}` : '—'; } },
       ]);
     },
   },
   {
-    id: 'medchem',
-    shortTitle: 'MedChem & True Hops',
-    minutes: 7,
-    title: '6. Beyond Raw #Circles — Gate-0 MedChem & Class-B True Hops',
-    banner: 'Raw #Circles still counts PAINS/floppy junk and EGCG look-alikes. Two simple post-hoc filters isolate genuinely distinct, drug-like scaffold hops (#CleanHop).',
+    id: 'act4',
+    shortTitle: '4. 2D Dissimilarity Study',
+    minutes: 12,
+    title: 'Act 4. Phase-2 2D Dissimilarity Study (murcko_ecfp4, rdkfp & β = 0.20)',
+    banner: 'Adding a 4th objective explicitly pushing 2D scaffolds away from EGCG (v8 SMARTS-free numbers): murcko_ecfp4 cuts EGCG-close molecules to 1.3% (69.1% Class-B hops) and hits all-time peak 3D ROCS, while β = 0.20 collapses 5/6 runs.',
     points: [
-      '<b>Gate-0 MedChem Clean (<code>Clean %</code>):</b> Passes <code>QED ≥ 0.50</code>, <code>SA ≤ 3.74</code> (easier to synthesize than EGCG), <b>0 PAINS A/B</b>, <b>0 Brenk alerts</b>, and <b>≤ 3 consecutive rotatable bonds</b>.',
-      '<b>Class A (EGCG-Close) vs Class B (True Scaffold Hop):</b> Classified purely by unbiased 2D scaffold similarity to EGCG (<code>Murcko Tc ≥ 0.50</code> or <code>GenMurk Tc ≥ 0.70</code> → <b>Class A</b>; below both → <b>Class B</b>). No hand-crafted SMARTS ban on 6,6-benzofused cores (preserving Brancale-class THQX/benzomorpholine scaffolds).',
-      '<b>#CleanHop & #MeanScaf:</b> <code>#CleanHop</code> = unfolded #Circles run ONLY on molecules passing both Gate-0 Clean and Class B. <code>#MeanScaf</code> = unique ≥2-ring Murcko scaffolds among clean molecules.',
+      '<b><code>murcko_ecfp4</code> beats <code>rdkfp</code> at EGCG escape (<code>β = 0.0, ε = 0.10</code>):</b> On unbiased v8 hop scoring, <code>murcko_ecfp4</code> drops EGCG-close skeletons to <b>1.3%</b> (<b>69.1%</b> Class-B true hops, <b>352 #CleanHop</b>, Common 3D <b>1.101</b>), whereas whole-molecule <code>rdkfp</code> still leaves <b>31.5%</b> EGCG-close skeletons (24× higher!).',
+      '<b>Peak 3D alignment (<code>murcko_ecfp4, ε = 0.05</code>):</b> Hits the campaign’s highest Common Physical 3D ROCS (<b>1.171</b>, peak <b>1.231</b>), showing 2D-scaffold pressure + 3D ROCS finds tight non-EGCG alignments (pair with <code>ε ≥ 0.10</code> for breadth).',
+      '<b>Decisive negative result (<code>β = 0.20</code>):</b> Shifting DrugEx’s RL baseline to <code>β = 0.20</code> caused <b>5/6 runs</b> to diverge around epochs 40–58 (policy loss <code>−18</code> to <code>−24</code>, collapsing onto <code>CO</code> methanol / 2–3 atom fragments or <code>0–21%</code> validity after peaking at 0.81–0.96 desired) → <b>lock β = 0.0</b>.',
+      '<b>4-Objective Pareto vs WS:</b> Adding the 4th objective pushed <code>WS</code> down to desired <code>0.203</code> / Common 3D <code>1.017</code>, whereas 4-objective <code>PRCD</code> learned smoothly (desired <code>0.589</code> / Common 3D <code>1.101</code>).',
     ],
     actions: [
-      { label: '📊 2D: True-Hop Pareto (#CleanHop × Hop ROCS)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'hop_quality_2d' } },
-      { label: '🎯 2D: EGCG Clone % vs Class-B True-Hop %', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'clones_vs_hops' } },
-      { label: '🧪 2D: Clean % vs Yield (+QED vs SA+ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'clean_vs_yield' } },
+      { label: '🎨 1st Visual (2D): All K4·C20·fdef·1:1 Runs Highlighted by 2D Dissim', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: '', preset: 'dissim_2d_focus' } },
+      { label: '🎯 1st Visual (2D): EGCG Escape Map (Clone % vs True-Hop %)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: '', preset: 'act4_2d_egcg_escape' } },
+      { label: '⚖️ 2nd Compare: Phase-1 Baseline vs murcko_ecfp4 (ε=0.10)', cfg: { view: 'view-compare', cmpA: '20261204_1909_p_m1e10r4c20q1_s46', cmpB: '20261215_1449_p2_mur_b00_e10' } },
+      { label: '⚖️ 2nd Compare: murcko_ecfp4 vs rdkfp (ε=0.10)', cfg: { view: 'view-compare', cmpA: '20261215_1449_p2_mur_b00_e10', cmpB: '20261215_1449_p2_rdk_b00_e10' } },
+      { label: '📊 Filter to Phase-2 Runs Only (All Verdicts)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], onlyPhase2: true, preset: 'dissim_2d_focus' } },
     ],
-    liveTitle: 'Why +QED Matters: Gate-0 Clean % and Class-B Hop % Across Objective Families',
-    liveRender: () => {
-      const statsFor = fk => {
-        const rs = DATA.runs.filter(r => r.family_key === fk && r.verdict === 'clean');
-        return {
-          label: fk === 'qed' ? 'SA + ROCS + QED (+QED)' : 'SA + ROCS only (no QED)',
-          n: rs.length,
-          cleanPct: _median(rs.map(r => MEDCHEM(r).clean_pct).filter(v => v != null)),
-          hopPct: _median(rs.map(r => MEDCHEM(r).true_hop_pct).filter(v => v != null)),
-          cleanHop: _median(rs.map(r => MEDCHEM(r).clean_true_hop_circles).filter(v => v != null)),
-          scafs: _median(rs.map(r => MEDCHEM(r).clean_meaningful_scaffolds).filter(v => v != null)),
-        };
-      };
-      return _meetingMiniTable([statsFor('qed'), statsFor('rocs')], [
-        { label: 'Objective Family (Clean Runs)', render: x => `<b>${esc(x.label)}</b>` },
-        { label: 'n', num: true, render: x => x.n },
-        { label: 'Median Gate-0 Clean %', num: true, render: x => `<b>${num(x.cleanPct, 1)}%</b>` },
-        { label: 'Median Class-B Hop %', num: true, render: x => `${num(x.hopPct, 1)}%` },
-        { label: 'Median #CleanHop', num: true, render: x => `<b>${x.cleanHop != null ? Math.round(x.cleanHop) : '—'}</b>` },
-        { label: 'Median #MeanScaf', num: true, render: x => x.scafs != null ? Math.round(x.scafs) : '—' },
-      ]);
-    },
-  },
-  {
-    id: 'phase2',
-    shortTitle: 'Phase 2: 2D Dissim & β',
-    minutes: 8,
-    title: '7. Fresh Phase 2 Results — 2D Dissimilarity Away from EGCG & β = 0.20',
-    banner: 'Three decisive answers from Wave 2: β = 0.20 kills SMILES validity (5/6 failed), murcko_ecfp4 beats rdkfp at escaping EGCG cores, and 4-objective Pareto handles the 4th objective while WS degrades.',
-    points: [
-      '<b>Decisive negative result (<code>β = 0.20</code>):</b> Shifting the DrugEx reward baseline by β = 0.20 caused <b>5 out of 6 runs</b> to collapse around epochs 40–58 (policy loss diverging to −18/−24, collapsing onto 2–3 atom fragments or 0–21% validity; the sole survivor fell to 82.6% EGCG clones) → <b>lock β = 0.0 permanently</b>.',
-      '<b><code>murcko_ecfp4</code> vs <code>rdkfp</code> (at β = 0.0):</b> At ε = 0.10, <code>murcko_ecfp4</code> cut EGCG clones to <b>11.1%</b> (60.8% Class-B hops, Common 3D <b>1.101</b>), whereas <code>rdkfp</code> was too easy to satisfy while keeping EGCG-like cores (<b>48.6% clones</b>).',
-      '<b>All-time peak 3D alignment (<code>murcko_ecfp4, ε = 0.05</code>):</b> Reached the campaign’s highest top-5 Common Physical 3D ROCS (<b>1.171</b>, peak <b>1.231</b> — all 5 leads are MedChem-clean Class-B true hops!), though bulk diversity still requires ε ≥ 0.10.',
-      '<b>4-Objective WS (<code>p2_ws_mur_b00_e10</code>):</b> Adding a 4th objective pushed WS down to desired 0.203 / Common 3D 1.017, whereas 4-objective PRCD learned smoothly (desired 0.589 / Common 3D 1.101).',
-    ],
-    actions: [
-      { label: '🎨 2D: All Runs Highlighted by 2D Dissim · β', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'dissim_2d_focus' } },
-      { label: '⚖️ Compare: Phase-1 Baseline vs murcko_ecfp4 (ε=0.10)', primary: true, cfg: { view: 'view-compare', cmpA: '20261204_1909_p_m1e10r4c20q1_s46', cmpB: '20261215_1449_p2_mur_b00_e10' } },
-      { label: '⚖️ Compare: murcko_ecfp4 vs rdkfp (ε=0.10)', cfg: { view: 'view-compare', cmpA: '20261215_1449_p2_mur_b00_e10', cmpB: '20261215_1449_p2_rdk_b00_e10' } },
-      { label: '📊 2D: Filter to Phase-2 Runs Only (All Verdicts)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], onlyPhase2: true, preset: 'dissim_2d_focus' } },
-    ],
-    liveTitle: 'Complete Wave-2 Phase-2 Table (Pulled 16.12)',
+    liveTitle: 'Complete Wave-2 Phase-2 Table (Live v8 Unbiased Hop Metrics)',
     liveRender: () => {
       const p2 = DATA.runs.filter(r => r.run_id.startsWith('20261215_1449_p2_')).sort((a, b) => a.run_id.localeCompare(b.run_id));
       return _meetingMiniTable(p2, [
         { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
         { label: 'Scheme · ε', render: r => `${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)}` },
-        { label: '2D Dissim · β', render: r => `<b>${esc(r.factors.dissim)}</b>` },
+        { label: '2D Dissim · β', render: r => _dissimBadgeHtml(r) || esc(r.factors.dissim) },
         { label: 'Verdict', render: r => `<span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>` },
         { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
-        { label: 'Clone %', num: true, render: r => MEDCHEM(r).egcg_clone_pct != null ? num(MEDCHEM(r).egcg_clone_pct, 1) + '%' : '—' },
+        { label: 'EGCG-Close %', num: true, render: r => MEDCHEM(r).egcg_clone_pct != null ? num(MEDCHEM(r).egcg_clone_pct, 1) + '%' : '—' },
+        { label: 'Class-B Hop %', num: true, render: r => MEDCHEM(r).true_hop_pct != null ? num(MEDCHEM(r).true_hop_pct, 1) + '%' : '—' },
         { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
         { label: 'Common 3D', num: true, render: r => `<b>${num(COMMON3D(r).common_rocs_mean, 3)}</b>` },
       ]);
@@ -3935,19 +3909,19 @@ const MEETING_PAGES = [
   },
   {
     id: 'decisions',
-    shortTitle: 'Molecules & Decisions',
+    shortTitle: '5. Molecules & Decisions',
     minutes: 8,
-    title: '8. Live Molecule Showcase & 3 Decisions to Agree On Today',
-    banner: 'Inspect real Class-B candidate structures and scaffolds from our 3 complementary winner archetypes, then align on the final stretch toward thesis submission.',
+    title: 'Act 5. Live Molecule Showcase, Ensemble & 3 Decisions',
+    banner: 'Inspect real Class-B candidate structures and scaffolds from our 3 complementary winner archetypes (live v8 SMARTS-free counts), then align on the final stretch toward thesis submission.',
     points: [
-      '<b>Breadth Winner (<code>prtd_mean_m1_e15</code>):</b> 439 #CleanHop, 502 meaningful ≥2-ring scaffolds, 10.1% EGCG clones, Common 3D 1.072.',
-      '<b>Balanced EGCG-Escape Winner (<code>p2_mur_b00_e10</code>):</b> 311 #CleanHop, 11.1% EGCG clones, 60.8% Class-B hops, Common 3D 1.101.',
-      '<b>Peak 3D Alignment Winner (<code>p2_mur_b00_e05</code>):</b> All-time high Common 3D <b>1.171</b> (peak 1.231, 5/5 clean Class-B true hops) — ideal partner in a multi-model ensemble.',
+      '<b>Breadth Winner (<code>prtd_mean_m1_e15</code> / <code>prcd_m1_e15</code>):</b> <b>475–493 #CleanHop</b>, <b>484–502</b> meaningful ≥2-ring scaffolds, only <b>2.3–4.0%</b> EGCG-close, Common 3D <b>1.072–1.084</b>.',
+      '<b>Balanced EGCG-Escape Winner (<code>p2_mur_b00_e10</code>):</b> <b>352 #CleanHop</b>, only <b>1.3%</b> EGCG-close, <b>69.1%</b> Class-B hops, Common 3D <b>1.101</b>.',
+      '<b>Peak 3D Alignment Winner (<code>p2_mur_b00_e05</code>):</b> All-time high Common 3D <b>1.171</b> (peak <b>1.231</b>) — ideal high-alignment partner in a multi-model ensemble.',
     ],
     actions: [
       { label: '🧬 Open Cross-Model Ensemble & Scaffolds (incl. Retrospective NMNAT2 Check)', primary: true, cfg: { view: 'view-crosseval', family: 'qed', verdicts: ['clean', 'concentrated'] } },
       { label: '🔬 Inspect Breadth Winner (prtd_mean_m1_e15)', cfg: { modalRunId: '20261215_1358_prtd_mean_m1_e15' } },
-      { label: '🔬 Inspect Balanced Winner (p2_mur_b00_e10)', cfg: { modalRunId: '20261215_1449_p2_mur_b00_e10' } },
+      { label: '🔬 Inspect Balanced Escape Winner (p2_mur_b00_e10)', cfg: { modalRunId: '20261215_1449_p2_mur_b00_e10' } },
       { label: '🔬 Inspect Peak-3D Winner (p2_mur_b00_e05)', cfg: { modalRunId: '20261215_1449_p2_mur_b00_e05' } },
     ],
     liveTitle: 'Top Archetype Lead Previews & 3 Decisions for Martin',
@@ -3971,7 +3945,7 @@ const MEETING_PAGES = [
           <div class="m-kpis">
             <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_circles ?? '—'}</b></div>
             <div class="m-kpi"><span>Common 3D</span><b>${num(c3.common_rocs_mean, 3)}</b></div>
-            <div class="m-kpi"><span>Clone %</span><b>${mc.egcg_clone_pct != null ? num(mc.egcg_clone_pct, 1) + '%' : '—'}</b></div>
+            <div class="m-kpi"><span>EGCG-Close</span><b>${mc.egcg_clone_pct != null ? num(mc.egcg_clone_pct, 1) + '%' : '—'}</b></div>
             <div class="m-kpi"><span>#MeanScaf</span><b>${mc.clean_meaningful_scaffolds ?? '—'}</b></div>
           </div>
           ${lead.smiles ? `<div class="mol-lead">${MOL_SVG(lead)}<div style="font-size:10px;color:var(--text-muted);margin-top:3px;">Top clean lead · ROCS <b>${num(lead.rocs, 3)}</b> · QED ${num(lead.qed, 2)} · SA ${num(lead.sa, 2)}</div></div>` : ''}
@@ -3980,7 +3954,7 @@ const MEETING_PAGES = [
       return `<div class="shortlist-grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr));">${cards}</div>
         <div class="meeting-decisions">
           <div class="meeting-decision-item"><b>Decision 1 — Lock production ensemble &amp; stop grid search?</b> Run 3–5 replicate seeds on <code>PRTD(mean) ε=0.15</code> + <code>PRCD ε=0.10/0.15 murcko_ecfp4</code> (<code>β=0.0</code>) and freeze hyperparameter tuning?</div>
-          <div class="meeting-decision-item"><b>Decision 2 — Scope of remaining ideas:</b> Do we still need CONFORGE / torsion-angle reference selection as a final mini-ablation, or is the 341-run grid + MMFF94s + Phase-2 2D dissimilarity already sufficient for a bachelor’s thesis?</div>
+          <div class="meeting-decision-item"><b>Decision 2 — Final MedChem Gate-0 definition:</b> Confirm removing <code>consec_rotb ≤ 3</code> as a hard gate (diagnostic-only) and choosing strict <code>¬PAINS_AB ∧ ¬BRENK</code> vs non-circular <code>¬PAINS_AB ∧ ¬Glaxo ∧ ¬NIBR</code>.</div>
           <div class="meeting-decision-item"><b>Decision 3 — Final candidate deliverable:</b> How many diverse Class-B scaffold series (e.g. 10–30 leads as SDF + 3D EGCG overlays + MedChem/SA cards) should we prepare for the Results chapter and Prof. Brancale?</div>
         </div>`;
     },
