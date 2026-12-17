@@ -232,6 +232,10 @@
   .fam-pill { display:inline-block; font-size:9px; font-weight:750; border-radius:999px; padding:1px 6px; border:1px solid var(--border-subtle); }
   .fam-pill.fp-qed { background:rgba(245,158,11,.13); color:#b45309; border-color:rgba(245,158,11,.35); }
   .fam-pill.fp-rocs { background:rgba(37,99,235,.12); color:var(--brand-blue); border-color:rgba(37,99,235,.30); }
+  .dissim-pill { display:inline-block; font-size:9px; font-weight:750; border-radius:999px; padding:1px 6px; border:1px solid transparent; }
+  .dissim-pill.dp-mur { background:rgba(13,148,136,.15); color:#0f766e; border-color:rgba(13,148,136,.38); }
+  .dissim-pill.dp-rdk { background:rgba(124,58,237,.14); color:#6d28d9; border-color:rgba(124,58,237,.36); }
+  .dissim-pill.dp-beta { background:rgba(217,119,6,.15); color:#b45309; border-color:rgba(217,119,6,.36); }
   .run-metrics { display:grid; grid-template-columns:1fr 1fr; gap:3px; }
   .rm { background:var(--bg-surface-2); border-radius:5px; padding:2px 5px; }
   .rm span { display:block; font-size:8.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-soft); font-weight:700; }
@@ -527,6 +531,15 @@
         <option value="ca:0.7">Colour Cα = 0.7</option>
         <option value="ca:0.5">Colour Cα = 0.5</option>
       </select>
+      <select id="slice-dissim" class="filter-pill-select" title="Filter by Phase-2 2D dissimilarity reward / β">
+        <option value="">2D Dissim: All</option>
+        <option value="any_dissim">Only 2D Dissim</option>
+        <option value="murcko_ecfp4">murcko_ecfp4</option>
+        <option value="rdkfp">rdkfp</option>
+        <option value="off">No 2D Dissim (Phase 1)</option>
+        <option value="phase2">All Phase 2 (incl. β=0.2)</option>
+        <option value="beta20">β = 0.2 only</option>
+      </select>
       <button type="button" class="btn sm" id="btn-global-reset-filters">Reset</button>
       <details class="more-filters" id="more-filters">
         <summary>More filters &amp; exports ▾</summary>
@@ -577,6 +590,7 @@
           <button type="button" class="btn sm active" data-preset="tradeoff_2d_rocs_circ" title="2D trade-off: #Circles Desired (d=0.60) vs ROCS Median (Size: Desired Ratio)">2D: #Circles × ROCS</button>
           <button type="button" class="btn sm" data-preset="tradeoff_2d_gain_circ" title="2D gain trade-off: #Circles Desired vs ROCS Improvement (Stop − Prior)">2D: #Circles × ΔROCS</button>
           <button type="button" class="btn sm" data-preset="tradeoff_2d_gray" title="Gray 2D Pareto focus: dominated runs fade to neutral gray so Pareto winners pop">Gray 2D: Pareto Focus</button>
+          <button type="button" class="btn sm" data-preset="dissim_2d_focus" title="Highlight &amp; color all runs by new 2D dissimilarity reward (murcko_ecfp4, rdkfp, β=0.2)">2D: 2D Dissim Focus</button>
           <button type="button" class="btn sm" data-preset="tradeoff_2d_scaf" title="Murcko ring-core 2D trade-off: #Scaffold-Circles@0.40 vs ROCS Median">2D: #Scaf-Circles × ROCS</button>
           <button type="button" class="btn sm" data-preset="hop_quality_2d" title="2D Clean Class-B true-hop circles vs Top true-hop ROCS">2D: True-Hop Pareto</button>
           <button type="button" class="btn sm" data-preset="common_vs_native" title="Native ROCS vs Common Physical 3D Ruler with y=x zero-inflation line">Common 3D vs Native</button>
@@ -651,6 +665,7 @@
         </span>
         <label><input type="checkbox" id="map-opt-frontier" checked> Pareto ★</label>
         <label title="Fade dominated (non-Pareto) runs to neutral gray so Pareto winners stand out"><input type="checkbox" id="map-opt-gray-dom"> Gray non-Pareto</label>
+        <label title="Draw a teal/violet halo ring around runs with the new 2D dissimilarity reward"><input type="checkbox" id="map-opt-hi-dissim" checked> Highlight 2D Dissim</label>
         <label><input type="checkbox" id="map-opt-refs" checked> Ref lines</label>
       </div>
       <div class="map-summary-banner" id="map-summary-banner"></div>
@@ -1049,6 +1064,32 @@ function _rocsWeightsTag(r) {
   return bits.join(' · ');
 }
 
+function _hasDissim(r) {
+  const fp = (r.axes || {}).dissim_fp;
+  return !!(fp && fp !== 'off' && fp !== 'None');
+}
+
+function _isPhase2Run(r) {
+  return _hasDissim(r) || Number((r.axes || {}).beta || 0) > 0;
+}
+
+function _dissimHaloColor(r) {
+  const fp = (r.axes || {}).dissim_fp;
+  if (fp === 'murcko_ecfp4') return '#0d9488';
+  if (fp === 'rdkfp') return '#7c3aed';
+  return '#f59e0b';
+}
+
+function _dissimBadgeHtml(r) {
+  const ax = r.axes || {};
+  const out = [];
+  if (ax.dissim_fp === 'murcko_ecfp4') out.push('<span class="dissim-pill dp-mur" title="2D dissimilarity reward: murcko_ecfp4">2D:murcko</span>');
+  else if (ax.dissim_fp === 'rdkfp') out.push('<span class="dissim-pill dp-rdk" title="2D dissimilarity reward: rdkfp">2D:rdkfp</span>');
+  else if (_hasDissim(r)) out.push(`<span class="dissim-pill dp-mur">2D:${esc(ax.dissim_fp)}</span>`);
+  if (Number(ax.beta || 0) > 0) out.push(`<span class="dissim-pill dp-beta" title="DrugEx reward baseline shift β">β=${esc(ax.beta)}</span>`);
+  return out.join(' ');
+}
+
 function _normAxis(ax, k) {
   const a = ax || {};
   const v = a[k];
@@ -1207,6 +1248,7 @@ const state = {
   onlyTversky: false,
   rocsWeightSlice: '',
   onlyPhase2: false,
+  dissimSlice: '',
   paramFilters: {},
   tableKey: 'clean_true_hop_circles', tableDesc: true,
   // 2D / 3D Explorer state (defaults to 2D #Circles Desired × ROCS Median; 3D Cube optional)
@@ -1219,6 +1261,7 @@ const state = {
   mapPairBy: 'none',
   mapOptFrontier: true,
   mapOptGrayDom: false,
+  mapOptHiDissim: true,
   mapOptRefs: true,
   mapOptCentroids: false,
   mapOptJitter: true,
@@ -1251,7 +1294,13 @@ function passesGlobalFilters(r, { ignoreFamily = false, ignoreVerdict = false } 
   if (rws === 'cs:1.4:0.6' && _csRatio(r) !== '1.4:0.6') return false;
   if (rws === 'ca:0.7' && Number((r.axes || {}).rocs_color_alpha ?? 1) !== 0.7) return false;
   if (rws === 'ca:0.5' && Number((r.axes || {}).rocs_color_alpha ?? 1) !== 0.5) return false;
-  if (state.onlyPhase2 && ((r.factors || {}).dissim || 'off') === 'off') return false;
+  const ds = state.dissimSlice || (state.onlyPhase2 ? 'phase2' : '');
+  if (ds === 'any_dissim' && !_hasDissim(r)) return false;
+  if (ds === 'murcko_ecfp4' && (r.axes || {}).dissim_fp !== 'murcko_ecfp4') return false;
+  if (ds === 'rdkfp' && (r.axes || {}).dissim_fp !== 'rdkfp') return false;
+  if (ds === 'off' && _isPhase2Run(r)) return false;
+  if (ds === 'phase2' && !_isPhase2Run(r)) return false;
+  if (ds === 'beta20' && !(Number((r.axes || {}).beta || 0) > 0)) return false;
   for (const [k, v] of Object.entries(state.paramFilters)) {
     if (!v) continue;
     if (ignoreFamily && k === 'include_qed') continue;
@@ -1283,7 +1332,12 @@ function syncSliceButtons() {
     rwsEl.value = state.rocsWeightSlice || '';
     rwsEl.classList.toggle('active', !!state.rocsWeightSlice);
   }
-  tog('btn-slice-phase2', state.onlyPhase2);
+  tog('btn-slice-phase2', state.dissimSlice === 'phase2' || state.onlyPhase2);
+  const dsEl = $('slice-dissim');
+  if (dsEl) {
+    dsEl.value = state.dissimSlice || (state.onlyPhase2 ? 'phase2' : '');
+    dsEl.classList.toggle('active', !!dsEl.value);
+  }
   tog('btn-slice-anchor-nbhd', state.anchorNeighborhoodOnly);
   document.querySelectorAll('#global-family-seg .seg-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.gfam === state.globalFamily);
@@ -1307,7 +1361,7 @@ function renderGlobalFilters() {
     'scheme', 'epsilon', 'minimize', 'reference_conformers', 'max_conformers',
     'color_ff', 'alignment_shape_weight', 'rocs_color_weight', 'rocs_shape_weight',
     'rocs_color_alpha', 'rocs_color_beta', 'rocs_shape_alpha', 'rocs_shape_beta',
-    'include_qed',
+    'dissim_fp', 'beta', 'include_qed',
   ];
   const labels = {
     scheme: 'scheme', epsilon: 'ε', minimize: 'min', reference_conformers: 'K',
@@ -1315,7 +1369,7 @@ function renderGlobalFilters() {
     rocs_color_weight: 'C_w', rocs_shape_weight: 'S_w',
     rocs_color_alpha: 'Cα', rocs_color_beta: 'Cβ',
     rocs_shape_alpha: 'Sα', rocs_shape_beta: 'Sβ',
-    include_qed: 'QED',
+    dissim_fp: '2D dissim', beta: 'β', include_qed: 'QED',
   };
   const rocsDefaultOne = new Set([
     'rocs_color_weight', 'rocs_shape_weight',
@@ -2253,6 +2307,11 @@ const MAP_PRESETS = {
     color: 'reward', shape: 'family', size: 'rocs', pair: 'none', refs: true, grayDom: true,
     desc: 'Gray 2D Pareto focus: non-Pareto runs faded to neutral gray (#Circles × Desired Ratio)',
   },
+  dissim_2d_focus: {
+    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    color: 'dissim', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false, hiDissim: true,
+    desc: 'All runs colored & halo-highlighted by new 2D dissimilarity reward (murcko_ecfp4, rdkfp, β=0.2)',
+  },
   tradeoff_2d_scaf: {
     mode: '2d', x: 'scaffold_circles_desired', y: 'rocs', z: 'desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
@@ -2326,6 +2385,7 @@ function renderMap() {
     $('map-pair-by').value = state.mapPairBy;
     $('map-opt-frontier').checked = state.mapOptFrontier;
     if ($('map-opt-gray-dom')) $('map-opt-gray-dom').checked = state.mapOptGrayDom;
+    if ($('map-opt-hi-dissim')) $('map-opt-hi-dissim').checked = state.mapOptHiDissim;
     $('map-opt-refs').checked = state.mapOptRefs;
     if ($('chk-3d-stems')) $('chk-3d-stems').checked = state.show3dStems;
     const is3d = state.explorerMode === '3d';
@@ -2385,6 +2445,9 @@ function renderMap() {
   if ($('map-opt-gray-dom')) {
     $('map-opt-gray-dom').onchange = () => { state.mapOptGrayDom = $('map-opt-gray-dom').checked; redraw(); };
   }
+  if ($('map-opt-hi-dissim')) {
+    $('map-opt-hi-dissim').onchange = () => { state.mapOptHiDissim = $('map-opt-hi-dissim').checked; redraw(); };
+  }
   $('map-opt-refs').onchange = () => { state.mapOptRefs = $('map-opt-refs').checked; redraw(); };
   if ($('chk-3d-stems')) {
     $('chk-3d-stems').onchange = () => { state.show3dStems = $('chk-3d-stems').checked; redraw(); };
@@ -2411,6 +2474,7 @@ function renderMap() {
       state.mapColor = p.color; state.mapShape = p.shape; state.mapSize = p.size; state.mapPairBy = p.pair;
       if (p.refs !== undefined) state.mapOptRefs = p.refs;
       state.mapOptGrayDom = !!p.grayDom;
+      if (p.hiDissim !== undefined) state.mapOptHiDissim = !!p.hiDissim;
       syncControls();
       redraw();
     };
@@ -2528,7 +2592,7 @@ function _tooltipHtml(r) {
       <span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>
     </div>
     <div style="color:var(--text-muted);margin-top:2px;">
-      ${esc((r.axes||{}).include_qed ? 'SA+ROCS+QED' : 'SA+ROCS')} · ${esc((r.factors||{}).reward)} · ε=${esc((r.axes||{}).epsilon)} · K${esc((r.axes||{}).reference_conformers)}·${(r.axes||{}).minimize ? 'opt' : 'raw'} · C${esc((r.axes||{}).max_conformers)} · ${esc((r.axes||{}).color_ff)}${_isTverskyRun(r) ? ' · <b>' + esc(_rocsWeightsTag(r)) + '</b>' : ''}
+      ${esc((r.axes||{}).include_qed ? 'SA+ROCS+QED' : 'SA+ROCS')} · ${esc((r.factors||{}).reward)} · ε=${esc((r.axes||{}).epsilon)} · K${esc((r.axes||{}).reference_conformers)}·${(r.axes||{}).minimize ? 'opt' : 'raw'} · C${esc((r.axes||{}).max_conformers)} · ${esc((r.axes||{}).color_ff)}${_isTverskyRun(r) ? ' · <b>' + esc(_rocsWeightsTag(r)) + '</b>' : ''}${_isPhase2Run(r) ? ' · ' + _dissimBadgeHtml(r) : ''}
     </div>
     <div style="margin-top:4px;display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;">
       <span>desired: <b>${num(s.desired_ratio, 3)}</b></span>
@@ -2651,7 +2715,7 @@ function drawScatter() {
     max_conformers: { '10': '#0ea5e9', '20': '#8b5cf6', '30': '#e11d48' },
     alignment_shape_weight: { '0.1': '#0ea5e9', '0.2': '#10b981', '0.3': '#f59e0b', '0.5': '#6366f1' },
     geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626' },
-    dissim: { off: '#64748b', 'β=0.2': '#f59e0b', murcko_ecfp4: '#10b981', 'murcko_ecfp4 · β=0.2': '#059669', rdkfp: '#8b5cf6', 'rdkfp · β=0.2': '#7c3aed' },
+    dissim: { off: '#cbd5e1', 'β=0.2': '#f59e0b', murcko_ecfp4: '#0d9488', 'murcko_ecfp4 · β=0.2': '#ea580c', rdkfp: '#7c3aed', 'rdkfp · β=0.2': '#dc2626' },
   };
   const contGetters = {
     clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
@@ -2938,33 +3002,38 @@ function drawScatter() {
       });
     }
 
-    // Points (sorted so muted gray background points draw first and Pareto ★ / winners draw on top)
+    // Points (sorted so muted gray background points draw first and Pareto ★ / 2D-dissim / winners draw on top)
     const drawItems = items.map(it => {
       const r = it.run;
       const isFront = frontIds.has(r.run_id);
       const isMedal = !!(r.rank && r.rank <= 5);
       const isPinned = r.run_id === state.mapPinA || r.run_id === state.mapPinB;
       const isAnchor = !!(state.highlightBlackAnchor && r.isBaselineAnchor);
-      const isPriority = isFront || isMedal || isPinned || isAnchor;
+      const isDissimHi = !!(state.mapOptHiDissim && _hasDissim(r));
+      const isPhase2ColorFocus = state.mapColor === 'dissim' && !_isPhase2Run(r);
+      const isPriority = isFront || isMedal || isPinned || isAnchor || isDissimHi;
       const isGrayDom = state.mapOptGrayDom && !isPriority;
       const isGrayLow = state.highlightGrayLow && !!r.beatenByOne && !isPriority;
       const isMutedGray = isGrayDom || isGrayLow;
-      const layer = isPinned ? 4 : (isAnchor ? 3 : (isFront || isMedal ? 2 : (isMutedGray ? 0 : 1)));
-      return { it, isFront, isMedal, isPinned, isAnchor, isMutedGray, layer };
+      const layer = isPinned ? 5 : (isDissimHi ? 4 : (isAnchor ? 3 : (isFront || isMedal ? 2 : (isMutedGray || isPhase2ColorFocus ? 0 : 1))));
+      return { it, isFront, isMedal, isPinned, isAnchor, isDissimHi, isPhase2ColorFocus, isMutedGray, layer };
     }).sort((a, b) => a.layer - b.layer);
 
-    drawItems.forEach(({ it: { run: r, x, y }, isFront, isMedal, isPinned, isAnchor, isMutedGray }) => {
+    drawItems.forEach(({ it: { run: r, x, y }, isFront, isMedal, isPinned, isAnchor, isDissimHi, isPhase2ColorFocus, isMutedGray }) => {
       const cx = X(x), cy = Y(y);
       const matched = matchSearch(r);
-      const baseRadius = getRadius(r, isFront || isMedal || isAnchor);
+      const baseRadius = getRadius(r, isFront || isMedal || isAnchor || isDissimHi);
       const radius = isMutedGray ? Math.max(3.0, baseRadius * 0.82) : baseRadius;
       const col = isMutedGray ? '#94a3b8' : getColor(r);
       const shape = getShape(r);
-      const opacity = !matched ? 0.10 : (isMutedGray ? 0.28 : (isFront || isMedal || isPinned || isAnchor ? 0.96 : 0.84));
+      const opacity = !matched ? 0.10 : (isMutedGray ? 0.28 : (isPhase2ColorFocus ? 0.36 : (isFront || isMedal || isPinned || isAnchor || isDissimHi ? 0.96 : 0.84)));
       const stroke = isPinned ? '#ec4899' : (isAnchor ? '#000000' : (isMedal ? '#f59e0b' : (isFront ? 'var(--text-main)' : (isMutedGray ? '#cbd5e1' : '#ffffff'))));
       const strokeW = isPinned ? 2.8 : (isAnchor ? 3.2 : (isMedal ? 2.4 : (isFront ? 1.8 : (isMutedGray ? 0.7 : 0.9))));
-      svg += `<g class="map-pt" data-run-id="${esc(r.run_id)}" style="cursor:pointer;">
-        ${_shapePath(shape, cx, cy, radius)} fill="${col}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="${strokeW}"/>`;
+      svg += `<g class="map-pt" data-run-id="${esc(r.run_id)}" style="cursor:pointer;">`;
+      if (isDissimHi && matched) {
+        svg += `<circle cx="${cx}" cy="${cy}" r="${radius + 3.8}" fill="none" stroke="${_dissimHaloColor(r)}" stroke-width="2.2" opacity="0.92" pointer-events="none"/>`;
+      }
+      svg += `${_shapePath(shape, cx, cy, radius)} fill="${col}" fill-opacity="${opacity}" stroke="${stroke}" stroke-width="${strokeW}"/>`;
       if (isFront && matched) {
         svg += `<text x="${cx}" y="${cy - radius - 3}" text-anchor="middle" font-size="10" font-weight="800" fill="#f59e0b" pointer-events="none">★</text>`;
       }
@@ -2998,7 +3067,7 @@ function drawScatter() {
           <span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>
         </div>
         <div style="color:var(--text-muted);margin-top:2px;">
-          ${esc((r.axes||{}).include_qed ? 'SA+ROCS+QED' : 'SA+ROCS')} · ${esc((r.factors||{}).reward)} · ε=${esc((r.axes||{}).epsilon)} · K${esc((r.axes||{}).reference_conformers)}·${(r.axes||{}).minimize ? 'opt' : 'raw'} · C${esc((r.axes||{}).max_conformers)} · ${esc((r.axes||{}).color_ff)}${_isTverskyRun(r) ? ' · <b>' + esc(_rocsWeightsTag(r)) + '</b>' : ''}
+          ${esc((r.axes||{}).include_qed ? 'SA+ROCS+QED' : 'SA+ROCS')} · ${esc((r.factors||{}).reward)} · ε=${esc((r.axes||{}).epsilon)} · K${esc((r.axes||{}).reference_conformers)}·${(r.axes||{}).minimize ? 'opt' : 'raw'} · C${esc((r.axes||{}).max_conformers)} · ${esc((r.axes||{}).color_ff)}${_isTverskyRun(r) ? ' · <b>' + esc(_rocsWeightsTag(r)) + '</b>' : ''}${_isPhase2Run(r) ? ' · ' + _dissimBadgeHtml(r) : ''}
         </div>
         <div style="margin-top:4px;display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;">
           <span>desired: <b>${num(s.desired_ratio, 3)}</b></span>
@@ -3076,6 +3145,9 @@ function drawScatter() {
   if (state.mapOptGrayDom || state.highlightGrayLow) {
     legendHtml += `<span><span class="map-dot-sample" style="background:#94a3b8;opacity:0.45;"></span>Dominated / gray</span>`;
   }
+  if (state.mapOptHiDissim && validRuns.some(_hasDissim)) {
+    legendHtml += `<span style="font-weight:650;"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid #0d9488;vertical-align:middle;margin-right:3px;"></span>2D:murcko <span style="display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid #7c3aed;vertical-align:middle;margin:0 3px 0 6px;"></span>2D:rdkfp halo</span>`;
+  }
   if (state.mapShape === 'family') legendHtml += `<span style="margin-left:8px;">● SA+ROCS · ◆ +QED</span>`;
   else if (state.mapShape === 'scheme') legendHtml += `<span style="margin-left:8px;">● PRCD · ▲ WS · ◆ PRTD · ■ HARR</span>`;
   else if (state.mapShape === 'minimize') legendHtml += `<span style="margin-left:8px;">● opt · ■ raw</span>`;
@@ -3134,7 +3206,7 @@ function _resolveExplorerColorAndSize(validRuns) {
     },
     max_conformers: { '10': '#0ea5e9', '20': '#8b5cf6', '30': '#e11d48' },
     geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626' },
-    dissim: { off: '#64748b', 'β=0.2': '#f59e0b', murcko_ecfp4: '#10b981', 'murcko_ecfp4 · β=0.2': '#059669', rdkfp: '#8b5cf6', 'rdkfp · β=0.2': '#7c3aed' },
+    dissim: { off: '#cbd5e1', 'β=0.2': '#f59e0b', murcko_ecfp4: '#0d9488', 'murcko_ecfp4 · β=0.2': '#ea580c', rdkfp: '#7c3aed', 'rdkfp · β=0.2': '#dc2626' },
   };
   const contGetters = {
     clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
@@ -3328,19 +3400,21 @@ function drawScatter3D() {
     const isMedal = !!(p.run.rank && p.run.rank <= 5);
     const isPinned = p.run.run_id === state.mapPinA || p.run.run_id === state.mapPinB;
     const isAnchor = !!(state.highlightBlackAnchor && p.run.isBaselineAnchor);
-    const isPriority = isFront || isMedal || isPinned || isAnchor;
+    const isPriority = isFront || isMedal || isPinned || isAnchor || (state.mapOptHiDissim && _hasDissim(p.run));
+    const isDissimHi = !!(state.mapOptHiDissim && _hasDissim(p.run));
+    const isPhase2ColorFocus = state.mapColor === 'dissim' && !_isPhase2Run(p.run);
     const isMutedGray = (state.mapOptGrayDom && !isPriority) || (state.highlightGrayLow && !!p.run.beatenByOne && !isPriority);
     const matched = matchSearch(p.run);
-    const radius = getRadius(p.run, isFront) * (0.85 + 0.15 * pr.persp) * (isMutedGray ? 0.82 : 1.0);
-    return { run: p.run, pr, fl, isFront, isPinned, isMutedGray, matched, radius, col: isMutedGray ? '#94a3b8' : getColor(p.run) };
+    const radius = getRadius(p.run, isFront || isDissimHi) * (0.85 + 0.15 * pr.persp) * (isMutedGray ? 0.82 : 1.0);
+    return { run: p.run, pr, fl, isFront, isPinned, isDissimHi, isPhase2ColorFocus, isMutedGray, matched, radius, col: isMutedGray ? '#94a3b8' : getColor(p.run) };
   }).sort((a, b) => a.pr.depth - b.pr.depth);
 
   // Drop stems first
   if (state.show3dStems) {
     ctx.lineWidth = 0.85;
     projected.forEach(item => {
-      ctx.strokeStyle = item.isFront ? '#f59e0b' : item.col;
-      ctx.globalAlpha = !item.matched ? 0.04 : (item.isMutedGray ? 0.08 : (item.isFront ? 0.55 : 0.25));
+      ctx.strokeStyle = item.isDissimHi ? _dissimHaloColor(item.run) : (item.isFront ? '#f59e0b' : item.col);
+      ctx.globalAlpha = !item.matched ? 0.04 : (item.isMutedGray || item.isPhase2ColorFocus ? 0.08 : (item.isDissimHi ? 0.72 : (item.isFront ? 0.55 : 0.25)));
       ctx.beginPath();
       ctx.moveTo(item.fl.sx, item.fl.sy);
       ctx.lineTo(item.pr.sx, item.pr.sy);
@@ -3351,7 +3425,15 @@ function drawScatter3D() {
   // Draw spheres/dots back-to-front
   projected.forEach(item => {
     const isPinned = item.isPinned;
-    ctx.globalAlpha = !item.matched ? 0.10 : (item.isMutedGray ? 0.24 : (item.isFront || isPinned ? 0.96 : 0.84));
+    if (item.isDissimHi && item.matched) {
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.arc(item.pr.sx, item.pr.sy, item.radius + 3.5, 0, Math.PI * 2);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = _dissimHaloColor(item.run);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = !item.matched ? 0.10 : (item.isMutedGray ? 0.24 : (item.isPhase2ColorFocus ? 0.34 : (item.isFront || isPinned || item.isDissimHi ? 0.96 : 0.84)));
     ctx.beginPath();
     ctx.arc(item.pr.sx, item.pr.sy, item.radius, 0, Math.PI * 2);
     ctx.fillStyle = item.col;
@@ -3516,6 +3598,9 @@ function drawScatter3D() {
   if (state.mapOptGrayDom || state.highlightGrayLow) {
     legendHtml += `<span><span class="map-dot-sample" style="background:#94a3b8;opacity:0.45;"></span>Dominated / gray</span>`;
   }
+  if (state.mapOptHiDissim && validRuns.some(_hasDissim)) {
+    legendHtml += `<span style="font-weight:650;"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid #0d9488;vertical-align:middle;margin-right:3px;"></span>2D:murcko <span style="display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid #7c3aed;vertical-align:middle;margin:0 3px 0 6px;"></span>2D:rdkfp halo</span>`;
+  }
   legendHtml += `<span style="margin-left:8px;font-weight:650;">★ = 3D Pareto non-dominated</span>`;
   $('map-legend').innerHTML = legendHtml;
   renderPinBar();
@@ -3547,6 +3632,7 @@ function renderBestModelsShortlist() {
           <span class="medal ${medalCls}">#${rank}</span>
           <span class="fam-pill fp-${r.family_key === 'qed' ? 'qed' : 'rocs'}">${r.family_key === 'qed' ? '+QED' : 'SA+ROCS'}</span>
           <span class="verdict-pill vp-${r.verdict}">${esc(r.verdict)}</span>
+          ${_dissimBadgeHtml(r)}
           ${r.frontier ? '<span class="star" title="Pareto frontier">★</span>' : ''}
           ${c3.common_rocs_mean != null ? `<span class="c3d-pill">3D ${num(c3.common_rocs_mean, 3)}</span>` : ''}
         </span>
@@ -3827,9 +3913,10 @@ const MEETING_PAGES = [
       '<b>4-Objective WS (<code>p2_ws_mur_b00_e10</code>):</b> Adding a 4th objective pushed WS down to desired 0.203 / Common 3D 1.017, whereas 4-objective PRCD learned smoothly (desired 0.589 / Common 3D 1.101).',
     ],
     actions: [
+      { label: '🎨 2D: All Runs Highlighted by 2D Dissim · β', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'dissim_2d_focus' } },
       { label: '⚖️ Compare: Phase-1 Baseline vs murcko_ecfp4 (ε=0.10)', primary: true, cfg: { view: 'view-compare', cmpA: '20261204_1909_p_m1e10r4c20q1_s46', cmpB: '20261215_1449_p2_mur_b00_e10' } },
       { label: '⚖️ Compare: murcko_ecfp4 vs rdkfp (ε=0.10)', cfg: { view: 'view-compare', cmpA: '20261215_1449_p2_mur_b00_e10', cmpB: '20261215_1449_p2_rdk_b00_e10' } },
-      { label: '📊 2D: Filter to Phase-2 Runs (All Verdicts)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], onlyPhase2: true, preset: 'tradeoff_2d_rocs_circ' } },
+      { label: '📊 2D: Filter to Phase-2 Runs Only (All Verdicts)', cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], onlyPhase2: true, preset: 'dissim_2d_focus' } },
     ],
     liveTitle: 'Complete Wave-2 Phase-2 Table (Pulled 16.12)',
     liveRender: () => {
@@ -3933,7 +4020,8 @@ function launchMeetingAction(pageIdx, actIdx) {
   state.only3DScored = !!cfg.only3D;
   state.rocsWeightSlice = cfg.rocsWeightSlice || (cfg.onlyTversky ? 'tversky' : '');
   state.onlyTversky = state.rocsWeightSlice === 'tversky';
-  state.onlyPhase2 = !!cfg.onlyPhase2;
+  state.dissimSlice = cfg.dissimSlice || (cfg.onlyPhase2 ? 'phase2' : '');
+  state.onlyPhase2 = state.dissimSlice === 'phase2';
   state.anchorNeighborhoodOnly = false;
   state.searchQuery = '';
   if ($('search')) $('search').value = '';
@@ -4863,6 +4951,7 @@ const COLS = [
   ['epsilon','ε', r => esc(r.factors.epsilon)],
   ['color','Colour', r => esc(r.factors.color)],
   ['rocs_weights','ROCS C:S · α/β', r => esc(_rocsWeightsTag(r))],
+  ['dissim','2D Dissim', r => _isPhase2Run(r) ? _dissimBadgeHtml(r) : '<span class="dim">—</span>'],
   ['desired_ratio','Desired', r => num((r.arms.stop||{}).desired_ratio), 1],
   ['unique_ratio','Unique', r => {
     const u = (r.arms.stop||{}).unique_ratio;
@@ -4933,6 +5022,7 @@ function renderTable() {
       if (state.tableKey === 'peak_epoch') return r.best_desired_epoch ?? -1;
       if (state.tableKey === 'stop_epoch') return r.stop_epoch ?? -1;
       if (state.tableKey === 'rocs_weights') return _rocsWeightsTag(r);
+      if (state.tableKey === 'dissim') return (r.factors && r.factors.dissim) || 'off';
       return (r.factors && r.factors[state.tableKey]) ?? '';
     };
     const va = getSortVal(a), vb = getSortVal(b);
@@ -5496,6 +5586,7 @@ function setupEvents() {
         if (state.onlyTversky) state.onlyTversky = false;
         if (state.rocsWeightSlice && state.rocsWeightSlice !== 'std') state.rocsWeightSlice = '';
         if (state.onlyPhase2) state.onlyPhase2 = false;
+        if (state.dissimSlice && state.dissimSlice !== 'off') state.dissimSlice = '';
         if (state.mapX === 'native_rocs_mean' || state.mapY === 'common_rocs_mean' || state.activeMapPreset === 'common_vs_native') {
           const p = MAP_PRESETS.tradeoff_2d_rocs_circ;
           state.activeMapPreset = 'tradeoff_2d_rocs_circ';
@@ -5581,9 +5672,17 @@ function setupEvents() {
       refreshActiveView();
     };
   }
+  if ($('slice-dissim')) {
+    $('slice-dissim').onchange = () => {
+      state.dissimSlice = $('slice-dissim').value;
+      state.onlyPhase2 = state.dissimSlice === 'phase2';
+      refreshActiveView();
+    };
+  }
   if ($('btn-slice-phase2')) {
     $('btn-slice-phase2').onclick = () => {
-      state.onlyPhase2 = !state.onlyPhase2;
+      state.dissimSlice = state.dissimSlice === 'phase2' ? '' : 'phase2';
+      state.onlyPhase2 = state.dissimSlice === 'phase2';
       refreshActiveView();
     };
   }
@@ -5603,6 +5702,7 @@ function setupEvents() {
       state.onlyTversky = false;
       state.rocsWeightSlice = '';
       state.onlyPhase2 = false;
+      state.dissimSlice = '';
       state.mapOptGrayDom = false;
       state.highlightGrayLow = false;
       if ($('map-opt-gray-dom')) $('map-opt-gray-dom').checked = false;
