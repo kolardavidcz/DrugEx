@@ -361,30 +361,43 @@ class Tier1Scorecard(unittest.TestCase):
         chromane_clone = "COc1ccc(C2(O)Oc3ccccc3CC2OC(=O)c2ccccc2)cc1"
         tetralin_clone = "COc1ccc(C2(NC(=O)C3CC(O)C(O)C3)CCc3ccccc3C2)cc1"
         aza_chromane = "COc1ccc(C2Oc3ccccc3CN2CC(O)c2ccc(O)cc2)cc1"
+        brancale_bmorph = "O=C(c1ccccc1)N1CCOc2ccc(F)cc21"
         urea_hop = "COc1cccc(CN(C(=O)Nc2ccccc2)c2ccc(F)cc2)c1"
         urea_hop_analog = "COc1cccc(CN(C(=O)Nc2ccc(C)cc2)c2ccc(F)cc2)c1"
         morph_hop = "COc1ccc(C(=O)NC(Cc2ccc(F)cc2)C(=O)N2CCOCC2)cc1"
         frame = pd.DataFrame(
             {
-                "SMILES": [chromane_clone, tetralin_clone, aza_chromane, urea_hop, urea_hop_analog, morph_hop],
-                "Valid": [1] * 6,
-                "Desired": [1] * 6,
-                "RDKit_Aggregate_4refs_TanimotoCombo": [1.32, 1.18, 1.179, 1.12, 1.05, 1.10],
-                "SA_raw": [3.05, 3.52, 3.04, 1.81, 1.95, 2.33],
-                "QED": [0.70, 0.76, 0.70, 0.70, 0.68, 0.83],
+                "SMILES": [
+                    chromane_clone,
+                    tetralin_clone,
+                    aza_chromane,
+                    brancale_bmorph,
+                    urea_hop,
+                    urea_hop_analog,
+                    morph_hop,
+                ],
+                "Valid": [1] * 7,
+                "Desired": [1] * 7,
+                "RDKit_Aggregate_4refs_TanimotoCombo": [1.32, 1.18, 1.179, 1.15, 1.12, 1.05, 1.10],
+                "SA_raw": [3.05, 3.52, 3.04, 2.50, 1.81, 1.95, 2.33],
+                "QED": [0.70, 0.76, 0.70, 0.78, 0.70, 0.68, 0.83],
             }
         )
         summary, leads, clean_tbl = scorecard.evaluate_arm("hop_arm", frame, return_clean_table=True)
-        self.assertEqual(summary["clean_hits"], 6)
-        self.assertEqual(summary["bioisostere_hits"], 3)
-        self.assertEqual(summary["true_hop_hits"], 3)
-        self.assertEqual(summary["true_hop_series"], 2)
-        aza_row = clean_tbl[clean_tbl["Canonical"] == Chem.MolToSmiles(Chem.MolFromSmiles(aza_chromane))]
-        self.assertEqual(list(aza_row["hop_class"]), ["Class_A_Bioisostere"])
+        self.assertEqual(summary["clean_hits"], 7)
+        self.assertEqual(summary["bioisostere_hits"], 2)
+        self.assertEqual(summary["true_hop_hits"], 5)
+        self.assertEqual(summary["true_hop_series"], 4)
+        # Full EGCG chromane-gallate stays Class A via MACCS/GenMurk;
+        # clean 6,6-benzofused benzomorpholine is NOT excluded by SMARTS and stays Class B.
+        chrom_row = clean_tbl[clean_tbl["Canonical"] == Chem.MolToSmiles(Chem.MolFromSmiles(chromane_clone))]
+        self.assertEqual(list(chrom_row["hop_class"]), ["Class_A_Bioisostere"])
+        bm_row = clean_tbl[clean_tbl["Canonical"] == Chem.MolToSmiles(Chem.MolFromSmiles(brancale_bmorph))]
+        self.assertEqual(list(bm_row["hop_class"]), ["Class_B_True_Hop"])
         cents, clustered = scorecard.select_stage1_series(clean_tbl, cluster_sim=0.40)
         b_cents = cents[cents["hop_class"] == "Class_B_True_Hop"].reset_index(drop=True)
-        self.assertEqual(len(b_cents), 2)
-        self.assertEqual(len(clustered), 6)
+        self.assertEqual(len(b_cents), 4)
+        self.assertEqual(len(clustered), 7)
 
         # Bootstrap sanity
         tbl_a = clean_tbl.assign(series_id=list(range(len(clean_tbl))), draw_count=10)
@@ -514,8 +527,10 @@ class Tier1Scorecard(unittest.TestCase):
             ("O=C1NC(=S)SC1=Cc1ccccc1", 1.55),
             # Dirty high-ROCS long flexible chain (consec_rotb > 3)
             ("CCCCCCCC(=O)Nc1ccc2ccccc2c1", 1.50),
-            # Clean Class A (chromane EGCG-lineage) with higher ROCS than Class B
-            ("COc1ccc2c(c1)OCC(c1ccccc1)C2", 1.45),
+            # Clean Class A (full EGCG flavan-gallate skeleton: Murcko=1.0, GenMurk=1.0)
+            ("O=C(OC1Cc2ccccc2OC1c1ccccc1)c1ccccc1", 1.45),
+            # Clean Class B 6,6-benzofused benzomorpholine (must NOT be excluded by SMARTS)
+            ("CC(=O)N1CCOc2ccc(F)cc21", 1.40),
             # Clean Class B scaffold 1 (two analogs sharing exact Murcko + GenMurcko -> 1 lead, 2 scaffold hits)
             ("Cc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1", 1.35),
             ("COc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1", 1.30),
@@ -547,15 +562,17 @@ class Tier1Scorecard(unittest.TestCase):
         # Dual-tab contract: best_clean has only Gate-0 clean leads, Class B prioritized ahead of Class A
         clean = res["best_clean"]
         raw = res["best_desired"]
-        self.assertGreaterEqual(len(clean), 3)
+        self.assertGreaterEqual(len(clean), 4)
         self.assertTrue(all(c["clean"] for c in clean))
         self.assertTrue(all(c["sa"] > 1.2 for c in clean))
+        self.assertEqual(clean[0]["smiles"], can[3])  # 6,6-benzofused THQX stays Class B!
         self.assertEqual(clean[0]["hop_class"], "B")
+        self.assertEqual(clean[-1]["smiles"], can[2])  # full EGCG skeleton stays Class A
         self.assertEqual(clean[-1]["hop_class"], "A")
-        # Duplicate GenMurcko analog (row 4) must be excluded from best_clean by triple distinctness
+        # Duplicate GenMurcko analog (row 5) must be excluded from best_clean by triple distinctness
         clean_smiles = {c["smiles"] for c in clean}
-        self.assertIn(can[3], clean_smiles)
-        self.assertNotIn(can[4], clean_smiles)
+        self.assertIn(can[4], clean_smiles)
+        self.assertNotIn(can[5], clean_smiles)
         # Raw tab retains top dirty molecules with explicit filter-failure flags
         self.assertEqual(raw[0]["smiles"], can[0])
         self.assertTrue(any(f in raw[0]["flags"] for f in ("PAINS", "BRENK")))
@@ -565,7 +582,7 @@ class Tier1Scorecard(unittest.TestCase):
         scafs = res["scaffolds_top"]
         self.assertTrue(all(s["rings"] >= 2 for s in scafs))
         scaf_hits = {s["best_mol_smiles"]: s["n_hits"] for s in scafs}
-        self.assertEqual(scaf_hits.get(can[3]), 2)
+        self.assertEqual(scaf_hits.get(can[4]), 2)
 
     def test_cross_eval_dedup_resume_and_inflation_gap(self):
         smi_shared = Chem.MolToSmiles(Chem.MolFromSmiles("O=C(c1ccc2[nH]cnc2c1)N1CCOCC1"))

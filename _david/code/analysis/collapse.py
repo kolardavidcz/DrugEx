@@ -47,7 +47,6 @@ from _david.code.analysis._helpers import (
     run_date,
 )
 from _david.code.analysis.metrics import (
-    _MOTIF_SMARTS,
     _clean_sa_raw,
     max_consecutive_rotatable_bonds,
     sparse_sphere_exclusion,
@@ -80,18 +79,10 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 7
+COLLAPSE_CACHE_VERSION = 8
 
 #: Unfolded radius-2 Morgan count generator (avoids folded bit-collision/size bias).
 _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
-#: EGCG-lineage SMARTS keys used for Class A (bioisostere) vs Class B (true hop) split.
-_LINEAGE_KEYS: tuple[str, ...] = (
-    "chromane",
-    "tetralin",
-    "dihydrobenzofuran",
-    "benzodioxane",
-    "chromane_bioisostere",
-)
 #: Curated wet-lab NMNAT2 reference table (held-out retrospective validation ONLY).
 WETLAB_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv"
 
@@ -241,10 +232,6 @@ def _curate_mol(
     pains_ab = bool(pains_ab_cat.HasMatch(mol))
     brenk = bool(brenk_cat.HasMatch(mol))
     consec_rotb = max_consecutive_rotatable_bonds(mol)
-    lineage = any(
-        _MOTIF_SMARTS[k] is not None and mol.HasSubstructMatch(_MOTIF_SMARTS[k])
-        for k in _LINEAGE_KEYS
-    )
 
     fp_folded = morgan_fp(mol)
     fp_unfolded = _MORGAN_UNFOLDED.GetSparseCountFingerprint(mol)
@@ -290,8 +277,7 @@ def _curate_mol(
         and consec_rotb <= CLEAN_ROTB_GATE
     )
     is_egcg_lineage = (
-        lineage
-        or egcg_mur_sim >= HOP_EGCG_MURCKO_GATE
+        egcg_mur_sim >= HOP_EGCG_MURCKO_GATE
         or egcg_gen_sim >= HOP_EGCG_GEN_GATE
     )
     hop_class = "A" if is_egcg_lineage else "B"

@@ -387,6 +387,7 @@ def evaluate_arm(
     pains_ab_bit = _FLAG_BIT["pains_ab"]
     brenk_bit = _FLAG_BIT["brenk"]
     chromane_bit = _FLAG_BIT["chromane"]
+    # Diagnostic-only motif mask (never used to exclude 6,6-benzofused cores from Class B hops).
     egcg_lineage_mask = (
         _FLAG_BIT["chromane"]
         | _FLAG_BIT["tetralin"]
@@ -435,8 +436,7 @@ def evaluate_arm(
         maccs_by_idx[idx] = sim_maccs
         gen_by_idx[idx] = sim_gen
         is_true_hop = (
-            not (fm & egcg_lineage_mask)
-            and sim_maccs < hop_maccs_gate
+            sim_maccs < hop_maccs_gate
             and sim_gen < hop_gen_murcko_gate
         )
         if is_true_hop:
@@ -1241,7 +1241,7 @@ def run_preset_flagship(
         "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` "
         "∧ `ECFP4(EGCG) < 0.30` ∧ `consec_rotb ≤ 3` (strict RDKit rotatable-bond tree diameter)"
         + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else ".")
-        + "\nClass B **True Topological Hops** (`true_hop_*`) additionally require `¬(chromane|tetralin|dihydrobenzofuran|benzodioxane|chromane_bioisostere)` ∧ `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55`."
+        + "\nClass B **True Topological Hops** (`true_hop_*`) additionally require `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (pure 2D similarity, no SMARTS ban on 6,6-benzofused cores)."
     )
     md_lines = [
         "# Tier-1 DrugEx Model Evaluation Scorecard (Upgraded with 3D HV, Pooled Pareto, Floppy & True-Hop Gates)",
@@ -2231,8 +2231,8 @@ def run_preset_stage1(
         "1. **Gate-0 Fast MedChem Pre-Filter (prevents dirty-center `#Circles` shadowing):**",
         f"   `Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` ∧ `consec_rotb ≤ 3` ∧ `silly_walks ≤ 10% ({silly_desc})`.",
         "2. **Topology-Aware EGCG Separation:**",
-        "   - **Class B (True Topological Hops):** `¬(chromane | tetralin | dihydrobenzofuran | benzodioxane | chromane_bioisostere [6,6-benzofused aliphatic C/N/O/S: THQ, benzomorpholine/dihydrobenzoxazine, THQX, dihydroquinazolinone])` ∧ `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55`.",
-        "   - **Class A (De-PAINSed EGCG / Brancale-Class NMNAT2 Bioisosteres & Close-Graph Hops):** Clean hits retaining an EGCG-lineage or 6,6-benzofused aliphatic core, or `MACCS ≥ 0.50` / `GenMurk ≥ 0.55`.",
+        "   - **Class B (True Topological Hops):** `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (purely unbiased 2D similarity; 6,6-benzofused cores such as THQX/benzomorpholine are never banned by SMARTS).",
+        "   - **Class A (Close EGCG-Graph Analogs):** Clean hits with `MACCS(EGCG) ≥ 0.50` or `GenMurk(EGCG) ≥ 0.55`.",
         f"3. **Pareto-First `#Circles` (`ECFP4 < {cluster_sim:g}`) with Full Cluster Retention:**",
         "   Exact uncensored 3D NDS (`ROCS`, `SA`, `QED`) runs inside each class; centroids are picked greedily in `(pareto_rank ASC, ROCS DESC)` order, and all non-centroid cluster members are retained in `*_all_clustered.tsv` as Stage-2 backups.",
         "4. **Stage-2 Heavy Triage (Deferred — Ready to Plug In):**",
