@@ -513,11 +513,11 @@
         <button type="button" class="seg-btn active" data-gfam="both">All</button>
       </div>
       <input class="search-box" id="search" placeholder="search run ID, scheme…">
-      <button type="button" class="btn sm active" id="btn-slice-cleanconc" title="Show only clean and concentrated runs">Clean + Conc</button>
+      <button type="button" class="btn sm active" id="btn-slice-cleanconc" title="All full-scale runs incl. collapsed &amp; unlearned (excludes pilot &amp; incomplete); click to narrow to Clean + Conc only">Clean + Col</button>
       <button type="button" class="btn sm" id="btn-slice-fdef" title="color_ff = fdef">fdef</button>
       <button type="button" class="btn sm" id="btn-slice-opt" title="minimize = true (MMFF94s)">opt</button>
       <button type="button" class="btn sm" id="btn-slice-k4" title="reference_conformers = 4">K=4</button>
-      <button type="button" class="btn sm" id="btn-slice-3d" title="Scored on Common Physical 3D Ruler">3D-scored</button>
+      <button type="button" class="btn sm" id="btn-slice-c20" title="max_conformers = 20">C=20</button>
       <select id="slice-rocs-weights" class="filter-pill-select" title="Filter by ROCS TanimotoCombo / Tversky C:S weights">
         <option value="">TanimotoCombo: All</option>
         <option value="std">1:1 Tanimoto (std)</option>
@@ -537,6 +537,7 @@
         <h4>Verdicts</h4>
         <span class="verdict-filter" id="verdict-filter"></span>
         <h4>Slices</h4>
+        <button type="button" class="btn sm" id="btn-slice-3d" title="Scored on Common Physical 3D Ruler">3D-scored</button>
         <button type="button" class="btn sm" id="btn-slice-prtd">PRTD</button>
         <button type="button" class="btn sm" id="btn-slice-tversky" title="Runs with non-1:1 ROCS C:S or Tversky α/β">Tversky / C:S</button>
         <button type="button" class="btn sm" id="btn-slice-phase2">Phase 2</button>
@@ -1195,8 +1196,8 @@ const state = {
   globalFamily: 'both',
   zoom: 1, pan: {x:0, y:0},
   searchQuery: '',
-  // Default to Clean + Concentrated so landing views stay razor-sharp (toggleable in 1 click)
-  verdictsOn: new Set(['clean', 'concentrated']),
+  // Default to all full-scale judged runs (clean, concentrated, collapsed, unlearned — excludes pilot & incomplete)
+  verdictsOn: new Set(['clean', 'concentrated', 'collapsed', 'unlearned']),
   rankCriterion: 'circles_desired',
   top5ByCriterion: {},
   highlightGrayLow: false,
@@ -1266,11 +1267,14 @@ function passesGlobalFilters(r, { ignoreFamily = false, ignoreVerdict = false } 
 
 function syncSliceButtons() {
   const tog = (id, on) => { const el = $(id); if (el) el.classList.toggle('active', !!on); };
-  const isCleanConcOnly = state.verdictsOn.size === 2 && state.verdictsOn.has('clean') && state.verdictsOn.has('concentrated');
-  tog('btn-slice-cleanconc', isCleanConcOnly);
+  const isFullJudged = state.verdictsOn.has('clean') && state.verdictsOn.has('concentrated')
+    && state.verdictsOn.has('collapsed') && state.verdictsOn.has('unlearned')
+    && !state.verdictsOn.has('pilot') && !state.verdictsOn.has('incomplete');
+  tog('btn-slice-cleanconc', isFullJudged);
   tog('btn-slice-fdef', state.paramFilters.color_ff === 'fdef');
   tog('btn-slice-opt', state.paramFilters.minimize === 'true');
   tog('btn-slice-k4', state.paramFilters.reference_conformers === '4');
+  tog('btn-slice-c20', state.paramFilters.max_conformers === '20');
   tog('btn-slice-prtd', state.paramFilters.scheme === 'PRTD');
   tog('btn-slice-3d', state.only3DScored);
   tog('btn-slice-tversky', state.rocsWeightSlice === 'tversky' || state.onlyTversky);
@@ -3601,8 +3605,8 @@ const MEETING_PAGES = [
       '<b>How to read this session:</b> Every button below opens a pre-configured live chart or side-by-side comparison — click the blue <b>← Back to 17.12</b> pill in the top nav bar anytime to return here.',
     ],
     actions: [
-      { label: '📊 Start in 2D: #Circles × Desired (All Families)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_des_circ' } },
-      { label: '🌫️ Gray 2D Variant: #Circles × ROCS (Pareto Focus)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_gray' } },
+      { label: '📊 Start in 2D: #Circles × Desired (All Families)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_des_circ' } },
+      { label: '🌫️ Gray 2D Variant: #Circles × ROCS (Pareto Focus)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_gray' } },
       { label: '📋 Open Full 341-Run Table', cfg: { view: 'view-table', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'] } },
     ],
     liveTitle: 'Live Campaign Snapshot',
@@ -3633,13 +3637,13 @@ const MEETING_PAGES = [
       '<b>Both families visible (<code>SA+ROCS</code> ● vs <code>+QED</code> ◆) + Murcko cores:</b> Each family draws its own dashed Pareto frontier; switch to <code>#Scaffold-Circles@0.40</code> for ring-core diversity (3D Cube stays optional if helpful).',
     ],
     actions: [
-      { label: '📊 2D: #Circles × Desired Ratio', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_des_circ' } },
-      { label: '📊 2D: #Circles × ROCS Median', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_rocs_circ' } },
-      { label: '🌫️ Gray 2D: #Circles × ROCS (Pareto Focus)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_gray' } },
-      { label: '🌫️ Gray 2D: #Circles × Desired (Pareto Focus)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_des_gray' } },
-      { label: '📊 2D: #Circles × ΔROCS (Improvement)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_gain_circ' } },
-      { label: '📊 2D: #Scaffold-Circles (Murcko) × ROCS', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'tradeoff_2d_scaf' } },
-      { label: '🧊 Optional 3D Cube (Desired × ROCS × Z:#Circles)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated'], preset: 'main_3d_rocs' } },
+      { label: '📊 2D: #Circles × Desired Ratio', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_des_circ' } },
+      { label: '📊 2D: #Circles × ROCS Median', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_rocs_circ' } },
+      { label: '🌫️ Gray 2D: #Circles × ROCS (Pareto Focus)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_gray' } },
+      { label: '🌫️ Gray 2D: #Circles × Desired (Pareto Focus)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_des_gray' } },
+      { label: '📊 2D: #Circles × ΔROCS (Improvement)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_gain_circ' } },
+      { label: '📊 2D: #Scaffold-Circles (Murcko) × ROCS', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'tradeoff_2d_scaf' } },
+      { label: '🧊 Optional 3D Cube (Desired × ROCS × Z:#Circles)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], preset: 'main_3d_rocs' } },
     ],
     liveTitle: 'Top Clean Runs on Core Axes (Follows top +QED / SA+ROCS / All filter · click any run ID)',
     liveRender: () => {
@@ -5516,13 +5520,15 @@ function setupEvents() {
     };
   });
 
-  // Clean + Concentrated quick toggle
+  // Full judged runs (incl. collapsed & unlearned, excl. pilot & incomplete) quick toggle
   if ($('btn-slice-cleanconc')) {
     $('btn-slice-cleanconc').onclick = () => {
-      const isCleanConcOnly = state.verdictsOn.size === 2 && state.verdictsOn.has('clean') && state.verdictsOn.has('concentrated');
-      state.verdictsOn = isCleanConcOnly
-        ? new Set(VERDICTS.filter(v => v !== 'pilot'))
-        : new Set(['clean', 'concentrated']);
+      const isFullJudged = state.verdictsOn.has('clean') && state.verdictsOn.has('concentrated')
+        && state.verdictsOn.has('collapsed') && state.verdictsOn.has('unlearned')
+        && !state.verdictsOn.has('pilot') && !state.verdictsOn.has('incomplete');
+      state.verdictsOn = isFullJudged
+        ? new Set(['clean', 'concentrated'])
+        : new Set(['clean', 'concentrated', 'collapsed', 'unlearned']);
       renderVerdictFilter();
       refreshActiveView();
     };
@@ -5553,6 +5559,7 @@ function setupEvents() {
   bindParamSlice('btn-slice-fdef', 'color_ff', 'fdef');
   bindParamSlice('btn-slice-opt', 'minimize', 'true');
   bindParamSlice('btn-slice-k4', 'reference_conformers', '4');
+  bindParamSlice('btn-slice-c20', 'max_conformers', '20');
   bindParamSlice('btn-slice-prtd', 'scheme', 'PRTD');
   if ($('btn-slice-3d')) {
     $('btn-slice-3d').onclick = () => {
@@ -5589,7 +5596,7 @@ function setupEvents() {
   if ($('btn-global-reset-filters')) {
     $('btn-global-reset-filters').onclick = () => {
       state.globalFamily = 'both';
-      state.verdictsOn = new Set(['clean', 'concentrated']);
+      state.verdictsOn = new Set(['clean', 'concentrated', 'collapsed', 'unlearned']);
       state.paramFilters = {};
       state.anchorNeighborhoodOnly = false;
       state.only3DScored = false;
