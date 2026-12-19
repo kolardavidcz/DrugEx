@@ -79,17 +79,17 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 8
+COLLAPSE_CACHE_VERSION = 9
 
 #: Unfolded radius-2 Morgan count generator (avoids folded bit-collision/size bias).
 _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
 #: Curated wet-lab NMNAT2 reference table (held-out retrospective validation ONLY).
 WETLAB_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv"
 
-#: Gate-0 MedChem & hop calibration constants (aligned with scorecard.py & unfolded EGCG calibration).
+#: Gate-1 MedChem & hop calibration constants (aligned with scorecard.py & unfolded EGCG calibration).
 CLEAN_QED_GATE = 0.50
 CLEAN_SA_GATE = 3.74
-CLEAN_ROTB_GATE = 3
+DIAG_ROTB_THRESHOLD = 3  # Diagnostic-only threshold (removed as hard Gate-1 exclusion per Filter_Proof_Report)
 HOP_EGCG_MURCKO_GATE = 0.50
 HOP_EGCG_GEN_GATE = 0.70
 LEAD_UNFOLDED_SIM_GATE = 0.30
@@ -274,7 +274,6 @@ def _curate_mol(
         and sa_val <= CLEAN_SA_GATE
         and not pains_ab
         and not brenk
-        and consec_rotb <= CLEAN_ROTB_GATE
     )
     is_egcg_lineage = (
         egcg_mur_sim >= HOP_EGCG_MURCKO_GATE
@@ -291,7 +290,7 @@ def _curate_mol(
         flags.append("QED<0.5")
     if not math.isfinite(sa_val) or sa_val > CLEAN_SA_GATE:
         flags.append("SA>3.74")
-    if consec_rotb > CLEAN_ROTB_GATE:
+    if consec_rotb > DIAG_ROTB_THRESHOLD:
         flags.append(f"RotB={consec_rotb}")
 
     nearest_active_id = ""
@@ -437,7 +436,7 @@ def _select_clean_leads(
     items: list[tuple[str, float, dict[str, Any]]],
     count: int = 10,
 ) -> list[dict[str, Any]]:
-    """Select up to ``count`` Gate-0 clean leads (Class B first, triple-distinct, ROCS DESC)."""
+    """Select up to ``count`` Gate-1 clean leads (Class B first, triple-distinct, ROCS DESC)."""
     clean_b = [it for it in items if it[2]["clean"] and it[2]["hop_class"] == "B"]
     clean_a = [it for it in items if it[2]["clean"] and it[2]["hop_class"] == "A"]
 
@@ -516,7 +515,7 @@ def _curate_stop_arm(
     rocs_column: str | None,
     scale: float,
 ) -> dict[str, Any]:
-    """Compute Gate-0 MedChem/hop stats, dual-tab leads, and meaningful scaffolds for one stop arm."""
+    """Compute Gate-1 MedChem/hop stats, dual-tab leads, and meaningful scaffolds for one stop arm."""
     desired_pool = _extract_ranked_pool(
         frame, rocs_column, scale, desired_only=True, fallback_valid=False
     )
@@ -599,7 +598,7 @@ def _curate_stop_arm(
     n_egcg_clone = sum(1 for _, _, c in curated if c["hop_class"] == "A")
     n_pains = sum(1 for _, _, c in curated if c["pains_ab"])
     n_brenk = sum(1 for _, _, c in curated if c["brenk"])
-    n_rotb = sum(1 for _, _, c in curated if c["consec_rotb"] > CLEAN_ROTB_GATE)
+    n_rotb = sum(1 for _, _, c in curated if c["consec_rotb"] > DIAG_ROTB_THRESHOLD)
 
     qed_vals = [c["qed"] for _, _, c in curated if math.isfinite(c["qed"])]
     sa_vals = [c["sa"] for _, _, c in curated if math.isfinite(c["sa"])]
@@ -1446,6 +1445,7 @@ def build(
     *,
     use_cache: bool = True,
     workers: int | None = None,
+    include_archive: bool = False,
 ) -> Path:
     """Scan ``roots`` and write ``collapse_scan.json`` and ``collapse_scan.tsv``."""
     candidates: list[Path] = []
@@ -1453,7 +1453,7 @@ def build(
         if not root.is_dir():
             logger.warning("root %s does not exist; skipping", root)
             continue
-        candidates.extend(iter_run_dirs(root))
+        candidates.extend(iter_run_dirs(root, include_archive=include_archive))
 
     chosen_dirs: dict[str, Path] = {}
     for run in sorted(candidates, key=lambda p: ("pilots_and_other" in p.parts, str(p))):
@@ -1489,7 +1489,8 @@ def build(
         records.append(record)
 
     if not records:
-        raise SystemExit("no runs with a readable manifest under the given roots")
+        hint = " (pass --include-archive to include archived runs)" if not include_archive else ""
+        raise SystemExit(f"no runs with a readable manifest under the given roots{hint}")
 
     frontier = set(_frontier(records))
     for record in records:
@@ -1504,6 +1505,7 @@ def build(
         "generated": datetime.now().isoformat(" ", "seconds"),
         "roots": [str(root) for root in roots],
         "since": since,
+        "include_archive": bool(include_archive),
         "runs": records,
         "counts": counts,
         "totals": {
@@ -1643,6 +1645,11 @@ def main(argv: list[str] | None = None) -> int:
         default=min(4, os.cpu_count() or 1),
         help="parallel worker processes for scanning runs (default: min(4, cpu_count))",
     )
+    parser.add_argument(
+        "--include-archive",
+        action="store_true",
+        help="include archived legacy/MMFF94s runs under output/archive/",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -1653,6 +1660,7 @@ def main(argv: list[str] | None = None) -> int:
         since=args.since,
         use_cache=not args.no_cache,
         workers=args.workers,
+        include_archive=args.include_archive,
     )
     print(f"scan data: {scan_path}")
     print(f"scan table: {scan_path.with_suffix('.tsv')}")

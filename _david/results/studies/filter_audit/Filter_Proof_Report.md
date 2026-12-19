@@ -1,6 +1,6 @@
 # Empirical Filter Calibration & Dual-Mode `#Circles` Audit (`NMNAT2`)
 
-**Generator:** [`_david/code/micro_studies/filter_proof_audit.py`](../../code/micro_studies/filter_proof_audit.py)  
+**Generator:** [`_david/code/micro_studies/filter_proof_audit.py`](../../../code/micro_studies/filter_proof_audit.py)  
 **Target & Reference:** Human `NMNAT2` (`UniProt Q9BZQ4`), 40 non-EGCG wet-lab actives (`_david/data/references/nmnat2_egcg_analogs_curated.tsv`) + EGCG query + Flagship (`20261111_0443_p_m1e10r4c20q1`), Prior, `PRCD noQED` (`20261111_0443_p_m1e10r4c20q0`), and `WS +QED` (`20261111_0521_w_e05q1`).
 
 ---

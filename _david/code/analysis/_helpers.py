@@ -202,11 +202,11 @@ def provenance_tag(config: dict[str, Any] | None, reference: Path | None = None)
                 n_refs = len(refs)
         except Exception:
             pass
-    minim = config.get("minimize", True)
+    minim = config.get("minimize", False)
     ff_str = (
         f"{config.get('force_field', 'MMFF94s')}(eps={config.get('dielectric', 78.4):g})"
         if minim
-        else "unrelaxed"
+        else "ETKDGv3"
     )
     max_c = config.get("max_conformers", "?")
     max_iso = config.get("max_isomers", "?")

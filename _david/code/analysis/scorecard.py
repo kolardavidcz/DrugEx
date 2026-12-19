@@ -226,7 +226,7 @@ def evaluate_arm(
     hop_ecfp4_gate: float = 0.30,
     hop_maccs_gate: float = 0.50,
     hop_gen_murcko_gate: float = 0.55,
-    floppy_gate: int | None = 3,
+    floppy_gate: int | None = None,
     silly_gate: float = 0.10,
     known_ecfp4_keys: frozenset[int] | None = None,
     cluster_sim: float = 0.40,
@@ -865,7 +865,7 @@ def _plot_scorecard(df: pd.DataFrame, out_png: Path) -> None:
         items_a.append((x_v, y_v, _short_tag(str(row["arm"])), r_pt))
     _place_scatter_labels(ax, items_a, xlim_a, ylim_a, fontsize=6.9)
     ax.set_xlabel("Constrained 3D Dominated Hypervolume HV₃D (Clean Hits)", fontsize=10)
-    ax.set_ylabel("#Distinct Clean Hit Series (ECFP4 < 0.4, consec_rotb ≤ 3)", fontsize=10)
+    ax.set_ylabel("#Distinct Clean Hit Series (ECFP4 < 0.4)", fontsize=10)
     ax.set_title("A. Clean Series Yield vs. Constrained 3D HV (size ∝ Rank-1 share)", fontsize=10.8, fontweight="bold")
     ax.grid(True, linestyle="--", alpha=0.35)
 
@@ -931,7 +931,7 @@ def _plot_scorecard(df: pd.DataFrame, out_png: Path) -> None:
         order_df["clean_hit_series"],
         height=0.30,
         color="#0f766e",
-        label="Strict Clean Series (consec_rotb ≤ 3)",
+        label="Clean Series (Gate-1)",
     )
     ax.set_yticks(y)
     ax.set_yticklabels(labels, fontsize=7.6)
@@ -1002,7 +1002,7 @@ def _plot_all_runs_overview(
             label=f"{lbl} (n={len(sub)})",
         )
     ax.set_xlabel("Constrained 3D Dominated Hypervolume HV₃D (Clean Hits)", fontsize=10)
-    ax.set_ylabel("#Strict Clean Hit Series (ECFP4 < 0.4, consec_rotb ≤ 3)", fontsize=10)
+    ax.set_ylabel("#Clean Hit Series (ECFP4 < 0.4)", fontsize=10)
     ax.set_title(f"A. Pareto vs. WeightedSum Across All {len(df)} Complete Runs", fontsize=11, fontweight="bold")
     ax.legend(loc="upper left", fontsize=8.4)
     ax.grid(True, linestyle="--", alpha=0.35)
@@ -1167,7 +1167,7 @@ def run_preset_flagship(
     silly_ref_path: Path | None = DEFAULT_SILLY_REF_PATH,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Evaluate the 15-arm ``FLAGSHIP_PRESET`` and write TSV, Markdown, and PNG deliverables."""
-    runs_by_name = {p.name: p for p in _helpers.iter_run_dirs(output_root)}
+    runs_by_name = {p.name: p for p in _helpers.iter_run_dirs(output_root, include_archive=True)}
     use_silly = silly_ref_path if (silly_ref_path is not None and silly_ref_path.is_file()) else None
     tasks: list[tuple[int, str, str, str, str, Path, bool, Path | None]] = []
     for idx, (label, run_id, arm_file, group) in enumerate(FLAGSHIP_PRESET):
@@ -1239,7 +1239,7 @@ def run_preset_flagship(
     silly_desc = _silly_ref_description(use_silly) if use_silly is not None else ""
     gate_desc = (
         "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` "
-        "∧ `ECFP4(EGCG) < 0.30` ∧ `consec_rotb ≤ 3` (strict RDKit rotatable-bond tree diameter)"
+        "∧ `ECFP4(EGCG) < 0.30` (`consec_rotb > 3` tracked diagnostically)"
         + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else ".")
         + "\nClass B **True Topological Hops** (`true_hop_*`) additionally require `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (pure 2D similarity, no SMARTS ban on 6,6-benzofused cores)."
     )
@@ -1279,9 +1279,9 @@ def run_preset_flagship(
     return df, flagship_leads
 
 
-def _config_signature(cfg_obj: Config) -> str:
+def _config_signature(cfg_obj: Config, *, minimize: bool = False) -> str:
     """Human-readable canonical configuration signature excluding execution plumbing."""
-    m_tok = "MMFF94s" if cfg_obj.minimize else "ETKDG"
+    m_tok = "MMFF94s" if minimize else "ETKDG"
     q_tok = "+QED" if cfg_obj.include_qed else "noQED"
     return (
         f"{cfg_obj.scheme} {cfg_obj.color_ff} {m_tok} K{cfg_obj.reference_conformers} "
@@ -1309,9 +1309,9 @@ def run_preset_all(
     """Evaluate all complete non-pilot RL runs since ``since``, with pooled Pareto & bootstrap CIs."""
     use_silly = silly_ref_path if (silly_ref_path is not None and silly_ref_path.is_file()) else None
     tasks: list[tuple[int, str, str, str, str, Path, bool, Path | None]] = []
-    run_configs: list[Config] = []
+    run_configs: list[tuple[Config, bool]] = []
 
-    for run_dir in _helpers.iter_run_dirs(output_root):
+    for run_dir in _helpers.iter_run_dirs(output_root, include_archive=True):
         rdate = _helpers.run_date(run_dir.name)
         if not rdate or rdate < since:
             continue
@@ -1329,11 +1329,12 @@ def run_preset_all(
         if int(raw_cfg.get("n_final") or 0) <= PILOT_MAX_N:
             continue
         cfg_obj = Config.from_dict(raw_cfg)
-        sig = _config_signature(cfg_obj)
+        is_min = bool(raw_cfg.get("minimize", False))
+        sig = _config_signature(cfg_obj, minimize=is_min)
         group = "qed_clean" if cfg_obj.include_qed else "no_qed"
         idx = len(tasks)
         tasks.append((idx, sig, run_dir.name, "final_desired_ratio_at_stop.tsv", group, run_dir, include_pains_c, use_silly))
-        run_configs.append(cfg_obj)
+        run_configs.append((cfg_obj, is_min))
 
     n_workers = max(1, workers or min(4, os.cpu_count() or 1))
     if n_workers == 1:
@@ -1345,14 +1346,14 @@ def run_preset_all(
 
     rows: list[dict[str, Any]] = []
     clean_tables: list[pd.DataFrame] = []
-    for (_, summary, _, clean_tbl), cfg_obj in zip(results, run_configs, strict=True):
-        summary["config_sig"] = _config_signature(cfg_obj)
+    for (_, summary, _, clean_tbl), (cfg_obj, is_min) in zip(results, run_configs, strict=True):
+        summary["config_sig"] = _config_signature(cfg_obj, minimize=is_min)
         summary["batch"] = _batch_prefix(str(summary["run_id"]))
         summary["scheme"] = cfg_obj.scheme
         summary["color_ff"] = cfg_obj.color_ff
         summary["include_qed"] = cfg_obj.include_qed
         summary["epsilon"] = cfg_obj.epsilon
-        summary["minimize"] = cfg_obj.minimize
+        summary["minimize"] = is_min
         summary["reference_conformers"] = cfg_obj.reference_conformers
         summary["max_conformers"] = cfg_obj.max_conformers
         summary["alignment_shape_weight"] = cfg_obj.alignment_shape_weight
@@ -1531,7 +1532,7 @@ def run_preset_all(
         f"# Full-Campaign DrugEx RL Scorecard (`n = {len(df)}` Complete Non-Pilot Runs)",
         "",
         "Strict **Clean Hit** & **`#Clean Series`** (`ECFP4 < 0.4` sphere exclusion) gate:",
-        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` ∧ `consec_rotb ≤ 3` (strict RDKit rotatable-bond tree diameter)"
+        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` (`consec_rotb > 3` diagnostic-only)"
         + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else "."),
         "",
         "> **Cross-regime & chromane caveats:** Global `pooled_rank1_hits` / `pooled_mean_rank` pool all runs on their in-run ROCS scale (exact uncensored 3D NDS), whereas `regime_*` pools strictly within identical `(color_ff, minimize, alignment_shape_weight)` regimes. `hv_3d_clean_non_chromane` and `nc_*` columns isolate genuine non-chromane hops from collapsed chromane copies.",
@@ -1579,7 +1580,7 @@ def select_stage1_series(
     *,
     cluster_sim: float = 0.40,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Run clean Stage-1 selection on Gate-0 clean hits: Pareto NDS -> #Circles with full cluster retention.
+    """Run clean Stage-1 selection on Gate-1 clean hits: Pareto NDS -> #Circles with full cluster retention.
 
     Within each ``hop_class`` (``Class_B_True_Hop`` and ``Class_A_Bioisostere``):
     1. Deduplicates by ``Canonical`` (keeping highest ``ROCS`` and merging ``source_runs``).
@@ -1896,7 +1897,7 @@ def select_dual_mode_series(
     mode_a["cluster_member_rank"] = mode_a.groupby("cluster_id").cumcount() + 1
 
     # Mode B: evaluate every member and promote highest-ranked passing member inside each circle
-    rotb_limit = 3 if (filter_profile == "strict_gate0" and max_consec_rotb is None) else max_consec_rotb
+    rotb_limit = max_consec_rotb
     passes = (
         (mode_a["QED"] >= qed_gate)
         & (mode_a["SA_raw"] <= sa_gate)
@@ -2044,11 +2045,11 @@ def run_preset_stage1(
          and deferred Stage-2 (``AiZynthFinder`` + ``molbloom`` + ``Badapple 2.0``).
     """
     use_silly = silly_ref_path if (silly_ref_path is not None and silly_ref_path.is_file()) else None
-    runs_by_name = {p.name: p for p in _helpers.iter_run_dirs(output_root)}
+    runs_by_name = {p.name: p for p in _helpers.iter_run_dirs(output_root, include_archive=True)}
 
     # Discover all complete matched-regime K=4 MMFF94s fdef ε=0.10 +QED runs (PRCD & PRTD).
     matched_dirs: list[tuple[str, Path, dict[str, Any]]] = []
-    for run_dir in _helpers.iter_run_dirs(output_root):
+    for run_dir in _helpers.iter_run_dirs(output_root, include_archive=True):
         rdate = _helpers.run_date(run_dir.name)
         if not rdate or rdate < since:
             continue
@@ -2070,7 +2071,7 @@ def run_preset_stage1(
         if (
             cfg_obj.scheme in ("PRCD", "PRTD")
             and cfg_obj.color_ff == "fdef"
-            and cfg_obj.minimize is True
+            and bool(raw_cfg.get("minimize", False))
             and cfg_obj.reference_conformers == 4
             and math.isclose(cfg_obj.epsilon, 0.1, abs_tol=1e-6)
             and cfg_obj.include_qed is True
@@ -2228,8 +2229,8 @@ def run_preset_stage1(
         "# Stage-1 Clean Post-Processing & Stage-2 Handoff Summary",
         "",
         "## Architecture (Clean Two-Stage Design)",
-        "1. **Gate-0 Fast MedChem Pre-Filter (prevents dirty-center `#Circles` shadowing):**",
-        f"   `Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` ∧ `consec_rotb ≤ 3` ∧ `silly_walks ≤ 10% ({silly_desc})`.",
+        "1. **Gate-1 Fast MedChem Pre-Filter (prevents dirty-center `#Circles` shadowing):**",
+        f"   `Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` ∧ `silly_walks ≤ 10% ({silly_desc})` (`consec_rotb > 3` diagnostic-only).",
         "2. **Topology-Aware EGCG Separation:**",
         "   - **Class B (True Topological Hops):** `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (purely unbiased 2D similarity; 6,6-benzofused cores such as THQX/benzomorpholine are never banned by SMARTS).",
         "   - **Class A (Close EGCG-Graph Analogs):** Clean hits with `MACCS(EGCG) ≥ 0.50` or `GenMurk(EGCG) ≥ 0.55`.",

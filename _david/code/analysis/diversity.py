@@ -578,6 +578,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--force", action="store_true", help="recompute fresh profiles too")
     parser.add_argument("--limit", type=int, default=None, help="profile at most N runs")
+    parser.add_argument(
+        "--include-archive",
+        action="store_true",
+        help="include archived legacy/MMFF94s runs under output/archive/",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     RDLogger.DisableLog("rdApp.*")
@@ -591,7 +596,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 logger.warning("skipping %s: missing %s", resolved, PRIOR_ARM)
     else:
-        runs = [run for run in iter_run_dirs(args.root) if (run / PRIOR_ARM).is_file()]
+        runs = [
+            run
+            for run in iter_run_dirs(args.root, include_archive=args.include_archive)
+            if (run / PRIOR_ARM).is_file()
+        ]
     todo = [run for run in runs if args.force or not profile_is_fresh(run)]
     if args.limit is not None:
         todo = todo[: args.limit]

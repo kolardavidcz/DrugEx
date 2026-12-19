@@ -617,9 +617,21 @@ def analyse(run_dir: Path, *, with_3d: bool = False) -> Path:
     if with_3d and reference.is_file():
         try:
             from _david.code.rl.config import Config
-            from _david.code.rl.conformers import RelaxingConformerGenerator
+            from _david.code.rl.conformers import ETKDGConformerGenerator
 
-            generator = RelaxingConformerGenerator(Config.from_dict(config))
+            cfg_obj = Config.from_dict(config)
+            if config.get("minimize"):
+                from _david.archive.code.mmff94s import RelaxingConformerGenerator
+
+                generator = RelaxingConformerGenerator(
+                    cfg_obj,
+                    minimize=True,
+                    dielectric=float(config.get("dielectric", 78.4)),
+                    dielectric_model=int(config.get("dielectric_model", 1)),
+                    max_iterations=int(config.get("max_iterations", 500)),
+                )
+            else:
+                generator = ETKDGConformerGenerator(cfg_obj)
         except Exception:
             logger.exception("could not rebuild a conformer generator; skipping figure 08")
 

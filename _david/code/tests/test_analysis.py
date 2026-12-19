@@ -525,8 +525,8 @@ class Tier1Scorecard(unittest.TestCase):
         rows = [
             # Dirty high-ROCS PAINS (rhodanine) -> blocked from best_clean, shown with flags in best_desired
             ("O=C1NC(=S)SC1=Cc1ccccc1", 1.55),
-            # Dirty high-ROCS long flexible chain (consec_rotb > 3)
-            ("CCCCCCCC(=O)Nc1ccc2ccccc2c1", 1.50),
+            # High-ROCS clean drug-like amide with consec_rotb=4 -> passes Gate-1 (diagnostic-only!)
+            ("Cc1cc(C(=O)NC(C)COc2cccnc2)no1", 1.50),
             # Clean Class A (full EGCG flavan-gallate skeleton: Murcko=1.0, GenMurk=1.0)
             ("O=C(OC1Cc2ccccc2OC1c1ccccc1)c1ccccc1", 1.45),
             # Clean Class B 6,6-benzofused benzomorpholine (must NOT be excluded by SMARTS)
@@ -559,24 +559,28 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertGreater(mc["pains_ab_pct"], 0.0)
         self.assertGreater(mc["rotb_gt3_pct"], 0.0)
 
-        # Dual-tab contract: best_clean has only Gate-0 clean leads, Class B prioritized ahead of Class A
+        # Dual-tab contract: best_clean has only Gate-1 clean leads, Class B prioritized ahead of Class A
         clean = res["best_clean"]
         raw = res["best_desired"]
-        self.assertGreaterEqual(len(clean), 4)
+        self.assertGreaterEqual(len(clean), 5)
         self.assertTrue(all(c["clean"] for c in clean))
         self.assertTrue(all(c["sa"] > 1.2 for c in clean))
-        self.assertEqual(clean[0]["smiles"], can[3])  # 6,6-benzofused THQX stays Class B!
-        self.assertEqual(clean[0]["hop_class"], "B")
+        self.assertEqual(clean[0]["smiles"], can[1])  # consec_rotb > 3 is diagnostic-only (not hard-excluded!)
+        self.assertEqual(clean[1]["smiles"], can[3])  # 6,6-benzofused THQX stays Class B!
+        self.assertEqual(clean[1]["hop_class"], "B")
         self.assertEqual(clean[-1]["smiles"], can[2])  # full EGCG skeleton stays Class A
         self.assertEqual(clean[-1]["hop_class"], "A")
         # Duplicate GenMurcko analog (row 5) must be excluded from best_clean by triple distinctness
         clean_smiles = {c["smiles"] for c in clean}
+        self.assertNotIn(can[0], clean_smiles)  # PAINS rhodanine still blocked from best_clean
         self.assertIn(can[4], clean_smiles)
         self.assertNotIn(can[5], clean_smiles)
-        # Raw tab retains top dirty molecules with explicit filter-failure flags
+        # Raw tab retains top dirty molecules with explicit filter-failure flags (and diagnostic RotB=4)
         self.assertEqual(raw[0]["smiles"], can[0])
         self.assertTrue(any(f in raw[0]["flags"] for f in ("PAINS", "BRENK")))
-        self.assertIn(can[1], {m["smiles"] for m in raw})
+        raw_by_smi = {m["smiles"]: m for m in raw}
+        self.assertIn(can[1], raw_by_smi)
+        self.assertIn("RotB=4", raw_by_smi[can[1]]["flags"])
 
         # Meaningful scaffolds: excludes single-ring cores (rings < 2) and aggregates multi-hit series
         scafs = res["scaffolds_top"]

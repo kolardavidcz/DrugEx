@@ -1,9 +1,9 @@
 """Common physical 3D cross-model evaluator: ``python -m _david.code.analysis.cross_eval``.
 
 Re-scores top distinct lead molecules across runs on a single shared 3D ruler:
-``MMFF94s-minimized ETKDGv3`` conformers (``C=20``) aligned against the relaxed
-``K=4`` EGCG reference bank with ``fdef`` pharmacophore features and standard
-``1:1`` ``TanimotoCombo`` (``shape_weight=1, color_weight=1, alpha=beta=1``).
+pure ``ETKDGv3`` conformers (``C=20``) aligned against the greedy-RMSD ``K=4``
+EGCG reference bank with ``fdef`` pharmacophore features and standard ``1:1``
+``TanimotoCombo`` (``shape_weight=1, color_weight=1, alpha=beta=1``).
 
 Comparing native training ROCS against this common physical ruler exposes scoring-function
 inflation (e.g., unminimized conformer geometry or asymmetric Tversky/colour-weighted
@@ -32,18 +32,18 @@ import pandas as pd
 from rdkit import Chem
 
 from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.conformers import RelaxingConformerGenerator, build_reference
+from _david.code.rl.conformers import ETKDGConformerGenerator, build_reference
 from _david.code.rl.parallel import read_sdf
 from _david.code.rl.provenance import atomic_write_text
 from _david.code.rl.rocs import ComboROCSScorer
 
 logger = logging.getLogger(__name__)
 
-RULER_SPEC = "MMFF94s_K4_C20_fdef_TanimotoCombo_1to1"
+RULER_SPEC = "ETKDGv3_K4_C20_fdef_TanimotoCombo_1to1"
 DEFAULT_SCAN_PATH = PROJECT_ROOT / "_david" / "results" / "run_audit" / "collapse_scan.json"
 DEFAULT_OUT_DIR = PROJECT_ROOT / "_david" / "results" / "run_audit"
 DEFAULT_REF_SDF = (
-    PROJECT_ROOT / "_david" / "data" / "cache" / "references" / "common_3d_ruler_egcg_k4_m1.sdf"
+    PROJECT_ROOT / "_david" / "data" / "cache" / "references" / "common_3d_ruler_egcg_k4_etkdg.sdf"
 )
 FLUSH_CHUNK = 48
 
@@ -216,7 +216,6 @@ def make_physical_scorer(
 ) -> tuple[Callable[[list[str]], dict[str, tuple[float, float, float]]], Callable[[], None]]:
     """Build a reusable physical 3D scorer and its cleanup callback."""
     cfg = Config(
-        minimize=True,
         reference_conformers=4,
         max_conformers=20,
         color_ff="fdef",
@@ -230,7 +229,7 @@ def make_physical_scorer(
     )
     refs = _load_or_build_reference(cfg, ref_sdf)
     scorer = ComboROCSScorer(
-        conformer_generator=RelaxingConformerGenerator(cfg),
+        conformer_generator=ETKDGConformerGenerator(cfg),
         references=refs,
         score_type="TanimotoCombo",
         color_ff="fdef",

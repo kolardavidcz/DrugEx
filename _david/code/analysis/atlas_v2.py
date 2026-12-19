@@ -483,9 +483,10 @@ def tree_payload(
     scan: dict[str, Any],
     *,
     cross_eval_dir: Path | None = None,
+    include_archive: bool = False,
 ) -> dict[str, Any]:
     """Assemble the complete JSON payload embedded in ``collapse_tree_atlas.html``."""
-    run_dirs = _dedup_run_dirs(iter_run_dirs(OUTPUT_ROOT))
+    run_dirs = _dedup_run_dirs(iter_run_dirs(OUTPUT_ROOT, include_archive=include_archive))
     ce_dir = cross_eval_dir if cross_eval_dir is not None else (PROJECT_ROOT / "_david" / "results" / "run_audit")
     run_3d_map, mol_3d_map, ruler_spec = _load_cross_eval(ce_dir)
 
@@ -651,12 +652,18 @@ def render(payload: dict[str, Any], out: Path) -> None:
     logger.info("wrote %s (%.1f MB, %d SVGs)", out, out.stat().st_size / 1e6, len(svgs))
 
 
-def _scan_is_stale(scan_path: Path, output_root: Path) -> bool:
-    """Return True if ``scan_path`` is missing or older than any run ``manifest.json``."""
+def _scan_is_stale(scan_path: Path, output_root: Path, *, include_archive: bool = False) -> bool:
+    """Return True if ``scan_path`` is missing, mismatched on archive flag, or older than a run."""
     if not scan_path.is_file():
         return True
+    try:
+        cached = json.loads(scan_path.read_text(encoding="utf-8"))
+        if bool(cached.get("include_archive", False)) != bool(include_archive):
+            return True
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return True
     scan_mtime = scan_path.stat().st_mtime_ns
-    for run_dir in iter_run_dirs(output_root):
+    for run_dir in iter_run_dirs(output_root, include_archive=include_archive):
         manifest = run_dir / "manifest.json"
         if manifest.is_file() and manifest.stat().st_mtime_ns > scan_mtime:
             return True
@@ -682,17 +689,30 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="force a collapse rescan before rendering (automatic when newer runs exist)",
     )
+    parser.add_argument(
+        "--include-archive",
+        action="store_true",
+        help="include archived legacy/MMFF94s runs in scan and Atlas",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     run_audit_dir = PROJECT_ROOT / "_david" / "results" / "run_audit"
     scan_path = args.scan or run_audit_dir / "collapse_scan.json"
-    if args.rescan or not scan_path.is_file() or (args.scan is None and _scan_is_stale(scan_path, OUTPUT_ROOT)):
-        scan_build([OUTPUT_ROOT], out=scan_path.parent)
+    if (
+        args.rescan
+        or not scan_path.is_file()
+        or (
+            args.scan is None
+            and _scan_is_stale(scan_path, OUTPUT_ROOT, include_archive=args.include_archive)
+        )
+    ):
+        scan_build([OUTPUT_ROOT], out=scan_path.parent, include_archive=args.include_archive)
     scan = json.loads(scan_path.read_text(encoding="utf-8"))
 
     out = args.out or run_audit_dir / "collapse_tree_atlas.html"
-    render(tree_payload(scan, cross_eval_dir=scan_path.parent), out)
+    use_archive = bool(args.include_archive or scan.get("include_archive", False))
+    render(tree_payload(scan, cross_eval_dir=scan_path.parent, include_archive=use_archive), out)
     print(f"tree atlas: {out}")
     return 0
 

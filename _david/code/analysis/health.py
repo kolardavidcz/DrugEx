@@ -471,9 +471,10 @@ def check_health(
     since: str | None = None,
     fix_reports: bool = False,
     use_cache: bool = True,
+    include_archive: bool = False,
 ) -> dict[str, Any]:
     """Audit every run under ``root``, optionally repair reports, and write MD/TSV reports."""
-    runs = iter_run_dirs(root)
+    runs = iter_run_dirs(root, include_archive=include_archive)
     if since:
         runs = [r for r in runs if (run_date(r.name) or "") >= since]
 
@@ -646,6 +647,11 @@ def main(argv: list[str] | None = None) -> int:
         help="locally re-run analysis/figures for runs missing figures or report.md",
     )
     parser.add_argument("--no-cache", action="store_true", help="bypass cache_stats/health.json")
+    parser.add_argument(
+        "--include-archive",
+        action="store_true",
+        help="include archived legacy/MMFF94s runs under output/archive/",
+    )
     parser.add_argument("--json", action="store_true", help="print JSON summary to stdout")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -656,6 +662,7 @@ def main(argv: list[str] | None = None) -> int:
         since=args.since,
         fix_reports=args.fix_reports,
         use_cache=not args.no_cache,
+        include_archive=args.include_archive,
     )
     if args.json:
         print(json.dumps(payload, indent=2))

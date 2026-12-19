@@ -519,7 +519,8 @@
       <input class="search-box" id="search" placeholder="search run ID, scheme…">
       <button type="button" class="btn sm active" id="btn-slice-cleanconc" title="All full-scale runs incl. collapsed &amp; unlearned (excludes pilot &amp; incomplete); click to narrow to Clean + Conc only">Clean + Col</button>
       <button type="button" class="btn sm" id="btn-slice-fdef" title="color_ff = fdef">fdef</button>
-      <button type="button" class="btn sm" id="btn-slice-opt" title="minimize = true (MMFF94s)">opt</button>
+      <button type="button" class="btn sm" id="btn-slice-raw" title="minimize = false (pure ETKDGv3)">raw</button>
+      <button type="button" class="btn sm" id="btn-slice-opt" title="minimize = true (archived MMFF94s)">opt</button>
       <button type="button" class="btn sm" id="btn-slice-k4" title="reference_conformers = 4">K=4</button>
       <button type="button" class="btn sm" id="btn-slice-c20" title="max_conformers = 20">C=20</button>
       <select id="slice-rocs-weights" class="filter-pill-select" title="Filter by ROCS TanimotoCombo / Tversky C:S weights">
@@ -618,7 +619,7 @@
             <option value="max_conformers">Max Conformers C</option>
             <option value="dissim">2D Dissim · β</option>
             <option value="clean_true_hop_circles">Cont: #Clean Hop Circ@0.30</option>
-            <option value="clean_pct">Cont: Gate-0 Clean %</option>
+            <option value="clean_pct">Cont: Gate-1 Clean %</option>
             <option value="true_hop_pct">Cont: Class-B Hop %</option>
             <option value="common_rocs_mean">Cont: Common 3D ROCS</option>
             <option value="rocs_inflation_gap">Cont: 3D Inflation Gap</option>
@@ -632,7 +633,7 @@
             <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (Murcko)</option>
             <option value="rocs">ROCS Median</option>
             <option value="clean_true_hop_circles">#Clean Hop Circ@0.30</option>
-            <option value="clean_pct">Gate-0 Clean %</option>
+            <option value="clean_pct">Gate-1 Clean %</option>
             <option value="common_rocs_mean">Common 3D ROCS</option>
             <option value="uniform">Uniform</option>
           </select>
@@ -690,7 +691,7 @@
           <option value="desired">Desired Ratio (stop)</option>
           <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
           <option value="common_rocs_mean">Common 3D ROCS (Top-10 Mean)</option>
-          <option value="clean_pct">Gate-0 MedChem Clean %</option>
+          <option value="clean_pct">Gate-1 MedChem Clean %</option>
         </select>
       </label>
     </div>
@@ -709,7 +710,7 @@
           <option value="desired">Stop Desired Ratio</option>
           <option value="unique">Stop Uniqueness Ratio</option>
           <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
-          <option value="clean_pct">Gate-0 MedChem Clean %</option>
+          <option value="clean_pct">Gate-1 MedChem Clean %</option>
           <option value="true_hop_pct">Class-B True-Hop %</option>
           <option value="egcg_clone_pct">EGCG-Lineage Clone % (lower better)</option>
           <option value="common_rocs_mean">Common Physical 3D ROCS</option>
@@ -1321,6 +1322,7 @@ function syncSliceButtons() {
     && !state.verdictsOn.has('pilot') && !state.verdictsOn.has('incomplete');
   tog('btn-slice-cleanconc', isFullJudged);
   tog('btn-slice-fdef', state.paramFilters.color_ff === 'fdef');
+  tog('btn-slice-raw', state.paramFilters.minimize === 'false');
   tog('btn-slice-opt', state.paramFilters.minimize === 'true');
   tog('btn-slice-k4', state.paramFilters.reference_conformers === '4');
   tog('btn-slice-c20', state.paramFilters.max_conformers === '20');
@@ -2154,7 +2156,7 @@ const MAP_FIELDS = {
     get: r => MEDCHEM(r).clean_meaningful_scaffolds, dir: 'max', includeZero: true, prec: 0,
   },
   clean_pct: {
-    group: 'MedChem, Hopping & Common 3D', label: 'Gate-0 Clean % of Desired', short: 'clean%',
+    group: 'MedChem, Hopping & Common 3D', label: 'Gate-1 Clean % of Desired', short: 'clean%',
     get: r => MEDCHEM(r).clean_pct, fixed: [0, 100], dir: 'max', prec: 1,
   },
   true_hop_pct: {
@@ -2370,7 +2372,7 @@ const MAP_PRESETS = {
   hop_quality_2d: {
     mode: '2d', x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', z: 'clean_pct',
     color: 'reward', shape: 'family', size: 'clean_pct', pair: 'none', refs: true, grayDom: false,
-    desc: '2D Clean Class-B true-hop circles vs peak true-hop ROCS (size = Gate-0 Clean %)',
+    desc: '2D Clean Class-B true-hop circles vs peak true-hop ROCS (size = Gate-1 Clean %)',
   },
   main_3d_rocs: {
     mode: '3d', x: 'desired', y: 'rocs', z: 'circles_desired',
@@ -2390,7 +2392,7 @@ const MAP_PRESETS = {
   hop_quality: {
     mode: '3d', x: 'clean_pct', y: 'true_hop_rocs_max', z: 'clean_true_hop_circles',
     color: 'reward', shape: 'minimize', size: 'clean_pct', pair: 'none', refs: true, grayDom: false,
-    desc: '3D True-Hop Pareto: Gate-0 Clean % (X) × Peak Hop ROCS (Y) × #Clean Hop Circles (Z)',
+    desc: '3D True-Hop Pareto: Gate-1 Clean % (X) × Peak Hop ROCS (Y) × #Clean Hop Circles (Z)',
   },
   common_vs_native: {
     mode: '2d', x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_circles',
@@ -2400,7 +2402,7 @@ const MAP_PRESETS = {
   clean_vs_yield: {
     mode: '2d', x: 'desired', y: 'clean_pct', z: 'clean_meaningful_scaffolds',
     color: 'include_qed', shape: 'family', size: 'clean_true_hop_circles', pair: 'none', refs: true, grayDom: false,
-    desc: 'Stop desired yield vs Gate-0 MedChem clean % (+QED vs SA+ROCS)',
+    desc: 'Stop desired yield vs Gate-1 MedChem clean % (+QED vs SA+ROCS)',
   },
   clones_vs_hops: {
     mode: '2d', x: 'egcg_clone_pct', y: 'true_hop_pct', z: 'true_hop_rocs_max',
@@ -3700,7 +3702,7 @@ function renderBestModelsShortlist() {
       <div class="m-kpis">
         <div class="m-kpi"><span>${esc(crit.label.split(' ')[0])}</span><b>${esc(crit.fmt(score))}</b></div>
         <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_circles ?? '—'}</b></div>
-        <div class="m-kpi"><span>Gate-0 / B</span><b>${mc.clean_pct != null ? num(mc.clean_pct, 0) + '%' : '—'} / ${mc.true_hop_pct != null ? num(mc.true_hop_pct, 0) + '%' : '—'}</b></div>
+        <div class="m-kpi"><span>Gate-1 / B</span><b>${mc.clean_pct != null ? num(mc.clean_pct, 0) + '%' : '—'} / ${mc.true_hop_pct != null ? num(mc.true_hop_pct, 0) + '%' : '—'}</b></div>
         <div class="m-kpi"><span>ROCS / Des</span><b>${num(s.rocs_median, 2)} / ${num(s.desired_ratio, 2)}</b></div>
       </div>
       ${leadSvg ? `<div class="mol-lead">${leadSvg}<div style="font-size:10px;color:var(--text-muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${lead.hop_class ? `<span class="hop-badge hop-${lead.hop_class.toLowerCase()}">Class ${esc(lead.hop_class)}</span> ` : ''}ROCS <b>${num(lead.rocs, 3)}</b>${lead.qed != null ? ` · QED ${num(lead.qed, 2)}` : ''}${lead.sa != null ? ` · SA ${num(lead.sa, 2)}` : ''}</div></div>` : ''}
@@ -3742,12 +3744,12 @@ const MEETING_PAGES = [
     points: [
       '<b>Why 3D shines here (<code>Desired × Uniqueness × Z:#Circles</code>, colored by QED):</b> In 2D (<code>Desired × Uniqueness</code>), a run with <code>unique=0.90</code> looks healthy even if all molecules are methyl/ethyl variants of one core. Putting <code>#Circles</code> on vertical <b>Z</b> exposes hidden series concentration immediately.',
       '<b>Honest apples-to-oranges note on Desired Ratio:</b> <code>SA+ROCS</code> has 2 thresholds whereas <code>+QED</code> has 3, so <code>SA+ROCS</code> scores slightly higher raw <code>Desired</code> and <code>ROCS</code> (+0.04) simply by having one fewer constraint.',
-      '<b>MedChem Filters &amp; Non-Circular Proof for <code>+QED</code>:</b> Current Atlas <code>Gate-0 Clean</code> checks <code>QED ≥ 0.50</code>, <code>SA ≤ 3.74</code>, <code>¬PAINS_AB</code>, <code>¬BRENK</code>, and <code>consec_rotb ≤ 3</code> (note: our filter audit proved <code>consec_rotb ≤ 3</code> should be diagnostic-only). Crucially, <code>+QED</code> still wins on <b>completely independent pharma filters</b> (zero QED gate): <code>PAINS_AB</code> <b>14.2% → 2.5%</b>, Novartis <code>NIBR</code> <b>9.8% → 1.1%</b> (9× lower), Eli Lilly Demerits <b>33.4% → 11.0%</b> (3× lower), and more surviving <code>!PAINS_AB ∧ !Glaxo ∧ !NIBR</code> circles (<b>982</b> vs <b>849</b>).',
+      '<b>MedChem Filters &amp; Non-Circular Proof for <code>+QED</code>:</b> v9 Atlas <code>Gate-1 Clean</code> checks <code>QED ≥ 0.50</code>, <code>SA ≤ 3.74</code>, <code>¬PAINS_AB</code>, and <code>¬BRENK</code> (<code>consec_rotb &gt; 3</code> is tracked diagnostically, not hard-excluded). Crucially, <code>+QED</code> still wins on <b>completely independent pharma filters</b> (zero QED gate): <code>PAINS_AB</code> <b>14.2% → 2.5%</b>, Novartis <code>NIBR</code> <b>9.8% → 1.1%</b> (9× lower), Eli Lilly Demerits <b>33.4% → 11.0%</b> (3× lower), and more surviving <code>!PAINS_AB ∧ !Glaxo ∧ !NIBR</code> circles (<b>982</b> vs <b>849</b>).',
       '<b>Unbiased Class A vs Class B Hops (v8):</b> Pure 2D EGCG scaffold distance (<code>Murcko Tc ≥ 0.50</code> or <code>GenMurk Tc ≥ 0.70</code> → Class A; no 6,6-benzofused SMARTS ban, preserving Brancale THQX/benzomorpholine scaffolds).',
     ],
     actions: [
       { label: '🧊 3D Big Picture: Desired × Uniqueness × Z:#Circles (Color: QED)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_3d_des_uniq_circ' } },
-      { label: '🧪 2D MedChem: Gate-0 Clean % vs Yield (+QED vs SA+ROCS)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'clean_vs_yield' } },
+      { label: '🧪 2D MedChem: Gate-1 Clean % vs Yield (+QED vs SA+ROCS)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'clean_vs_yield' } },
       { label: '📊 2D: #Circles × ROCS (Color: QED)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_2d_rocs_qed' } },
       { label: '🌫️ Gray 2D: Pareto Focus (#Circles × ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'tradeoff_2d_gray' } },
       { label: '📊 2D: True-Hop Pareto (#CleanHop × Hop ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'hop_quality_2d' } },
@@ -3782,7 +3784,7 @@ const MEETING_PAGES = [
         { label: '#Circles', num: true, render: x => x.circ != null ? Math.round(x.circ) : '—' },
         { label: 'PAINS_AB %', num: true, render: x => `<b>${num(x.pains, 1)}%</b>` },
         { label: 'BRENK %', num: true, render: x => `${num(x.brenk, 1)}%` },
-        { label: 'Gate-0 Clean %', num: true, render: x => `<b>${num(x.cleanPct, 1)}%</b>` },
+        { label: 'Gate-1 Clean %', num: true, render: x => `<b>${num(x.cleanPct, 1)}%</b>` },
         { label: '#CleanHop', num: true, render: x => `<b>${x.cleanHop != null ? Math.round(x.cleanHop) : '—'}</b>` },
       ]);
     },
@@ -3954,7 +3956,7 @@ const MEETING_PAGES = [
       return `<div class="shortlist-grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr));">${cards}</div>
         <div class="meeting-decisions">
           <div class="meeting-decision-item"><b>Decision 1 — Lock production ensemble &amp; stop grid search?</b> Run 3–5 replicate seeds on <code>PRTD(mean) ε=0.15</code> + <code>PRCD ε=0.10/0.15 murcko_ecfp4</code> (<code>β=0.0</code>) and freeze hyperparameter tuning?</div>
-          <div class="meeting-decision-item"><b>Decision 2 — Final MedChem Gate-0 definition:</b> Confirm removing <code>consec_rotb ≤ 3</code> as a hard gate (diagnostic-only) and choosing strict <code>¬PAINS_AB ∧ ¬BRENK</code> vs non-circular <code>¬PAINS_AB ∧ ¬Glaxo ∧ ¬NIBR</code>.</div>
+          <div class="meeting-decision-item"><b>Decision 2 — Final MedChem Gate-1 definition (v9):</b> <code>consec_rotb &gt; 3</code> is now diagnostic-only; confirm keeping strict <code>¬PAINS_AB ∧ ¬BRENK</code> vs non-circular <code>¬PAINS_AB ∧ ¬Glaxo ∧ ¬NIBR</code>.</div>
           <div class="meeting-decision-item"><b>Decision 3 — Final candidate deliverable:</b> How many diverse Class-B scaffold series (e.g. 10–30 leads as SDF + 3D EGCG overlays + MedChem/SA cards) should we prepare for the Results chapter and Prof. Brancale?</div>
         </div>`;
     },
@@ -4446,7 +4448,7 @@ function renderLeadCard(m, idx, { isRaw = false } = {}) {
   const flagsHtml = isRaw
     ? ((m.flags && m.flags.length)
         ? m.flags.map(f => `<span class="flag-pill">${esc(f)}</span>`).join(' ')
-        : '<span class="clean-ok-pill">Gate-0 Clean</span>')
+        : '<span class="clean-ok-pill">Gate-1 Clean</span>')
     : '';
   const wlHtml = (m.nearest_active_id && m.nearest_active_sim != null && m.nearest_active_sim >= 0.36)
     ? `<span class="wl-pill" title="Nearest held-out wet-lab NMNAT2 active (retrospective only; ≥ prior p99=0.36)">NMNAT2 ${esc(m.nearest_active_id)} Tc=${num(m.nearest_active_sim, 2)}</span>`
@@ -4795,7 +4797,7 @@ function updateCompareResult() {
     ['Include QED', esc((ra.axes||{}).include_qed), esc((rb.axes||{}).include_qed), (ra.axes||{}).include_qed !== (rb.axes||{}).include_qed],
     ['Stop Desired Ratio', num(sa.desired_ratio), num(sb.desired_ratio), Math.abs((sa.desired_ratio||0) - (sb.desired_ratio||0)) > 0.05, num((sa.desired_ratio||0) - (sb.desired_ratio||0))],
     ['Stop Unique Ratio', num(sa.unique_ratio), num(sb.unique_ratio), Math.abs((sa.unique_ratio||0) - (sb.unique_ratio||0)) > 0.05, num((sa.unique_ratio||0) - (sb.unique_ratio||0))],
-    ['Gate-0 Clean %', mca.clean_pct != null ? `${num(mca.clean_pct, 1)}%` : '—', mcb.clean_pct != null ? `${num(mcb.clean_pct, 1)}%` : '—', mca.clean_pct !== mcb.clean_pct, (mca.clean_pct != null && mcb.clean_pct != null) ? `${num(mca.clean_pct - mcb.clean_pct, 1)}%` : '—'],
+    ['Gate-1 Clean %', mca.clean_pct != null ? `${num(mca.clean_pct, 1)}%` : '—', mcb.clean_pct != null ? `${num(mcb.clean_pct, 1)}%` : '—', mca.clean_pct !== mcb.clean_pct, (mca.clean_pct != null && mcb.clean_pct != null) ? `${num(mca.clean_pct - mcb.clean_pct, 1)}%` : '—'],
     ['Class B True-Hop %', mca.true_hop_pct != null ? `${num(mca.true_hop_pct, 1)}%` : '—', mcb.true_hop_pct != null ? `${num(mcb.true_hop_pct, 1)}%` : '—', mca.true_hop_pct !== mcb.true_hop_pct, (mca.true_hop_pct != null && mcb.true_hop_pct != null) ? `${num(mca.true_hop_pct - mcb.true_hop_pct, 1)}%` : '—'],
     ['#Clean True-Hop Circles@0.30', mca.clean_true_hop_circles ?? '—', mcb.clean_true_hop_circles ?? '—', mca.clean_true_hop_circles !== mcb.clean_true_hop_circles, (mca.clean_true_hop_circles != null && mcb.clean_true_hop_circles != null) ? (mca.clean_true_hop_circles - mcb.clean_true_hop_circles) : '—'],
     ['#Clean Meaningful Scaffolds (≥2r)', mca.clean_meaningful_scaffolds ?? '—', mcb.clean_meaningful_scaffolds ?? '—', mca.clean_meaningful_scaffolds !== mcb.clean_meaningful_scaffolds, (mca.clean_meaningful_scaffolds != null && mcb.clean_meaningful_scaffolds != null) ? (mca.clean_meaningful_scaffolds - mcb.clean_meaningful_scaffolds) : '—'],
@@ -5270,7 +5272,7 @@ function showRunModal(r) {
   const pFilt = Math.max(0, 100 - pB - pA);
 
   const funnelHtml = nDes > 0 ? `
-    <h3>MedChem &amp; Scaffold-Hopping Quality Funnel <small class="dim">Gate-0: QED ≥ 0.50 · SA ≤ 3.74 · ¬PAINS-AB · ¬BRENK · consec_rotb ≤ 3</small></h3>
+    <h3>MedChem &amp; Scaffold-Hopping Quality Funnel <small class="dim">Gate-1 (v9): QED ≥ 0.50 · SA ≤ 3.74 · ¬PAINS-AB · ¬BRENK · RotB &gt; 3 diagnostic-only</small></h3>
     <div class="funnel-bar" title="Clean Class B: ${pB.toFixed(1)}% · Clean Class A: ${pA.toFixed(1)}% · Filtered out: ${pFilt.toFixed(1)}%">
       <span style="width:${pB.toFixed(2)}%;background:#10b981;"></span>
       <span style="width:${pA.toFixed(2)}%;background:#f59e0b;"></span>
@@ -5279,11 +5281,11 @@ function showRunModal(r) {
     <div class="funnel-legend">
       <span><b style="color:#059669;">● Clean Class B (True Hop):</b> ${(mc.true_hop_count ?? 0).toLocaleString()} (${num(mc.true_hop_pct, 1)}%)</span>
       <span><b style="color:#d97706;">● Clean Class A (EGCG-lin):</b> ${(mc.class_a_count ?? 0).toLocaleString()} (${num(pA, 1)}%)</span>
-      <span><b style="color:var(--text-soft);">● Filtered by Gate-0:</b> ${Math.max(0, nDes - (mc.clean_count || 0)).toLocaleString()} (${num(pFilt, 1)}%)</span>
+      <span><b style="color:var(--text-soft);">● Filtered by Gate-1:</b> ${Math.max(0, nDes - (mc.clean_count || 0)).toLocaleString()} (${num(pFilt, 1)}%)</span>
     </div>
     <div class="kv">
       <div><span>Unique Desired</span><b>${nDes.toLocaleString()}</b></div>
-      <div><span>Gate-0 Clean</span><b>${(mc.clean_count ?? 0).toLocaleString()} <small>(${num(mc.clean_pct, 1)}%)</small></b></div>
+      <div><span>Gate-1 Clean</span><b>${(mc.clean_count ?? 0).toLocaleString()} <small>(${num(mc.clean_pct, 1)}%)</small></b></div>
       <div><span>#Clean Hop Circ@0.30</span><b>${(mc.clean_true_hop_circles ?? 0).toLocaleString()}</b></div>
       <div><span>#Meaningful Scafs</span><b>${(mc.clean_meaningful_scaffolds ?? 0).toLocaleString()}</b></div>
       <div><span>EGCG-Lineage %</span><b>${num(mc.egcg_clone_pct, 1)}%</b></div>
@@ -5389,7 +5391,7 @@ function showRunModal(r) {
         <div role="tabpanel" id="panel-clean-leads" aria-labelledby="tab-clean-leads"${cleanMols.length ? '' : ' hidden="until-found"'}>
           <div class="tabpanel-inner">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
-              <small style="color:var(--text-muted);">Gate-0 clean · Class B true hops first · triple-distinct (ECFP4 Tc &lt; 0.30, Murcko Tc &lt; 0.40, unique GenMurcko) · ranked by ROCS</small>
+              <small style="color:var(--text-muted);">Gate-1 clean · Class B true hops first · triple-distinct (ECFP4 Tc &lt; 0.30, Murcko Tc &lt; 0.40, unique GenMurcko) · ranked by ROCS</small>
               <div style="display:flex;gap:6px;">
                 <button type="button" class="btn sm" onclick="copyAllSmiles('${esc(r.run_id)}','clean')">📋 Copy Clean SMILES</button>
                 <button type="button" class="btn sm" onclick="downloadSmilesTsv('${esc(r.run_id)}','clean')">⬇ Clean TSV</button>
@@ -5397,7 +5399,7 @@ function showRunModal(r) {
             </div>
             ${cleanMols.length
               ? `<div class="mols">${cleanMols.map((m, idx) => renderLeadCard(m, idx, { isRaw: false })).join('')}</div>`
-              : '<p class="dim">No desired molecules passed Gate-0 MedChem filters. Inspect the Raw Diverse Desired tab to evaluate unfiltered generator diversity.</p>'}
+              : '<p class="dim">No desired molecules passed Gate-1 MedChem filters. Inspect the Raw Diverse Desired tab to evaluate unfiltered generator diversity.</p>'}
           </div>
         </div>
         <div role="tabpanel" id="panel-raw-leads" aria-labelledby="tab-raw-leads"${cleanMols.length ? ' hidden="until-found"' : ''}>
@@ -5622,6 +5624,7 @@ function setupEvents() {
     };
   };
   bindParamSlice('btn-slice-fdef', 'color_ff', 'fdef');
+  bindParamSlice('btn-slice-raw', 'minimize', 'false');
   bindParamSlice('btn-slice-opt', 'minimize', 'true');
   bindParamSlice('btn-slice-k4', 'reference_conformers', '4');
   bindParamSlice('btn-slice-c20', 'max_conformers', '20');
