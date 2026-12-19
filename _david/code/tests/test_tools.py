@@ -14,6 +14,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from _david.code.rl.config import PROJECT_ROOT
+from _david.code.rl.provenance import iter_run_dirs
 from _david.code.tools.metacentrum import job as job_module
 from _david.code.tools.metacentrum import submit as submit_module
 
@@ -69,6 +70,8 @@ class NestedLayoutAndPullTests(unittest.TestCase):
             new_runs = out_root / "new_runs"
             done_rl = out_root / "QED" / "PRCD" / "20261114_0100_dp_done"
             _make_run(done_rl, state="complete", with_stop=True)
+            archived_rl = out_root / "archive" / "MMFF94s" / "20261114_0100_dp_arch"
+            _make_run(archived_rl, state="complete", with_stop=True)
             study_done = studies_root / "conformer" / "20261204_0212_conforge_ablation_v1"
             study_done.mkdir(parents=True)
             (study_done / "summary.json").write_text("{}")
@@ -79,6 +82,14 @@ class NestedLayoutAndPullTests(unittest.TestCase):
             stale_empty = new_runs / "20261111_0000_ghost" / "models"
             stale_empty.mkdir(parents=True)
 
+            # Default discovery excludes archive/; explicit include_archive=True finds it.
+            self.assertEqual([p.name for p in iter_run_dirs(out_root)], ["20261114_0100_dp_done"])
+            self.assertEqual(
+                [p.name for p in iter_run_dirs(out_root, include_archive=True)],
+                ["20261114_0100_dp_arch", "20261114_0100_dp_done"],
+            )
+            self.assertEqual(job_module.THREAD_ENV["DRUGEX_SCORE_MOL_TIMEOUT"], "600")
+
             skipped = submit_module._organized_complete_runs(
                 out_root, new_runs, studies_root=studies_root
             )
@@ -87,6 +98,7 @@ class NestedLayoutAndPullTests(unittest.TestCase):
                 [
                     "20261111_0358_probe_fix",
                     "20261112_0139_smoke_ws_opt",
+                    "20261114_0100_dp_arch",
                     "20261114_0100_dp_done",
                     "20261204_0212_conforge_ablation_v1",
                 ],

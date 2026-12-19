@@ -340,7 +340,7 @@ def _organized_complete_runs(
 ) -> list[str]:
     """Run names already organized locally (or listed in ``.pull_ignore``) to skip on ``pull``."""
     skip: set[str] = _pull_ignore_runs(output_root)
-    for run_dir in iter_run_dirs(output_root):
+    for run_dir in iter_run_dirs(output_root, include_archive=True):
         if new_runs_dir == run_dir or new_runs_dir in run_dir.parents:
             continue
         if not (run_dir / f"final_{STOP_ARM}.tsv").is_file():
