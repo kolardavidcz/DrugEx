@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -242,12 +244,16 @@ class SignalHandlingTests(unittest.TestCase):
                 def wait(self):
                     return 1
 
+            err_buf = io.StringIO()
             with (
                 patch.dict(os.environ, env, clear=True),
                 patch.object(job_module.subprocess, "Popen", return_value=_FailingProc()),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(err_buf),
             ):
                 rc = job_module.main(["--release", str(release)])
             self.assertEqual(rc, 1)
+            self.assertIn("FAILED (1)", err_buf.getvalue())
 
     def test_job_main_runs_post_analysis_on_success_and_stays_nonfatal_on_post_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -306,15 +312,19 @@ class SignalHandlingTests(unittest.TestCase):
                     return _Proc(1)  # simulate non-fatal post-run failure
                 return _Proc(0)
 
+            err_buf = io.StringIO()
             with (
                 patch.dict(os.environ, env, clear=True),
                 patch.object(job_module.subprocess, "Popen", side_effect=_fake_popen),
                 patch.object(job_module, "clean_scratch", lambda _s: None),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(err_buf),
             ):
                 rc = job_module.main(["--release", str(release)])
 
             self.assertEqual(rc, 0)
             self.assertEqual(len(seen), 3)
+            self.assertIn("POST-RUN WARNING (1)", err_buf.getvalue())
             self.assertIn("_david.code.rl.run", seen[0])
             self.assertEqual(seen[1][-2:], ["_david.code.analysis", str(scratch_run)])
             self.assertEqual(

@@ -82,10 +82,11 @@ class Config:
     sa_reward_zero: float = 5.0  # raw SA >= this maps to desirability 0.0
     sa_reward_one: float = 3.0  # raw SA <= this maps to desirability 1.0
     fixed_thresholds: tuple[float, ...] = ()  # explicit thresholds overriding percentile calibration
-    threshold_percentile: float = 85.0  # prior percentile used to calibrate ROCS threshold
-    threshold_from_reference: tuple[str, ...] = ("SA", "QED")  # objectives calibrated to reference
+    threshold_percentile: float = 90.0  # prior percentile used to calibrate ROCS threshold
+    threshold_from_reference: tuple[str, ...] = ("SA",)  # objectives calibrated to reference
+    qed_threshold: float = 0.5  # [0, 1] Desired threshold on QED (matches Gate-1 Clean floor)
     n_prior: int = 5000  # prior molecules sampled to calibrate thresholds
-    n_final: int = 5000  # molecules sampled from the final policy checkpoint
+    n_final: int = 10000  # molecules sampled from the final policy checkpoint
     monitor_sample_size: int = 1000  # pure-agent draws per epoch for SEDiv@1k + #Substructures (0 = off)
 
     # Conformer & reference-bank protocol (pure ETKDGv3 + greedy heavy-atom RMSD > 0.5 A)
@@ -134,6 +135,10 @@ class Config:
             raise ValueError("rocs_color_alpha + rocs_color_beta must be positive")
         if not 0 < self.threshold_percentile < 100:
             raise ValueError("threshold_percentile must be in (0, 100)")
+        if not math.isfinite(self.qed_threshold) or not 0.0 <= self.qed_threshold <= 1.0:
+            raise ValueError(
+                f"qed_threshold must be finite in [0, 1], got {self.qed_threshold!r}"
+            )
         if min(self.n_samples, self.epochs) < 1:
             raise ValueError("n_samples and epochs must be positive")
         if self.min_epochs > self.epochs:

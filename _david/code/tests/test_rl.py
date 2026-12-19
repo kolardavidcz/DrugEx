@@ -143,9 +143,11 @@ class Conformers(unittest.TestCase):
 
             with (
                 patch.object(conformers, "_stereo_key", return_value="unexpected"),
+                self.assertLogs("_david.code.rl.conformers", level="WARNING") as logs,
                 self.assertRaises(RuntimeError),
             ):
                 conformers.build_reference(cfg, Path(directory) / "bad.sdf")
+            self.assertTrue(any("reference embedding dropped" in msg for msg in logs.output))
 
     def test_parallel_embedding_is_identical_to_serial(self):
         smiles = [
@@ -224,7 +226,7 @@ class Rocs(unittest.TestCase):
             small(),
             reference_smiles="CCO",
             reference_attempts=3,
-            reference_conformers=2,
+            reference_conformers=1,
         )
         path = Path(directory) / "ref.sdf"
         conformers.build_reference(cfg, path)
@@ -253,7 +255,19 @@ class Rocs(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             cfg, path = self._bank(directory)
-            mols = [Chem.MolFromSmiles(s) for s in ("CCO", "CCN", "c1ccccc1O")] + [None]
+            # Include featureless cyclohexane ("C1CCCCC1") to verify PR #25 6-type "0\n" parity,
+            # and >= 8 unique molecules so the parallel worker pool (worker-side PrepareConformer) runs.
+            smis = (
+                "C1CCCCC1",
+                "CCO",
+                "CCN",
+                "CCC",
+                "c1ccccc1O",
+                "CC(=O)O",
+                "CCOC",
+                "CC(C)O",
+            )
+            mols = [Chem.MolFromSmiles(s) for s in smis] + [None]
             native = RDKitROCSScorer(
                 conformer_generator=conformers.ETKDGConformerGenerator(cfg),
                 references=str(path),
@@ -263,8 +277,14 @@ class Rocs(unittest.TestCase):
                 show_progress=False,
             )
             ours = self._scorer(cfg, path)
-            np.testing.assert_allclose(ours.getScores(mols), native.getScores(mols), atol=0)
-            self.assertEqual(ours.getKey(), native.getKey())
+            ours_par = self._scorer(replace(cfg, n_jobs=2), path)
+            try:
+                expected = native.getScores(mols)
+                np.testing.assert_allclose(ours.getScores(mols), expected, atol=0)
+                np.testing.assert_allclose(ours_par.getScores(mols), expected, atol=0)
+                self.assertEqual(ours.getKey(), native.getKey())
+            finally:
+                ours_par.close()
 
     def test_internal_chunking_deduplicates_across_chunks_and_preserves_components(self):
         smiles = ["CCO", "CCN", "CCC", "CCO", "c1ccccc1", "CCO"]
@@ -487,20 +507,24 @@ class StartMethod(unittest.TestCase):
         with (
             patch.object(parallel, "_POOL_BROKEN", False),
             patch.object(parallel, "pool_context", return_value=_Dead()),
+            self.assertLogs("_david.code.rl.parallel", level="ERROR") as dead_logs,
         ):
             self.assertIn("broken", parallel.check_pool(timeout=1.0))
+        self.assertTrue(any("Too many open files" in msg for msg in dead_logs.output))
 
         wedged = _WedgedPool()
         started = time.perf_counter()
         with (
             patch.object(parallel, "_POOL_BROKEN", False),
             patch.object(parallel, "pool_context", return_value=wedged),
+            self.assertLogs("_david.code.rl.parallel", level="ERROR") as wedged_logs,
         ):
             result = parallel.check_pool(timeout=0.2)
             self.assertIn("broken", result)
             self.assertTrue(wedged.terminated)
             self.assertLess(time.perf_counter() - started, 10.0)
             self.assertEqual(parallel.map_tasks(parallel._identity, list(range(40)), 2), list(range(40)))
+        self.assertTrue(any("TimeoutError" in msg for msg in wedged_logs.output))
 
     def test_multi_core_run_refuses_to_start_without_workers(self):
         with patch.object(parallel, "_POOL_BROKEN", True):
@@ -547,8 +571,10 @@ class ArmCompleteness(unittest.TestCase):
                 patch.object(runner, "components", return_value={}),
                 patch.object(runner, "SequenceExplorer", return_value=explorer),
                 patch.object(runner, "stop_arm_complete", return_value=False),
+                self.assertLogs("_david.rl", level="ERROR") as arm_logs,
             ):
                 status = runner._pipeline(cfg, run_dir, {"thresholds": [0.5, 0.5]}, manifest, time.monotonic())
+            self.assertTrue(any("incomplete stop arm" in msg for msg in arm_logs.output))
             self.assertEqual(status, 1)
             self.assertEqual(manifest.data["state"], "failed")
             self.assertTrue((run_dir / "models" / f"{STOP_ARM}.pkg").is_file())
@@ -626,6 +652,35 @@ class PriorCacheTests(unittest.TestCase):
             self.assertIsNone(prior_cache.prior_cache_axes(base))
             self.assertIsNone(prior_cache.prior_cache_key(base))
 
+    def test_default_thresholds_use_prior_p90_reference_sa_and_config_qed(self):
+        cfg = Config()
+        self.assertEqual(cfg.n_final, 10000)
+        self.assertEqual(cfg.threshold_percentile, 90.0)
+        self.assertEqual(cfg.qed_threshold, 0.5)
+        self.assertEqual(cfg.threshold_from_reference, ("SA",))
+        with tempfile.TemporaryDirectory() as directory:
+            ref_path = Path(directory) / "ref.sdf"
+            conformers.build_reference(
+                replace(cfg, reference_smiles="CCO", reference_attempts=3, reference_conformers=1),
+                ref_path,
+            )
+            refs = parallel.read_sdf(ref_path)
+            scorers = objectives.build_scorers(cfg, refs)
+            keys = objectives.scorer_keys(scorers)
+            rocs_vals = np.linspace(0.1, 1.0, 10)
+            scores = pd.DataFrame(
+                {
+                    "Valid": [1] * 10,
+                    keys[0]: rocs_vals,
+                    keys[1]: [0.8] * 10,
+                    keys[2]: [0.7] * 10,
+                }
+            )
+            cuts = objectives.thresholds_from_scores(cfg, scorers, scores, keys)
+            self.assertAlmostEqual(cuts[0], float(np.percentile(rocs_vals, 90.0)), places=12)
+            self.assertAlmostEqual(cuts[1], 0.6301024548027128, places=4)
+            self.assertAlmostEqual(cuts[2], 0.5, places=12)
+
     def test_roundtrip_projection_masks_invalid_sa_and_matches_live_scores(self):
         smiles = ["CCO", "c1ccccc1O", "not_a_smiles", "", "CCO.Cl"]
         with tempfile.TemporaryDirectory() as tmp:
@@ -666,9 +721,13 @@ class PriorCacheTests(unittest.TestCase):
             invalid = projected["Valid"] == 0
             self.assertEqual(int(invalid.sum()), 3)
             self.assertTrue(np.allclose(projected.loc[invalid, "SA"], 0.0))
-            self.assertIsNone(
-                prior_cache.load_prior_bundle(cfg_qed, list(reversed(smiles)), cache_root=cache_dir)
-            )
+            with self.assertLogs("_david.code.rl.prior_cache", level="WARNING") as cache_logs:
+                self.assertIsNone(
+                    prior_cache.load_prior_bundle(
+                        cfg_qed, list(reversed(smiles)), cache_root=cache_dir
+                    )
+                )
+            self.assertTrue(any("diverged" in msg for msg in cache_logs.output))
 
             # Decoupled Tversky + C:S weighted prior bundle roundtrips identically to live scoring.
             cfg_tvr = small(
@@ -784,11 +843,19 @@ class FailFastErrorPropagation(unittest.TestCase):
             patch.object(parallel, "_POOL_BROKEN", False),
             patch.object(parallel, "pool_context", return_value=_CrashingContext()),
         ):
-            with self.assertRaises(RuntimeError):
+            with (
+                self.assertLogs("_david.code.rl.parallel", level="ERROR") as map_logs,
+                self.assertRaises(RuntimeError),
+            ):
                 parallel.map_tasks(parallel._identity, list(range(40)), 4)
+            self.assertTrue(any("worker died" in msg for msg in map_logs.output))
 
             gen = conformers.ETKDGConformerGenerator(cfg)
-            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(RuntimeError):
+            with (
+                tempfile.TemporaryDirectory() as tmp,
+                self.assertLogs("_david.code.rl.parallel", level="ERROR") as emb_logs,
+                self.assertRaises(RuntimeError),
+            ):
                 parallel.parallel_embed(
                     ["CCO"] * 10,
                     tmp,
@@ -796,6 +863,7 @@ class FailFastErrorPropagation(unittest.TestCase):
                     native_kwargs=gen._native_kwargs(),
                     serial=lambda: str(Path(tmp) / "serial.sdf"),
                 )
+            self.assertTrue(any("worker died" in msg for msg in emb_logs.output))
 
         ref = Chem.MolFromSmiles("CCO")
         AllChem.EmbedMolecule(ref)
@@ -812,9 +880,11 @@ class FailFastErrorPropagation(unittest.TestCase):
                 patch.object(rocs, "pool_context", return_value=_CrashingContext()),
                 patch.object(scorer.conformer_generator, "genConformers", return_value=str(ref_sdf)),
                 patch.object(rocs, "_group_conformers_by_mol", return_value={i: [ref] for i in range(10)}),
+                self.assertLogs("_david.code.rl.rocs", level="ERROR") as rocs_logs,
                 self.assertRaises(RuntimeError),
             ):
                 scorer._score_chunk([f"C{'C' * i}" for i in range(10)])
+            self.assertTrue(any("worker died" in msg for msg in rocs_logs.output))
 
     def test_empty_conformer_output_fails_fast(self):
         cfg = small(n_jobs=1)
@@ -823,10 +893,16 @@ class FailFastErrorPropagation(unittest.TestCase):
             empty_sdf = Path(tmp) / "conformers.sdf"
             empty_sdf.write_text("")
             with patch.object(conformers, "parallel_embed", return_value=empty_sdf):
-                self.assertEqual(gen.genConformers(["CCO"], tmp), str(empty_sdf))
-                self.assertEqual(gen.genConformers(["invalid_smiles"] * 12, tmp), str(empty_sdf))
-                with self.assertRaises(RuntimeError):
+                with self.assertLogs("_david.code.rl.conformers", level="WARNING") as warn_logs:
+                    self.assertEqual(gen.genConformers(["CCO"], tmp), str(empty_sdf))
+                    self.assertEqual(gen.genConformers(["invalid_smiles"] * 12, tmp), str(empty_sdf))
+                self.assertEqual(len(warn_logs.output), 2)
+                with (
+                    self.assertLogs("_david.code.rl.conformers", level="ERROR") as err_logs,
+                    self.assertRaises(RuntimeError),
+                ):
                     gen.genConformers(["CCO"] * 10, tmp)
+                self.assertTrue(any("embeddable molecule" in msg for msg in err_logs.output))
 
 
 class TelemetryAndMonitorTests(unittest.TestCase):

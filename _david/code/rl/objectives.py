@@ -133,6 +133,10 @@ def thresholds_from_scores(
             cut = float(cfg.dissim_threshold)
             thresholds.append(cut)
             logger.info("%s threshold %.4f taken from config dissim_threshold", key, cut)
+        elif key == "QED" and key not in from_ref:
+            cut = float(cfg.qed_threshold)
+            thresholds.append(cut)
+            logger.info("QED threshold %.4f taken from config qed_threshold", cut)
         elif key in from_ref:
             thresholds.append(from_ref[key])
             logger.info("%s threshold %.4f taken from reference", key, from_ref[key])

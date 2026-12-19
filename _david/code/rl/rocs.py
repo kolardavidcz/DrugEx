@@ -38,8 +38,19 @@ from drugex.training.scorers.rocs_rdkit import (
     _annotate_color_features,
     _canonicalize_conformer_inplace,
     _flip_conformer,
+    _normalize_color_props,
+    _prepare_query_mol,
+    _prepare_ref_mol,
     _self_overlaps,
     _tversky_from_tanimoto,
+)
+
+__all_reexports__ = (
+    _AXIS_SIGN_FLIPS,
+    _annotate_color_features,
+    _canonicalize_conformer_inplace,
+    _flip_conformer,
+    _self_overlaps,
 )
 
 logger = logging.getLogger(__name__)
@@ -80,18 +91,10 @@ def prepare_reference(
 ) -> Chem.Mol:
     """Return a canonicalized, pharmacophore-annotated copy of ``reference``."""
     prepared = Chem.Mol(reference)
-    if use_colors and color_ff != "default" and not prepared.HasProp("PUBCHEM_PHARMACOPHORE_FEATURES"):
-        _annotate_color_features(prepared, color_ff=color_ff)
+    _normalize_color_props(prepared, use_colors, False, color_ff)
     for conf in prepared.GetConformers():
         _canonicalize_conformer_inplace(prepared, conf.GetId())
     return prepared
-
-
-def _mol_self_overlaps(mol: Chem.Mol, *, use_colors: bool) -> dict[int, tuple[float, float]]:
-    """Precompute pose-invariant ``(sov, sof)`` self-overlaps for every conformer of ``mol``."""
-    opts = rdShapeAlign.ShapeInputOptions()
-    opts.useColors = use_colors
-    return {conf.GetId(): _self_overlaps(mol, conf.GetId(), opts) for conf in mol.GetConformers()}
 
 
 def pair_scores(
@@ -109,55 +112,49 @@ def pair_scores(
     color_alpha: float = 1.0,
     color_beta: float = 1.0,
     ref_self_overlaps: Mapping[int, tuple[float, float]] | None = None,
+    _prepared_query: list[tuple[int, list[Chem.Mol], float, float]] | None = None,
+    _prepared_ref: list[tuple[Any, float, float]] | None = None,
 ) -> tuple[float, float, float, float]:
     """Align ``query`` onto ``reference`` and return winning ``(shape_tan, color_tan, shape_tvr, color_tvr)``.
 
     The winning overlay maximizes ``combo_score(shape_tvr, color_tvr, shape_weight, color_weight)``
     over all conformer pairs and RDKit #8513 inertial-axis flips; ``opt_param`` sets
-    ``rdShapeAlign``'s pose objective.
+    ``rdShapeAlign``'s pose objective. Uses pre-built ``rdShapeAlign.ShapeInput`` references
+    and pre-flipped query conformers (matching upstream DrugEx PR #25) without mutating callers.
     """
-    if query is None or reference is None:
+    _ = ref_prepared, ref_self_overlaps
+    if _prepared_query is None and (query is None or query.GetNumConformers() == 0):
         return NO_OVERLAY_QUAD
-    if query.GetNumConformers() == 0 or reference.GetNumConformers() == 0:
+    if _prepared_ref is None and (reference is None or reference.GetNumConformers() == 0):
         return NO_OVERLAY_QUAD
-
-    if use_colors and color_ff != "default" and not query.HasProp("PUBCHEM_PHARMACOPHORE_FEATURES"):
-        _annotate_color_features(query, color_ff=color_ff)
-    ref_canon = (
-        reference
-        if ref_prepared
-        else prepare_reference(reference, use_colors=use_colors, color_ff=color_ff)
-    )
 
     need_shape_tvr = not (shape_alpha == 1.0 and shape_beta == 1.0)
     need_color_tvr = not (color_alpha == 1.0 and color_beta == 1.0)
     need_tvr = need_shape_tvr or need_color_tvr
-    ref_self: Mapping[int, tuple[float, float]] | None = None
-    qry_self: dict[int, tuple[float, float]] | None = None
-    if need_tvr:
-        ref_self = (
-            ref_self_overlaps
-            if ref_self_overlaps is not None
-            else _mol_self_overlaps(ref_canon, use_colors=use_colors)
-        )
-        qry_self = _mol_self_overlaps(query, use_colors=use_colors)
+
+    prep_ref = (
+        _prepared_ref
+        if _prepared_ref is not None
+        else _prepare_ref_mol(reference, use_colors, False, color_ff)
+    )
+    prep_query = (
+        _prepared_query
+        if _prepared_query is not None
+        else _prepare_query_mol(query, use_colors, False, color_ff, need_tvr)
+    )
+    if not prep_query or not prep_ref:
+        return NO_OVERLAY_QUAD
 
     best, best_total = NO_OVERLAY_QUAD, 0.0
-    for q_conf in query.GetConformers():
-        q_cid = q_conf.GetId()
-        probe_canon = Chem.Mol(query)
-        _canonicalize_conformer_inplace(probe_canon, q_cid)
-        for r_conf in ref_canon.GetConformers():
-            r_cid = r_conf.GetId()
-            for signs in _AXIS_SIGN_FLIPS:
-                probe = _flip_conformer(probe_canon, q_cid, signs)
+    for q_cid, flipped_mols, sov_q, sof_q in prep_query:
+        for ref_si, sov_r, sof_r in prep_ref:
+            for flipped_mol in flipped_mols:
                 try:
                     shape_tan, colour_tan = map(
                         float,
                         rdShapeAlign.AlignMol(
-                            ref_canon,
-                            probe,
-                            refConfId=r_cid,
+                            ref_si,
+                            Chem.Mol(flipped_mol),
                             probeConfId=q_cid,
                             useColors=use_colors,
                             opt_param=opt_param,
@@ -165,9 +162,7 @@ def pair_scores(
                     )
                 except (RuntimeError, ValueError, TypeError):
                     continue
-                if need_tvr and ref_self is not None and qry_self is not None:
-                    sov_r, sof_r = ref_self[r_cid]
-                    sov_q, sof_q = qry_self[q_cid]
+                if need_tvr:
                     shape_tvr = (
                         _tversky_from_tanimoto(shape_tan, sov_r, sov_q, shape_alpha, shape_beta)
                         if need_shape_tvr
@@ -222,7 +217,8 @@ class PoseSearch:
     opt_param: float
     use_colors: bool = True
     color_ff: str = "fdef"
-    refs_prepared: bool = True
+    inject_color: bool = False
+    refs_prepared: bool = False
     shape_weight: float = 1.0
     color_weight: float = 1.0
     shape_alpha: float = 1.0
@@ -231,14 +227,28 @@ class PoseSearch:
     color_beta: float = 1.0
     ref_self_overlaps: list[dict[int, tuple[float, float]]] | None = None
 
+    def build_prepared_refs(self) -> list[list[tuple[Any, float, float]]]:
+        """Build unpicklable ``rdShapeAlign.ShapeInput`` tuples once per process."""
+        return [
+            _prepare_ref_mol(ref, self.use_colors, self.inject_color, self.color_ff)
+            for ref in self.references
+        ]
+
     def best_timed(
-        self, conformers: list[Chem.Mol]
+        self,
+        conformers: list[Chem.Mol],
+        *,
+        prepared_refs: list[list[tuple[Any, float, float]]] | None = None,
     ) -> tuple[list[tuple[float, float, float, float]], float, bool]:
         """Return ``(group_quads, elapsed_s, timed_out)`` within the per-molecule time limit."""
         t0 = time.perf_counter()
         try:
+            refs_si = self.build_prepared_refs() if prepared_refs is None else prepared_refs
             with molecule_time_limit(mol_timeout()):
-                out = [self._best_of_group(conformers, indices) for indices in self.groups]
+                out = [
+                    self._best_of_group(conformers, indices, prepared_refs=refs_si)
+                    for indices in self.groups
+                ]
             return out, time.perf_counter() - t0, False
         except ScoreTimeout as error:
             logger.warning("scoring timed out for one molecule (%s); scored 0.0", error)
@@ -247,15 +257,35 @@ class PoseSearch:
             logger.warning("scoring failed for one molecule (%s); scored 0.0", error)
             return [NO_OVERLAY_QUAD for _ in self.groups], time.perf_counter() - t0, False
 
-    def best(self, conformers: list[Chem.Mol]) -> list[tuple[float, float, float, float]]:
+    def best(
+        self,
+        conformers: list[Chem.Mol],
+        *,
+        prepared_refs: list[list[tuple[Any, float, float]]] | None = None,
+    ) -> list[tuple[float, float, float, float]]:
         """Best ``(shape_tan, colour_tan, shape_tvr, colour_tvr)`` per reference group."""
-        return self.best_timed(conformers)[0]
+        return self.best_timed(conformers, prepared_refs=prepared_refs)[0]
 
     def _best_of_group(
-        self, conformers: list[Chem.Mol], indices: list[int]
+        self,
+        conformers: list[Chem.Mol],
+        indices: list[int],
+        *,
+        prepared_refs: list[list[tuple[Any, float, float]]] | None = None,
     ) -> tuple[float, float, float, float]:
+        need_tvr = not (
+            self.shape_alpha == 1.0
+            and self.shape_beta == 1.0
+            and self.color_alpha == 1.0
+            and self.color_beta == 1.0
+        )
         best, best_total = NO_OVERLAY_QUAD, 0.0
         for conf in conformers:
+            prep_q = _prepare_query_mol(
+                conf, self.use_colors, self.inject_color, self.color_ff, need_tvr
+            )
+            if not prep_q:
+                continue
             for idx in indices:
                 found = pair_scores(
                     conf,
@@ -270,8 +300,9 @@ class PoseSearch:
                     shape_beta=self.shape_beta,
                     color_alpha=self.color_alpha,
                     color_beta=self.color_beta,
-                    ref_self_overlaps=(
-                        self.ref_self_overlaps[idx] if self.ref_self_overlaps is not None else None
+                    _prepared_query=prep_q,
+                    _prepared_ref=(
+                        prepared_refs[idx] if prepared_refs is not None else None
                     ),
                 )
                 total = combo_score(
@@ -286,6 +317,7 @@ class PoseSearch:
 
 
 _SEARCH: PoseSearch | None = None
+_PREPARED_REFS: list[list[tuple[Any, float, float]]] | None = None
 
 
 def _shutdown_pool(pool: Any, *, terminate: bool = False) -> None:
@@ -306,8 +338,9 @@ def _shutdown_pool(pool: Any, *, terminate: bool = False) -> None:
 
 def _worker_init(search: PoseSearch) -> None:
     use_double_precision_pickling()
-    global _SEARCH
+    global _SEARCH, _PREPARED_REFS
     _SEARCH = search
+    _PREPARED_REFS = search.build_prepared_refs()
 
 
 def _worker_score(
@@ -316,7 +349,7 @@ def _worker_score(
     if _SEARCH is None:
         raise RuntimeError("ROCS worker pool was not initialized")
     mol_id, conformers = task
-    groups, elapsed_s, timed_out = _SEARCH.best_timed(conformers)
+    groups, elapsed_s, timed_out = _SEARCH.best_timed(conformers, prepared_refs=_PREPARED_REFS)
     return mol_id, groups, elapsed_s, timed_out
 
 
@@ -398,29 +431,20 @@ class ComboROCSScorer(RDKitROCSScorer):
         self._last_chunk_timeouts: set[int] = set()
         self.cache_hits: int = 0
         self.cache_misses: int = 0
-        self._prepared_refs = [
-            prepare_reference(ref, use_colors=self.use_colors, color_ff=self.color_ff)
-            for ref in self.reference_mols
-        ]
-        ref_overlaps = (
-            [_mol_self_overlaps(ref, use_colors=self.use_colors) for ref in self._prepared_refs]
-            if self.uses_tversky
-            else None
-        )
         self._search = PoseSearch(
-            self._prepared_refs,
+            self.reference_mols,
             self.group_to_indices,
             self.alignment_shape_weight,
             self.use_colors,
             self.color_ff,
-            refs_prepared=True,
+            inject_color=self.inject_color,
+            refs_prepared=False,
             shape_weight=self.shape_weight,
             color_weight=self.color_weight,
             shape_alpha=self.shape_alpha,
             shape_beta=self.shape_beta,
             color_alpha=self.color_alpha,
             color_beta=self.color_beta,
-            ref_self_overlaps=ref_overlaps,
         )
         self._pool: Any = None
         self._pool_workers: int = 0
@@ -541,7 +565,10 @@ class ComboROCSScorer(RDKitROCSScorer):
                 logger.error("parallel ROCS failed (%s); aborting", error)
                 raise RuntimeError(f"parallel ROCS failed: {error}") from error
         else:
-            results = [(mol_id, *self._search.best_timed(confs)) for mol_id, confs in tasks]
+            results = [
+                (mol_id, *self._search.best_timed(confs, prepared_refs=self._prepared_refs))
+                for mol_id, confs in tasks
+            ]
         rocs_workers_s = time.perf_counter() - t_rocs
 
         mol_times = [dt for _, _, dt, _ in results]
