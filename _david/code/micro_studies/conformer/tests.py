@@ -17,10 +17,9 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 
+from _david.archive.code.mmff94s import single_point_energy
 from _david.code.micro_studies.conformer import figures, study
 from _david.code.micro_studies.conformer.config import METHODS, StudyConfig
-from _david.code.rl.config import Config
-from _david.code.rl.conformers import single_point_energy
 
 #: Small, rigid and fully specified: one stereoisomer, embeds in milliseconds.
 IBUPROFEN = "CC(C)Cc1ccc(cc1)C(C)C(=O)O"
@@ -54,8 +53,8 @@ class ForceFieldMatchesThePipeline(unittest.TestCase):
         AllChem.EmbedMolecule(mol, params=params)
 
         mine = study._energy(mol, METHODS["MMFF94s_e78.4"], cfg)
-        # The pipeline's own call, with the settings the pipeline ships.
-        theirs = single_point_energy(mol, Config(dielectric=78.4, dielectric_model=1))
+        # Archived MMFF94s helper matches the study's MMFF94s eps=78.4 definition.
+        theirs = single_point_energy(mol, dielectric=78.4, dielectric_model=1)
         self.assertTrue(math.isfinite(mine), "the study could not score a drug-like molecule")
         self.assertAlmostEqual(
             mine,

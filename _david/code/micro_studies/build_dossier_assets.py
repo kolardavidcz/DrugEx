@@ -37,6 +37,7 @@ import matplotlib.gridspec as gridspec  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.patches import FancyBboxPatch  # noqa: E402
 
+from _david.archive.code.mmff94s import RelaxingConformerGenerator  # noqa: E402
 from _david.code.analysis._helpers import iter_run_dirs  # noqa: E402
 from _david.code.analysis.metrics import (  # noqa: E402
     CIRCLES_N_SHUFFLES,
@@ -48,10 +49,7 @@ from _david.code.analysis.metrics import (  # noqa: E402
     sphere_exclusion_clusters,
 )
 from _david.code.rl.config import PROJECT_ROOT, Config  # noqa: E402
-from _david.code.rl.conformers import (  # noqa: E402
-    RelaxingConformerGenerator,
-    build_reference,
-)
+from _david.code.rl.conformers import build_reference  # noqa: E402
 from _david.code.rl.parallel import parallel_embed, pool_context  # noqa: E402
 from _david.code.rl.rocs import ComboROCSScorer  # noqa: E402
 from drugex.training.scorers.conformer_generators import RDKitConformerGenerator  # noqa: E402
@@ -1324,7 +1322,6 @@ def _build_d5_pool_and_scaling_chart(flagship_df: pd.DataFrame) -> dict[str, Any
         cfg_par = Config(
             max_conformers=max_confs,
             reference_conformers=4,
-            minimize=True,
             color_ff="fdef",
             n_jobs=n_jobs,
             seed=42,
@@ -1332,14 +1329,13 @@ def _build_d5_pool_and_scaling_chart(flagship_df: pd.DataFrame) -> dict[str, Any
         cfg_ser = Config(
             max_conformers=max_confs,
             reference_conformers=4,
-            minimize=True,
             color_ff="fdef",
             n_jobs=1,
             seed=42,
         )
         refs = build_reference(cfg_par, tmp / "refs.sdf")
         scorer = ComboROCSScorer(
-            conformer_generator=RelaxingConformerGenerator(cfg_par),
+            conformer_generator=RelaxingConformerGenerator(cfg_par, minimize=True),
             references=refs,
             score_type="TanimotoCombo",
             color_ff="fdef",
@@ -1369,7 +1365,7 @@ def _build_d5_pool_and_scaling_chart(flagship_df: pd.DataFrame) -> dict[str, Any
             # Bit-exact parity check: persistent pool vs serial on first 6 molecules
             scores_par = scorer.getScores(sample_24[:6])
             scorer_ser = ComboROCSScorer(
-                conformer_generator=RelaxingConformerGenerator(cfg_ser),
+                conformer_generator=RelaxingConformerGenerator(cfg_ser, minimize=True),
                 references=refs,
                 score_type="TanimotoCombo",
                 color_ff="fdef",

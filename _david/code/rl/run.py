@@ -13,7 +13,6 @@ import signal
 import sys
 import threading
 import time
-from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -31,7 +30,7 @@ from _david.code.rl.config import (
     Config,
     parse_dataclass_overrides,
 )
-from _david.code.rl.conformers import FORCE_FIELD, build_reference
+from _david.code.rl.conformers import CONFORMER_ENGINE, REFERENCE_SELECTION, build_reference
 from _david.code.rl.objectives import (
     build_environment,
     build_scorers,
@@ -355,15 +354,12 @@ class _TrainingTelemetry:
             "n_canonical_unique": 0,
             "n_confs": 0,
             "n_workers": 1,
-            # Training wall-clock buckets (16 mutually exclusive)
+            # Training wall-clock buckets (13 mutually exclusive)
             "evolve_rnn_s": 0.0,
             "evolve_decode_dedup_s": 0.0,
             "train_smiles_parse_s": 0.0,
             "train_embed_workers_s": 0.0,
             "train_embed_merge_s": 0.0,
-            "train_relax_read_s": 0.0,
-            "train_relax_workers_s": 0.0,
-            "train_relax_write_s": 0.0,
             "train_sdf_read_s": 0.0,
             "train_rocs_workers_s": 0.0,
             "train_rocs_overhead_s": 0.0,
@@ -376,26 +372,20 @@ class _TrainingTelemetry:
             "train_embed_cpu_s": 0.0,
             "train_embed_shard_max_s": 0.0,
             "train_embed_shard_min_s": 0.0,
-            "train_relax_cpu_s": 0.0,
-            "train_relax_conf_max_s": 0.0,
             "train_rocs_cpu_s": 0.0,
             "train_rocs_mol_max_s": 0.0,
             "train_rocs_mol_p95_s": 0.0,
             "train_rocs_timeouts": 0,
             # Internal subtraction helper
             "get_rewards_and_log_s": 0.0,
-            # Eval wall-clock buckets (9 mutually exclusive) + CPU sums
+            # Eval wall-clock buckets (6 mutually exclusive) + CPU sums
             "eval_sample_s": 0.0,
             "eval_embed_workers_s": 0.0,
             "eval_embed_merge_s": 0.0,
-            "eval_relax_read_s": 0.0,
-            "eval_relax_workers_s": 0.0,
-            "eval_relax_write_s": 0.0,
             "eval_sdf_read_s": 0.0,
             "eval_rocs_workers_s": 0.0,
             "eval_other_s": 0.0,
             "eval_embed_cpu_s": 0.0,
-            "eval_relax_cpu_s": 0.0,
             "eval_rocs_cpu_s": 0.0,
         }
 
@@ -514,9 +504,6 @@ class _TrainingTelemetry:
             float(s["train_smiles_parse_s"]),
             float(s["train_embed_workers_s"]),
             float(s["train_embed_merge_s"]),
-            float(s["train_relax_read_s"]),
-            float(s["train_relax_workers_s"]),
-            float(s["train_relax_write_s"]),
             float(s["train_sdf_read_s"]),
             float(s["train_rocs_workers_s"]),
             float(s["train_rocs_overhead_s"]),
@@ -528,9 +515,6 @@ class _TrainingTelemetry:
             float(s["eval_sample_s"]),
             float(s["eval_embed_workers_s"]),
             float(s["eval_embed_merge_s"]),
-            float(s["eval_relax_read_s"]),
-            float(s["eval_relax_workers_s"]),
-            float(s["eval_relax_write_s"]),
             float(s["eval_sdf_read_s"]),
             float(s["eval_rocs_workers_s"]),
             float(s["eval_other_s"]),
@@ -543,19 +527,15 @@ class _TrainingTelemetry:
 
         par_wall_s = (
             float(s["train_embed_workers_s"])
-            + float(s["train_relax_workers_s"])
             + float(s["train_rocs_workers_s"])
             + float(s["eval_embed_workers_s"])
-            + float(s["eval_relax_workers_s"])
             + float(s["eval_rocs_workers_s"])
         )
         serial_wall_s = max(0.0, accounted_s - par_wall_s)
         par_cpu_s = (
             float(s["train_embed_cpu_s"])
-            + float(s["train_relax_cpu_s"])
             + float(s["train_rocs_cpu_s"])
             + float(s["eval_embed_cpu_s"])
-            + float(s["eval_relax_cpu_s"])
             + float(s["eval_rocs_cpu_s"])
         )
         n_canon = int(s["n_canonical_unique"])
@@ -573,15 +553,12 @@ class _TrainingTelemetry:
             "mean_rotb": round(float(s["mean_rotb"]), 2),
             "n_confs": n_confs,
             "mean_confs_per_mol": round(n_confs / n_canon, 2) if n_canon else 0.0,
-            # 28 mutually exclusive wall-clock buckets
+            # 22 mutually exclusive wall-clock buckets
             "evolve_rnn_s": round(float(s["evolve_rnn_s"]), 3),
             "evolve_decode_dedup_s": round(float(s["evolve_decode_dedup_s"]), 3),
             "train_smiles_parse_s": round(float(s["train_smiles_parse_s"]), 3),
             "train_embed_workers_s": round(float(s["train_embed_workers_s"]), 3),
             "train_embed_merge_s": round(float(s["train_embed_merge_s"]), 3),
-            "train_relax_read_s": round(float(s["train_relax_read_s"]), 3),
-            "train_relax_workers_s": round(float(s["train_relax_workers_s"]), 3),
-            "train_relax_write_s": round(float(s["train_relax_write_s"]), 3),
             "train_sdf_read_s": round(float(s["train_sdf_read_s"]), 3),
             "train_rocs_workers_s": round(float(s["train_rocs_workers_s"]), 3),
             "train_rocs_overhead_s": round(float(s["train_rocs_overhead_s"]), 3),
@@ -593,9 +570,6 @@ class _TrainingTelemetry:
             "eval_sample_s": round(float(s["eval_sample_s"]), 3),
             "eval_embed_workers_s": round(float(s["eval_embed_workers_s"]), 3),
             "eval_embed_merge_s": round(float(s["eval_embed_merge_s"]), 3),
-            "eval_relax_read_s": round(float(s["eval_relax_read_s"]), 3),
-            "eval_relax_workers_s": round(float(s["eval_relax_workers_s"]), 3),
-            "eval_relax_write_s": round(float(s["eval_relax_write_s"]), 3),
             "eval_sdf_read_s": round(float(s["eval_sdf_read_s"]), 3),
             "eval_rocs_workers_s": round(float(s["eval_rocs_workers_s"]), 3),
             "eval_other_s": round(float(s["eval_other_s"]), 3),
@@ -612,11 +586,6 @@ class _TrainingTelemetry:
             ),
             "train_embed_shard_max_s": round(float(s["train_embed_shard_max_s"]), 3),
             "train_embed_shard_min_s": round(float(s["train_embed_shard_min_s"]), 3),
-            "train_relax_cpu_s": round(float(s["train_relax_cpu_s"]), 3),
-            "train_relax_eff_cores": ScorerTimings.eff_cores(
-                float(s["train_relax_cpu_s"]), float(s["train_relax_workers_s"])
-            ),
-            "train_relax_conf_max_s": round(float(s["train_relax_conf_max_s"]), 3),
             "train_rocs_cpu_s": round(float(s["train_rocs_cpu_s"]), 3),
             "train_rocs_eff_cores": ScorerTimings.eff_cores(
                 float(s["train_rocs_cpu_s"]), float(s["train_rocs_workers_s"])
@@ -625,7 +594,6 @@ class _TrainingTelemetry:
             "train_rocs_mol_p95_s": round(float(s["train_rocs_mol_p95_s"]), 3),
             "train_rocs_timeouts": int(s["train_rocs_timeouts"]),
             "eval_embed_cpu_s": round(float(s["eval_embed_cpu_s"]), 3),
-            "eval_relax_cpu_s": round(float(s["eval_relax_cpu_s"]), 3),
             "eval_rocs_cpu_s": round(float(s["eval_rocs_cpu_s"]), 3),
             "eval_rocs_eff_cores": ScorerTimings.eff_cores(
                 float(s["eval_rocs_cpu_s"]), float(s["eval_rocs_workers_s"])
@@ -639,20 +607,18 @@ class _TrainingTelemetry:
         self.timing_writer.append_row(row)
         logger.info(
             "epoch %d timing: total=%.1fs eff_cores=%.2f serial=%.1f%% unacc=%.3fs "
-            "(emb=%.1f rel=%.1f rocs=%.1f pg=%.2f fair=%.2f eval=%.1f mon=%.2f)",
+            "(emb=%.1f rocs=%.1f pg=%.2f fair=%.2f eval=%.1f mon=%.2f)",
             epoch,
             row["epoch_total_s"],
             row["epoch_eff_cores"],
             100.0 * row["epoch_serial_frac"],
             row["unaccounted_s"],
             row["train_embed_workers_s"] + row["train_embed_merge_s"],
-            row["train_relax_workers_s"] + row["train_relax_read_s"] + row["train_relax_write_s"],
             row["train_rocs_workers_s"] + row["train_rocs_overhead_s"],
             row["pg_backward_s"],
             row["fair_log_s"],
             row["eval_sample_s"]
             + row["eval_embed_workers_s"]
-            + row["eval_relax_workers_s"]
             + row["eval_rocs_workers_s"]
             + row["eval_other_s"],
             row["monitor_sample_s"] + row["monitor_metrics_s"] + row["monitor_io_s"],
@@ -746,9 +712,6 @@ class _TrainingTelemetry:
                 qed_dt = float(self._state["train_qed_s"]) - qed_before
                 self._state["train_embed_workers_s"] += delta.embed_workers_s
                 self._state["train_embed_merge_s"] += delta.embed_merge_s
-                self._state["train_relax_read_s"] += delta.relax_read_s
-                self._state["train_relax_workers_s"] += delta.relax_workers_s
-                self._state["train_relax_write_s"] += delta.relax_write_s
                 self._state["train_sdf_read_s"] += delta.sdf_read_s
                 self._state["train_rocs_workers_s"] += delta.rocs_workers_s
                 self._state["train_rocs_overhead_s"] += delta.rocs_overhead_s
@@ -764,10 +727,6 @@ class _TrainingTelemetry:
                     self._state["train_embed_shard_min_s"] = (
                         delta.embed_shard_min_s if prev_min == 0.0 else min(prev_min, delta.embed_shard_min_s)
                     )
-                self._state["train_relax_cpu_s"] += delta.relax_cpu_s
-                self._state["train_relax_conf_max_s"] = max(
-                    float(self._state["train_relax_conf_max_s"]), delta.relax_conf_max_s
-                )
                 self._state["train_rocs_cpu_s"] += delta.rocs_cpu_s
                 self._state["train_rocs_mol_max_s"] = max(
                     float(self._state["train_rocs_mol_max_s"]), delta.rocs_mol_max_s
@@ -783,22 +742,15 @@ class _TrainingTelemetry:
                 eval_3d = (
                     delta.embed_workers_s
                     + delta.embed_merge_s
-                    + delta.relax_read_s
-                    + delta.relax_workers_s
-                    + delta.relax_write_s
                     + delta.sdf_read_s
                     + delta.rocs_workers_s
                 )
                 self._state["eval_embed_workers_s"] += delta.embed_workers_s
                 self._state["eval_embed_merge_s"] += delta.embed_merge_s
-                self._state["eval_relax_read_s"] += delta.relax_read_s
-                self._state["eval_relax_workers_s"] += delta.relax_workers_s
-                self._state["eval_relax_write_s"] += delta.relax_write_s
                 self._state["eval_sdf_read_s"] += delta.sdf_read_s
                 self._state["eval_rocs_workers_s"] += delta.rocs_workers_s
                 self._state["eval_other_s"] += max(0.0, wall - eval_3d)
                 self._state["eval_embed_cpu_s"] += delta.embed_cpu_s
-                self._state["eval_relax_cpu_s"] += delta.relax_cpu_s
                 self._state["eval_rocs_cpu_s"] += delta.rocs_cpu_s
             return scores_df
 
@@ -895,15 +847,6 @@ def _training_summary(fit_path: Path, cfg: Config) -> dict[str, Any]:
         "desired_ratio_freeze_epoch": epochs_run,
         "desired_ratio_at_stop": float(fit["desired_ratio"].iloc[-1]),
     }
-
-
-def _relaxation_summary(env: Any) -> dict[str, int]:
-    counts: Counter[str] = Counter()
-    for scorer in getattr(env, "scorers", ()):
-        gen = getattr(scorer, "conformer_generator", None)
-        if gen is not None and hasattr(gen, "relaxation_counts"):
-            counts.update(gen.relaxation_counts)
-    return dict(sorted(counts.items()))
 
 
 def _prepare_environment(
@@ -1094,7 +1037,11 @@ def _pipeline(
         objectives = env.getScorerKeys()
 
         resolved.update(
-            force_field=FORCE_FIELD if cfg.minimize else None,
+            conformer_engine=CONFORMER_ENGINE,
+            reference_selection=REFERENCE_SELECTION,
+            reference_conformers_actual=len(references),
+            force_field=None,
+            minimize=False,
             reward_scheme=type(scheme).__name__,
             rocs_reward_scale=ROCS_PUBLISHED_MAX,
             objectives=objectives,
@@ -1108,10 +1055,8 @@ def _pipeline(
             threshold_source="fixed" if cfg.fixed_thresholds else f"p{cfg.threshold_percentile:g}",
             prior_cache=cache_status,
             reference_conformers=len(references),
+            reference_selection=REFERENCE_SELECTION,
             reference_sha256=digest(run_dir / "reference.sdf"),
-            reference_energies=[
-                round(float(m.GetDoubleProp("Energy")), 3) for m in references if m.HasProp("Energy")
-            ],
         )
 
         arms: dict[str, dict[str, Any]] = {
@@ -1133,7 +1078,6 @@ def _pipeline(
         stop_arms, stop_timing = _evaluate_stop_arm(cfg, run_dir, agent, env)
         arms.update(stop_arms)
         pipeline_timing.update(stop_timing)
-        relaxation_summary = _relaxation_summary(env)
     finally:
         close_scorers(env)
 
@@ -1146,7 +1090,6 @@ def _pipeline(
         summary=summary,
         arms=arms,
         timing=pipeline_timing,
-        relaxation=relaxation_summary,
         checkpoints={
             STOP_ARM: {
                 "file": f"models/{STOP_ARM}.pkg",

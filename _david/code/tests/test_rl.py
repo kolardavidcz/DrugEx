@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import math
 import multiprocessing as mp
 import os
 import tempfile
@@ -90,6 +89,7 @@ class TestArchitectureBoundaries(unittest.TestCase):
                 "_david.code.tools",
                 "_david.code.analysis",
                 "_david.code.micro_studies",
+                "_david.archive",
             ),
         )
 
@@ -114,40 +114,38 @@ class FailureValues(unittest.TestCase):
         self.assertAlmostEqual(reward[1], 0.0)
         self.assertGreater(reward[0], reward[1])
 
-    def test_unparameterized_and_non_finite_energy_sort_last(self):
-        with patch.object(AllChem, "MMFFHasAllMoleculeParams", return_value=False):
-            self.assertIsNone(conformers._force_field(Chem.MolFromSmiles("CCO"), small()))
-        with patch.object(conformers, "_force_field", return_value=None):
-            self.assertEqual(
-                conformers.single_point_energy(Chem.MolFromSmiles("CCO"), small()), math.inf
-            )
 
-        class NaNField:
-            def CalcEnergy(self):
-                return float("nan")
-
-        with patch.object(conformers, "_force_field", return_value=NaNField()):
-            self.assertEqual(
-                conformers.single_point_energy(Chem.MolFromSmiles("CCO"), small()), math.inf
-            )
-
-
-class Relaxation(unittest.TestCase):
-    @staticmethod
-    def _both_arms(cfg, directory):
-        return (
-            conformers.build_reference(replace(cfg, minimize=True), Path(directory) / "a.sdf"),
-            conformers.build_reference(replace(cfg, minimize=False), Path(directory) / "b.sdf"),
+class Conformers(unittest.TestCase):
+    def test_build_reference_is_deterministic_preserves_stereo_and_enforces_rmsd_diversity(self):
+        cfg = replace(
+            small(),
+            reference_smiles="C[C@H](O)CC(=O)Nc1ccccc1",
+            reference_attempts=24,
+            reference_conformers=3,
+            reference_rmsd=0.5,
         )
-
-    def test_minimization_lowers_reference_energy_and_keeps_bank_size(self):
-        cfg = replace(small(), reference_attempts=8, reference_conformers=3)
+        expected = Chem.MolToSmiles(Chem.MolFromSmiles(cfg.reference_smiles))
         with tempfile.TemporaryDirectory() as directory:
-            relaxed, plain = self._both_arms(cfg, directory)
-        self.assertEqual(len(relaxed), len(plain))
-        best_relaxed = min(conformers.single_point_energy(mol, cfg) for mol in relaxed)
-        best_plain = min(conformers.single_point_energy(mol, cfg) for mol in plain)
-        self.assertLess(best_relaxed, best_plain)
+            bank_a = conformers.build_reference(cfg, Path(directory) / "a.sdf")
+            bank_b = conformers.build_reference(cfg, Path(directory) / "b.sdf")
+            self.assertGreaterEqual(len(bank_a), 2)
+            self.assertLessEqual(len(bank_a), cfg.reference_conformers)
+            self.assertEqual(len(bank_a), len(bank_b))
+            self.assertEqual({conformers._stereo_key(m) for m in bank_a}, {expected})
+            for ma, mb in zip(bank_a, bank_b, strict=True):
+                np.testing.assert_allclose(
+                    ma.GetConformer().GetPositions(), mb.GetConformer().GetPositions(), atol=0
+                )
+            probes = [Chem.RemoveHs(Chem.Mol(m)) for m in bank_a]
+            for i in range(len(probes)):
+                for j in range(i + 1, len(probes)):
+                    self.assertGreater(conformers._rmsd(probes[i], probes[j]), cfg.reference_rmsd)
+
+            with (
+                patch.object(conformers, "_stereo_key", return_value="unexpected"),
+                self.assertRaises(RuntimeError),
+            ):
+                conformers.build_reference(cfg, Path(directory) / "bad.sdf")
 
     def test_parallel_embedding_is_identical_to_serial(self):
         smiles = [
@@ -161,11 +159,11 @@ class Relaxation(unittest.TestCase):
             "CC(C)Cc1ccccc1",
             "CCCCO",
         ]
-        cfg = replace(small(), max_conformers=2, max_isomers=1, minimize=False)
+        cfg = replace(small(), max_conformers=2, max_isomers=1)
 
         def embed(n_jobs):
             with tempfile.TemporaryDirectory() as directory:
-                generator = conformers.RelaxingConformerGenerator(replace(cfg, n_jobs=n_jobs))
+                generator = conformers.ETKDGConformerGenerator(replace(cfg, n_jobs=n_jobs))
                 path = Path(generator.genConformers(smiles, directory))
                 out = {}
                 for mol in parallel.read_sdf(path):
@@ -195,11 +193,11 @@ class Relaxation(unittest.TestCase):
             "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
             "c1ccc2c(c1)ccc(O)c2",
         ]
-        cfg = replace(small(), max_conformers=4, max_isomers=4, minimize=False)
+        cfg = replace(small(), max_conformers=4, max_isomers=4)
 
         def embed(n_jobs):
             with tempfile.TemporaryDirectory() as directory:
-                generator = conformers.RelaxingConformerGenerator(replace(cfg, n_jobs=n_jobs))
+                generator = conformers.ETKDGConformerGenerator(replace(cfg, n_jobs=n_jobs))
                 path = Path(generator.genConformers(smiles, directory))
                 raw_sdf = path.read_text(encoding="utf-8")
                 coords = {}
@@ -219,100 +217,6 @@ class Relaxation(unittest.TestCase):
                 np.array(poses), np.array(par_coords[name]), atol=0, err_msg=name
             )
 
-    def test_unconverged_and_faulting_conformers_survive_with_energy_recorded(self):
-        mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
-        AllChem.EmbedMolecule(mol, randomSeed=0xC0FFEE)
-
-        class Unconverged:
-            def Minimize(self, maxIts=0):
-                return 1
-
-            def CalcEnergy(self):
-                return 12.5
-
-        with patch.object(conformers, "_force_field", return_value=Unconverged()):
-            out, reason = conformers._relax((mol, small(minimize=True), False))
-        self.assertIsNotNone(out)
-        self.assertEqual(reason, "unconverged")
-        self.assertAlmostEqual(out.GetDoubleProp("Energy"), 12.5)
-        self.assertEqual(out.GetIntProp("MinimizeStatus"), 1)
-
-        class Exploding:
-            def Minimize(self, maxIts=0):
-                raise ValueError("bad direction")
-
-            def CalcEnergy(self):
-                return 0.0
-
-        with patch.object(conformers, "_force_field", return_value=Exploding()):
-            out2, reason2 = conformers._relax((mol, small(), False))
-        self.assertIsNotNone(out2)
-        self.assertEqual(reason2, "relax_raised")
-
-    def test_strict_stereo_applies_only_to_reference_and_candidates_skip_stereo_key(self):
-        mol = Chem.AddHs(Chem.MolFromSmiles("C[C@H](O)CC"))
-        AllChem.EmbedMolecule(mol, randomSeed=0xC0FFEE)
-
-        class Relaxed:
-            def Minimize(self, maxIts=0):
-                return 0
-
-            def CalcEnergy(self):
-                return 1.0
-
-        with (
-            patch.object(conformers, "_force_field", return_value=Relaxed()),
-            patch.object(conformers, "_stereo_key", side_effect=["before", "after"]),
-        ):
-            kept, reason = conformers._relax((mol, small(), True))
-        self.assertIsNone(kept)
-        self.assertEqual(reason, "stereo_changed")
-
-        with (
-            patch.object(conformers, "_force_field", return_value=Relaxed()),
-            patch.object(conformers, "_stereo_key", return_value=None),
-        ):
-            self.assertEqual(
-                conformers._relax((mol, small(), True))[1], "stereo_uncheckable"
-            )
-
-        # Candidate relaxation (strict_stereo=False) must skip _stereo_key completely and still record Energy.
-        with (
-            patch.object(conformers, "_force_field", return_value=Relaxed()),
-            patch.object(conformers, "_stereo_key", side_effect=AssertionError("must skip")),
-        ):
-            kept_cand, reason_cand = conformers._relax((mol, small(), False))
-        self.assertIsNotNone(kept_cand)
-        self.assertEqual(reason_cand, "converged")
-        self.assertAlmostEqual(kept_cand.GetDoubleProp("Energy"), 1.0)
-        self.assertEqual(kept_cand.GetIntProp("MinimizeStatus"), 0)
-
-    def test_per_instance_relaxation_counts_and_reference_stereoisomer_guard(self):
-        cfg = replace(
-            small(),
-            reference_smiles="C[C@H](O)CC",
-            reference_attempts=4,
-            reference_conformers=2,
-            minimize=True,
-        )
-        gen_a = conformers.RelaxingConformerGenerator(cfg)
-        gen_b = conformers.RelaxingConformerGenerator(cfg)
-        with tempfile.TemporaryDirectory() as directory:
-            gen_a.genConformers(["CCO"], directory)
-            self.assertGreater(sum(gen_a.relaxation_counts.values()), 0)
-            self.assertEqual(gen_b.relaxation_counts, {})
-
-            bank = conformers.build_reference(replace(cfg, minimize=False), Path(directory) / "ref.sdf")
-            expected = Chem.MolToSmiles(Chem.MolFromSmiles(cfg.reference_smiles))
-            self.assertTrue(bank)
-            self.assertEqual({conformers._stereo_key(m) for m in bank}, {expected})
-
-            with (
-                patch.object(conformers, "_stereo_key", return_value="unexpected"),
-                self.assertRaises(RuntimeError),
-            ):
-                conformers.build_reference(replace(cfg, minimize=False), Path(directory) / "bad.sdf")
-
 
 class Rocs(unittest.TestCase):
     def _bank(self, directory):
@@ -321,7 +225,6 @@ class Rocs(unittest.TestCase):
             reference_smiles="CCO",
             reference_attempts=3,
             reference_conformers=2,
-            minimize=False,
         )
         path = Path(directory) / "ref.sdf"
         conformers.build_reference(cfg, path)
@@ -329,7 +232,7 @@ class Rocs(unittest.TestCase):
 
     def _scorer(self, cfg, path, **changes):
         return rocs.ComboROCSScorer(
-            conformer_generator=conformers.RelaxingConformerGenerator(cfg),
+            conformer_generator=conformers.ETKDGConformerGenerator(cfg),
             references=str(path),
             score_type="TanimotoCombo",
             color_ff=cfg.color_ff,
@@ -352,7 +255,7 @@ class Rocs(unittest.TestCase):
             cfg, path = self._bank(directory)
             mols = [Chem.MolFromSmiles(s) for s in ("CCO", "CCN", "c1ccccc1O")] + [None]
             native = RDKitROCSScorer(
-                conformer_generator=conformers.RelaxingConformerGenerator(cfg),
+                conformer_generator=conformers.ETKDGConformerGenerator(cfg),
                 references=str(path),
                 score_type="TanimotoCombo",
                 color_ff=cfg.color_ff,
@@ -422,7 +325,7 @@ class Rocs(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as directory:
             cfg, path = self._bank(directory)
-            cfg_ser = replace(cfg, minimize=True, max_conformers=3, max_isomers=2, n_jobs=1)
+            cfg_ser = replace(cfg, max_conformers=3, max_isomers=2, n_jobs=1)
             cfg_par = replace(cfg_ser, n_jobs=4)
 
             serial_scorer = self._scorer(cfg_ser, path)
@@ -471,7 +374,6 @@ class Rocs(unittest.TestCase):
                 reference_attempts=3,
                 reference_conformers=2,
                 max_conformers=3,
-                minimize=False,
                 n_jobs=1,
             )
             path = Path(directory) / "ref.sdf"
@@ -701,10 +603,14 @@ class PriorCacheTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             objectives.reward_scheme("PRTD", prtd_distance_metric="bogus")
+        self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 2)
+        base_key = prior_cache.prior_cache_key(base)
+        self.assertIsNotNone(base_key)
+        self.assertTrue(str(base_key).startswith("etkdg_"))
         for mutated in (
-            replace(base, minimize=False),
             replace(base, color_ff="fdef"),
             replace(base, max_conformers=4),
+            replace(base, reference_rmsd=0.8),
             replace(base, alignment_shape_weight=0.2),
             replace(base, rocs_color_weight=1.2, rocs_shape_weight=0.8),
             replace(base, rocs_color_alpha=0.5),
@@ -726,7 +632,7 @@ class PriorCacheTests(unittest.TestCase):
             root = Path(tmp)
             cache_dir = root / "cache"
             ref_sdf = root / "ref.sdf"
-            cfg_no_qed = small(minimize=False, include_qed=False, n_prior=len(smiles))
+            cfg_no_qed = small(include_qed=False, n_prior=len(smiles))
             refs = conformers.build_reference(cfg_no_qed, ref_sdf)
             scorers_no_qed = objectives.build_scorers(cfg_no_qed, refs)
             live_thresh, live_scores = objectives.calibrate_thresholds(cfg_no_qed, scorers_no_qed, smiles)
@@ -739,7 +645,6 @@ class PriorCacheTests(unittest.TestCase):
             self.assertIsNotNone(bundle)
 
             cfg_qed = small(
-                minimize=False,
                 include_qed=True,
                 n_prior=len(smiles),
                 sa_reward_zero=4.5,
@@ -767,7 +672,6 @@ class PriorCacheTests(unittest.TestCase):
 
             # Decoupled Tversky + C:S weighted prior bundle roundtrips identically to live scoring.
             cfg_tvr = small(
-                minimize=False,
                 include_qed=True,
                 n_prior=len(smiles),
                 alignment_shape_weight=0.4,
@@ -810,7 +714,6 @@ class PriorCacheTests(unittest.TestCase):
             pkg.write_bytes(b"pkg-bytes")
             vocab.write_bytes(b"vocab-bytes")
             cfg = small(
-                minimize=False,
                 n_prior=len(smiles),
                 n_final=len(smiles),
                 epochs=1,
@@ -884,7 +787,7 @@ class FailFastErrorPropagation(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 parallel.map_tasks(parallel._identity, list(range(40)), 4)
 
-            gen = conformers.RelaxingConformerGenerator(cfg)
+            gen = conformers.ETKDGConformerGenerator(cfg)
             with tempfile.TemporaryDirectory() as tmp, self.assertRaises(RuntimeError):
                 parallel.parallel_embed(
                     ["CCO"] * 10,
@@ -900,7 +803,7 @@ class FailFastErrorPropagation(unittest.TestCase):
             ref_sdf = Path(tmp) / "ref.sdf"
             parallel.write_sdf(ref_sdf, [ref])
             scorer = rocs.ComboROCSScorer(
-                conformer_generator=conformers.RelaxingConformerGenerator(cfg),
+                conformer_generator=conformers.ETKDGConformerGenerator(cfg),
                 references=[str(ref_sdf)],
                 n_jobs=4,
             )
@@ -913,9 +816,9 @@ class FailFastErrorPropagation(unittest.TestCase):
             ):
                 scorer._score_chunk([f"C{'C' * i}" for i in range(10)])
 
-    def test_empty_conformer_output_and_all_dropped_relaxation_fail_fast(self):
-        cfg = small(n_jobs=1, minimize=False)
-        gen = conformers.RelaxingConformerGenerator(cfg)
+    def test_empty_conformer_output_fails_fast(self):
+        cfg = small(n_jobs=1)
+        gen = conformers.ETKDGConformerGenerator(cfg)
         with tempfile.TemporaryDirectory() as tmp:
             empty_sdf = Path(tmp) / "conformers.sdf"
             empty_sdf.write_text("")
@@ -924,22 +827,6 @@ class FailFastErrorPropagation(unittest.TestCase):
                 self.assertEqual(gen.genConformers(["invalid_smiles"] * 12, tmp), str(empty_sdf))
                 with self.assertRaises(RuntimeError):
                     gen.genConformers(["CCO"] * 10, tmp)
-
-        cfg_min = small(n_jobs=1, minimize=True)
-        mols = []
-        for idx in range(10):
-            mol = Chem.MolFromSmiles("CCO")
-            AllChem.EmbedMolecule(mol)
-            mol.SetProp("_Name", f"mol_{idx}+0")
-            mols.append(mol)
-        with tempfile.TemporaryDirectory() as tmp:
-            sdf = Path(tmp) / "conformers.sdf"
-            parallel.write_sdf(sdf, mols)
-            with (
-                patch.object(conformers, "_relax", side_effect=lambda t: (None, "solver_raised")),
-                self.assertRaises(RuntimeError),
-            ):
-                conformers.relax_sdf(sdf, cfg_min)
 
 
 class TelemetryAndMonitorTests(unittest.TestCase):
@@ -1076,9 +963,6 @@ class TelemetryAndMonitorTests(unittest.TestCase):
             "train_smiles_parse_s",
             "train_embed_workers_s",
             "train_embed_merge_s",
-            "train_relax_read_s",
-            "train_relax_workers_s",
-            "train_relax_write_s",
             "train_sdf_read_s",
             "train_rocs_workers_s",
             "train_rocs_overhead_s",
@@ -1090,9 +974,6 @@ class TelemetryAndMonitorTests(unittest.TestCase):
             "eval_sample_s",
             "eval_embed_workers_s",
             "eval_embed_merge_s",
-            "eval_relax_read_s",
-            "eval_relax_workers_s",
-            "eval_relax_write_s",
             "eval_sdf_read_s",
             "eval_rocs_workers_s",
             "eval_other_s",
@@ -1119,14 +1000,14 @@ class TelemetryAndMonitorTests(unittest.TestCase):
     def test_combo_rocs_scorer_timings_closure_and_window_isolation(self):
         import time
 
-        cfg = small(n_jobs=1, minimize=True, max_conformers=2, max_isomers=1)
+        cfg = small(n_jobs=1, max_conformers=2, max_isomers=1)
         ref = Chem.MolFromSmiles("c1ccccc1")
         AllChem.EmbedMolecule(ref, randomSeed=42)
         with tempfile.TemporaryDirectory() as tmp:
             ref_sdf = Path(tmp) / "ref.sdf"
             parallel.write_sdf(ref_sdf, [ref])
             scorer = rocs.ComboROCSScorer(
-                conformer_generator=conformers.RelaxingConformerGenerator(cfg),
+                conformer_generator=conformers.ETKDGConformerGenerator(cfg),
                 references=[str(ref_sdf)],
                 n_jobs=1,
             )
@@ -1142,19 +1023,7 @@ class TelemetryAndMonitorTests(unittest.TestCase):
                 places=9,
             )
             self.assertAlmostEqual(
-                scorer.timings.relax_read_s
-                + scorer.timings.relax_workers_s
-                + scorer.timings.relax_write_s,
-                scorer.timings.relax_s,
-                places=9,
-            )
-            self.assertAlmostEqual(
                 d1["embed_workers_s"] + d1["embed_merge_s"], d1["embed_s"], delta=0.002
-            )
-            self.assertAlmostEqual(
-                d1["relax_read_s"] + d1["relax_workers_s"] + d1["relax_write_s"],
-                d1["relax_s"],
-                delta=0.002,
             )
             self.assertLessEqual(abs(wall1 - d1["total_wall_s"]), 0.25)
 
@@ -1202,7 +1071,7 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
             self.assertAlmostEqual(mod[1], 1.0, places=6)
 
     def test_dissim2d_prior_cache_parity(self):
-        base_cfg = small(n_prior=4, include_qed=True, minimize=False)
+        base_cfg = small(n_prior=4, include_qed=True)
         prior_smis = [
             "c1ccccc1O",
             "CC(=O)Nc1ccc(O)cc1",
@@ -1229,7 +1098,7 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
             self.assertIsNotNone(saved)
 
             for fp_type in ("murcko_ecfp4", "rdkfp"):
-                cfg = small(n_prior=4, include_qed=True, minimize=False, dissim_fp=fp_type)
+                cfg = small(n_prior=4, include_qed=True, dissim_fp=fp_type)
                 # Key stays identical to the 3-objective baseline so existing caches hit immediately.
                 self.assertEqual(prior_cache.prior_cache_key(cfg), prior_cache.prior_cache_key(base_cfg))
                 loaded = prior_cache.load_prior_bundle(cfg, prior_smis, cache_root=cache_root)
@@ -1253,14 +1122,14 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                 )
 
     def test_rocs_cross_epoch_cache_bit_exact_and_skips_timeout(self):
-        cfg = small(n_jobs=1, minimize=False, max_conformers=2, max_isomers=1)
+        cfg = small(n_jobs=1, max_conformers=2, max_isomers=1)
         ref = Chem.MolFromSmiles("c1ccccc1")
         AllChem.EmbedMolecule(ref, randomSeed=42)
         with tempfile.TemporaryDirectory() as tmp:
             ref_sdf = Path(tmp) / "ref.sdf"
             parallel.write_sdf(ref_sdf, [ref])
             scorer = rocs.ComboROCSScorer(
-                conformer_generator=conformers.RelaxingConformerGenerator(cfg),
+                conformer_generator=conformers.ETKDGConformerGenerator(cfg),
                 references=[str(ref_sdf)],
                 n_jobs=1,
             )

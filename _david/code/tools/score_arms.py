@@ -71,8 +71,19 @@ def rebuild(
     use_double_precision_pickling()
     seed_everything(cfg.seed)
 
+    scorers = build_scorers(cfg, [str(reference)])
+    if recorded.get("minimize"):
+        from _david.archive.code.mmff94s import RelaxingConformerGenerator
+
+        scorers[0].conformer_generator = RelaxingConformerGenerator(
+            cfg,
+            minimize=True,
+            dielectric=float(recorded.get("dielectric", 78.4)),
+            dielectric_model=int(recorded.get("dielectric_model", 1)),
+            max_iterations=int(recorded.get("max_iterations", 500)),
+        )
     env = build_environment(
-        build_scorers(cfg, [str(reference)]),
+        scorers,
         recorded_thresholds(recorded),
         reward_scheme(cfg.scheme, prtd_distance_metric=cfg.prtd_distance_metric),
     )

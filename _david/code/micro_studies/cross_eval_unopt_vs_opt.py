@@ -27,10 +27,10 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
 
+from _david.archive.code.mmff94s import RelaxingConformerGenerator
 from _david.code.analysis._helpers import morgan_fp
 from _david.code.analysis.metrics import max_consecutive_rotatable_bonds, medchem_flags
 from _david.code.rl.config import Config
-from _david.code.rl.conformers import RelaxingConformerGenerator
 from _david.code.rl.parallel import use_double_precision_pickling
 from _david.code.rl.rocs import ComboROCSScorer
 
@@ -422,7 +422,13 @@ def main() -> int:
     opt_cfg = replace(Config.from_dict(opt_cfg_dict), n_jobs=args.n_jobs)
     ref_sdf = OPT_DIR / "reference.sdf"
     scorer = ComboROCSScorer(
-        conformer_generator=RelaxingConformerGenerator(opt_cfg),
+        conformer_generator=RelaxingConformerGenerator(
+            opt_cfg,
+            minimize=bool(opt_cfg_dict.get("minimize", True)),
+            dielectric=float(opt_cfg_dict.get("dielectric", 78.4)),
+            dielectric_model=int(opt_cfg_dict.get("dielectric_model", 1)),
+            max_iterations=int(opt_cfg_dict.get("max_iterations", 500)),
+        ),
         references=str(ref_sdf),
         score_type="TanimotoCombo",
         color_ff=opt_cfg.color_ff,

@@ -18,7 +18,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdShapeAlign
 
-from _david.code.rl.conformers import RelaxingConformerGenerator
+from _david.code.rl.conformers import ETKDGConformerGenerator
 from _david.code.rl.parallel import (
     SCORE_CHUNK,
     pool_can_run,
@@ -484,7 +484,7 @@ class ComboROCSScorer(RDKitROCSScorer):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             t_gen = time.perf_counter()
             if active_pool is not None and isinstance(
-                self.conformer_generator, RelaxingConformerGenerator
+                self.conformer_generator, ETKDGConformerGenerator
             ):
                 try:
                     conf_file = self.conformer_generator.genConformers(
@@ -497,7 +497,6 @@ class ComboROCSScorer(RDKitROCSScorer):
                 conf_file = self.conformer_generator.genConformers(unique_smiles, tmpdir)
             gen_wall = time.perf_counter() - t_gen
             embed_stats = getattr(self.conformer_generator, "last_embed_stats", None)
-            relax_stats = getattr(self.conformer_generator, "last_relax_stats", None)
             if isinstance(embed_stats, dict) and embed_stats:
                 emb_w = float(embed_stats.get("workers_s", 0.0))
                 emb_m = float(embed_stats.get("merge_s", 0.0))
@@ -510,18 +509,6 @@ class ComboROCSScorer(RDKitROCSScorer):
                 emb_cpu = emb_w
                 emb_shards = [emb_w] if emb_w > 0 else []
 
-            if isinstance(relax_stats, dict) and relax_stats:
-                rel_r = float(relax_stats.get("read_s", 0.0))
-                rel_w = float(relax_stats.get("workers_s", 0.0))
-                rel_wr = float(relax_stats.get("write_s", 0.0))
-                rel_cpu = float(relax_stats.get("cpu_s", rel_w))
-                rel_cmax = float(relax_stats.get("conf_max_s", 0.0))
-            else:
-                rel_s_raw = getattr(self.conformer_generator, "last_relax_s", None)
-                rel_r, rel_w, rel_wr = 0.0, (float(rel_s_raw) if isinstance(rel_s_raw, (int, float)) else 0.0), 0.0
-                rel_cpu = rel_w
-                rel_cmax = 0.0
-
             t_read = time.perf_counter()
             conformers_by_mol = _group_conformers_by_mol(conf_file)
             sdf_read_s = time.perf_counter() - t_read
@@ -531,12 +518,6 @@ class ComboROCSScorer(RDKitROCSScorer):
         self.timings.embed_merge_s += emb_m
         self.timings.embed_cpu_s += emb_cpu
         self.timings.embed_shard_times.extend(emb_shards)
-        self.timings.relax_read_s += rel_r
-        self.timings.relax_workers_s += rel_w
-        self.timings.relax_write_s += rel_wr
-        self.timings.relax_cpu_s += rel_cpu
-        if rel_cmax > 0.0:
-            self.timings.relax_conf_maxes.append(rel_cmax)
         self.timings.sdf_read_s += sdf_read_s
         self.timings.n_unique += len(unique_smiles)
         self.timings.n_confs += n_confs
@@ -545,7 +526,7 @@ class ComboROCSScorer(RDKitROCSScorer):
         self._last_chunk_timeouts = set()
         if not conformers_by_mol:
             chunk_wall = time.perf_counter() - t_chunk
-            known = emb_w + emb_m + rel_r + rel_w + rel_wr + sdf_read_s
+            known = emb_w + emb_m + sdf_read_s
             self.timings.rocs_overhead_s += max(0.0, chunk_wall - known)
             return scores, by_id_tan, by_id_tvr
 
@@ -588,7 +569,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                 by_id_tvr[mol_id] = NO_OVERLAY
 
         chunk_wall = time.perf_counter() - t_chunk
-        known = emb_w + emb_m + rel_r + rel_w + rel_wr + sdf_read_s + rocs_workers_s
+        known = emb_w + emb_m + sdf_read_s + rocs_workers_s
         self.timings.rocs_overhead_s += max(0.0, chunk_wall - known)
         return scores, by_id_tan, by_id_tvr
 

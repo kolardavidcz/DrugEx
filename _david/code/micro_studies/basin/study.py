@@ -32,13 +32,9 @@ from rdkit import Chem
 from rdkit.Chem import rdMolAlign
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
+from _david.archive.code.mmff94s import RelaxingConformerGenerator, single_point_energy
 from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.conformers import (
-    RelaxingConformerGenerator,
-    _stereo_key,
-    build_reference,
-    single_point_energy,
-)
+from _david.code.rl.conformers import _stereo_key, build_reference
 from _david.code.rl.parallel import (
     check_pool,
     pool_can_run,
@@ -71,7 +67,7 @@ def _parse_isomer_id(conf: Chem.Mol) -> int:
     return int(tail) if sep and tail.isdigit() else 0
 
 
-def _conformer_energy_status(conf: Chem.Mol, cfg: Config) -> tuple[float, int]:
+def _conformer_energy_status(conf: Chem.Mol, cfg: Config, *, minimize: bool = False) -> tuple[float, int]:
     """Return ``(energy_kcal_mol, status)`` without mutating ``conf``."""
     if conf.HasProp("Energy"):
         energy = float(conf.GetDoubleProp("Energy"))
@@ -82,7 +78,7 @@ def _conformer_energy_status(conf: Chem.Mol, cfg: Config) -> tuple[float, int]:
     energy = single_point_energy(conf, cfg)
     if not math.isfinite(energy):
         return math.inf, -2
-    return energy, (-3 if cfg.minimize else -1)
+    return energy, (-3 if minimize else -1)
 
 
 def _heavy_rmsd_matrix(group_confs: list[Chem.Mol]) -> np.ndarray:
@@ -358,6 +354,7 @@ class SliceGridSearch:
     opt_param: float
     cfg: Config
     color_ff: str
+    minimize: bool = False
     grid_cells: tuple[tuple[int, int], ...] = GRID_CELLS
 
     def evaluate_molecule(
@@ -397,7 +394,7 @@ class SliceGridSearch:
             energies: list[float] = []
             statuses: list[int] = []
             for conf in sub_confs:
-                e, st = _conformer_energy_status(conf, self.cfg)
+                e, st = _conformer_energy_status(conf, self.cfg, minimize=self.minimize)
                 energies.append(e)
                 statuses.append(st)
             group_data.append(
@@ -427,7 +424,7 @@ class SliceGridSearch:
             out_rows.append(
                 {
                     "can_smiles": smiles,
-                    "minimize": bool(self.cfg.minimize),
+                    "minimize": bool(self.minimize),
                     "C": int(c_lim),
                     "K": int(k_lim),
                     "n_isomers": len(iso_rows),
@@ -522,7 +519,6 @@ def evaluate_molecules(
         return out_tsv
 
     cfg = Config(
-        minimize=minimize,
         color_ff=color_ff,
         reference_conformers=4,
         max_conformers=30,
@@ -531,12 +527,13 @@ def evaluate_molecules(
     )
     ref_path = out_dir / f"reference_{tag}_K4.sdf"
     refs = read_sdf(ref_path) if ref_path.is_file() else build_reference(cfg, ref_path)
-    generator = RelaxingConformerGenerator(cfg)
+    generator = RelaxingConformerGenerator(cfg, minimize=minimize)
     search = SliceGridSearch(
         references=refs,
         opt_param=cfg.alignment_shape_weight,
         cfg=cfg,
         color_ff=cfg.color_ff,
+        minimize=minimize,
     )
     worker_count = resolve_workers(cfg.n_jobs)
     for chunks_done, start in enumerate(range(0, len(todo), chunk_size), start=1):

@@ -138,8 +138,12 @@ def describe(root: Path) -> dict[str, object]:
     }
 
 
-def iter_run_dirs(root: Path) -> list[Path]:
-    """Return every run directory (holding ``manifest.json``) anywhere under ``root``."""
+def iter_run_dirs(root: Path, *, include_archive: bool = False) -> list[Path]:
+    """Return every run directory (holding ``manifest.json``) anywhere under ``root``.
+
+    Excludes ``archive/`` subdirectories by default so active analysis stays pure-ETKDGv3;
+    pass ``include_archive=True`` to include archived legacy/MMFF94s runs.
+    """
     found: list[Path] = []
     if not root.is_dir():
         return found
@@ -149,7 +153,12 @@ def iter_run_dirs(root: Path) -> list[Path]:
             found.append(directory)
             return
         for child in sorted(directory.iterdir()):
-            if not child.is_dir() or child.name.startswith(".") or child.name in _NON_RUN_DIRS:
+            if (
+                not child.is_dir()
+                or child.name.startswith(".")
+                or child.name in _NON_RUN_DIRS
+                or (not include_archive and child.name == "archive")
+            ):
                 continue
             _walk(child)
 

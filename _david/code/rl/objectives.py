@@ -11,7 +11,7 @@ import pandas as pd
 from rdkit import Chem
 
 from _david.code.rl.config import MOLECULE_LEVEL, PRTD_METRICS, ROCS_PUBLISHED_MAX, SCHEMES, Config
-from _david.code.rl.conformers import RelaxingConformerGenerator
+from _david.code.rl.conformers import ETKDGConformerGenerator
 from _david.code.rl.dissimilarity import Dissimilarity2DScorer
 from _david.code.rl.rocs import ComboROCSScorer
 from drugex.training.environment import DrugExEnvironment
@@ -55,7 +55,7 @@ def scorer_keys(scorers: Sequence[Any]) -> list[str]:
 def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[Any]:
     """Build ordered objective scorers on [0, 1]: ROCS, SA desirability, and optional QED."""
     rocs = ComboROCSScorer(
-        conformer_generator=RelaxingConformerGenerator(cfg),
+        conformer_generator=ETKDGConformerGenerator(cfg),
         references=references,
         score_type="TanimotoCombo",
         color_ff=cfg.color_ff,

@@ -65,7 +65,6 @@ class Config:
     rocs_shape_beta: float = 1.0  # shape Tversky beta (excess candidate volume)
     rocs_color_alpha: float = 1.0  # colour Tversky alpha (uncovered reference colour)
     rocs_color_beta: float = 1.0  # colour Tversky beta (excess candidate colour)
-    minimize: bool = True  # relax reference and candidate conformers with MMFF94s
     reference_conformers: int = 4  # K: poses kept in reference.sdf
     max_conformers: int = 20  # C: candidate conformers per stereoisomer
     dissim_fp: str = ""  # "" (off) | murcko_ecfp4 | gen_murcko_ecfp4 | rdkfp
@@ -89,10 +88,7 @@ class Config:
     n_final: int = 5000  # molecules sampled from the final policy checkpoint
     monitor_sample_size: int = 1000  # pure-agent draws per epoch for SEDiv@1k + #Substructures (0 = off)
 
-    # Conformer relaxation & reference-bank protocol (Rule B: ascending MMFF94s energy + RMSD)
-    dielectric: float = 78.4  # solvent dielectric constant (78.4 = water)
-    dielectric_model: int = 1  # 1 = constant, 2 = distance-dependent
-    max_iterations: int = 500  # MMFF94s minimization iteration cap per conformer
+    # Conformer & reference-bank protocol (pure ETKDGv3 + greedy heavy-atom RMSD > 0.5 A)
     max_isomers: int = 4  # enumerated unassigned stereoisomers cap
     max_heavy_atoms: int = 45  # candidates above this are skipped (score 0)
     max_rotatable_bonds: int = 15  # candidates above this are skipped (score 0)
@@ -115,8 +111,6 @@ class Config:
             )
         if self.color_ff not in COLOR_FFS:
             raise ValueError(f"unknown color_ff {self.color_ff!r}; expected one of {COLOR_FFS}")
-        if self.dielectric_model not in (1, 2):
-            raise ValueError(f"dielectric_model must be 1 or 2, not {self.dielectric_model!r}")
         if not all(map(math.isfinite, self.fixed_thresholds)):
             raise ValueError(f"fixed_thresholds must be finite, not {self.fixed_thresholds!r}")
         if not 0 <= self.alignment_shape_weight <= 1:

@@ -144,6 +144,7 @@ def map_tasks(
     count = resolve_workers(n_jobs)
     if pool is None and not pool_can_run(count, len(tasks), min_items=32):
         return [fn(task) for task in tasks]
+    use_double_precision_pickling()
     cs = chunksize if chunksize is not None else max(1, len(tasks) // (max(count, 1) * 4))
     try:
         if pool is not None:
@@ -257,6 +258,7 @@ def _embed_one_isomer(
 
     t0 = time.perf_counter()
     sdf_text = ""
+    iso.SetProp("_Name", f"mol_{mol_idx}+{iso_idx}")
     try:
         conf_ids = AllChem.EmbedMultipleConfs(iso, numConfs=max_conformers, params=etkdg)
         if len(conf_ids) > 0:
@@ -299,6 +301,7 @@ def parallel_embed(
             )
         return out
 
+    use_double_precision_pickling()
     max_conformers = int(native_kwargs.get("max_conformers", 10))
     timeout = int(native_kwargs.get("timeout", 20))
     n_prep = max(1, min(count * 2, len(smiles_list)))

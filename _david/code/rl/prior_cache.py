@@ -24,7 +24,12 @@ import pandas as pd
 from rdkit import Chem
 
 from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.conformers import CANONICALIZE_TAUTOMER, FORCE_FIELD, PROTONATE
+from _david.code.rl.conformers import (
+    CANONICALIZE_TAUTOMER,
+    CONFORMER_ENGINE,
+    PROTONATE,
+    REFERENCE_SELECTION,
+)
 from _david.code.rl.objectives import scorer_key
 from _david.code.rl.provenance import digest
 from _david.code.rl.rocs import combo_score
@@ -33,7 +38,7 @@ from drugex.training.scorers.sascorer import calculateScore
 
 logger = logging.getLogger(__name__)
 
-PRIOR_CACHE_SCHEMA_VERSION = 1
+PRIOR_CACHE_SCHEMA_VERSION = 2
 PRIOR_SCORE_COLUMNS = (
     "SMILES",
     "Canonical",
@@ -113,11 +118,8 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
         "reference_attempts": int(cfg.reference_attempts),
         "reference_conformers": int(cfg.reference_conformers),
         "reference_rmsd": round(float(cfg.reference_rmsd), 6),
-        "force_field": FORCE_FIELD if cfg.minimize else None,
-        "minimize": bool(cfg.minimize),
-        "dielectric": round(float(cfg.dielectric), 6) if cfg.minimize else None,
-        "dielectric_model": int(cfg.dielectric_model) if cfg.minimize else None,
-        "max_iterations": int(cfg.max_iterations) if cfg.minimize else None,
+        "conformer_engine": CONFORMER_ENGINE,
+        "reference_selection": REFERENCE_SELECTION,
         "protonate": bool(PROTONATE),
         "canonicalize_tautomer": bool(CANONICALIZE_TAUTOMER),
         "max_conformers": int(cfg.max_conformers),
@@ -149,7 +151,7 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
 def _key_from_axes(cfg: Config, axes: dict[str, object]) -> str:
     payload = json.dumps(axes, sort_keys=True, separators=(",", ":")).encode()
     digest_12 = hashlib.sha256(payload).hexdigest()[:12]
-    m_tok = "m1" if cfg.minimize else "m0"
+    engine_tok = "etkdg"
     ff_tok = _COLOR_FF_TOKENS.get(
         cfg.color_ff, re.sub(r"[^A-Za-z0-9]+", "", str(cfg.color_ff))[:6] or "ff"
     )
@@ -159,10 +161,19 @@ def _key_from_axes(cfg: Config, axes: dict[str, object]) -> str:
         extra = (
             f"_cs{round(float(cfg.rocs_color_weight) * 10):02d}x"
             f"{round(float(cfg.rocs_shape_weight) * 10):02d}"
-            f"_ca{round(float(cfg.rocs_color_alpha) * 10):02d}"
         )
+        if cfg.rocs_shape_alpha != 1.0 or cfg.rocs_shape_beta != 1.0:
+            extra += (
+                f"_sa{round(float(cfg.rocs_shape_alpha) * 10):02d}"
+                f"b{round(float(cfg.rocs_shape_beta) * 10):02d}"
+            )
+        if cfg.rocs_color_alpha != 1.0 or cfg.rocs_color_beta != 1.0:
+            extra += (
+                f"_ca{round(float(cfg.rocs_color_alpha) * 10):02d}"
+                f"b{round(float(cfg.rocs_color_beta) * 10):02d}"
+            )
     return (
-        f"{m_tok}_r{int(cfg.reference_conformers)}_c{int(cfg.max_conformers)}_"
+        f"{engine_tok}_r{int(cfg.reference_conformers)}_c{int(cfg.max_conformers)}_"
         f"{ff_tok}_{s_tok}{extra}_n{int(cfg.n_prior)}_seed{int(cfg.seed)}_{digest_12}"
     )
 
