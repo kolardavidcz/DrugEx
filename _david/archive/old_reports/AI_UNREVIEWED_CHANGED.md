@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> - **Written:** `2026-11-10 (updated 2026-12-05)`
+> - **Editorial review date:** `2026-12-18`
+> - **Why no longer relevant / replacement:** Describes the retired pre-ETKDGv3 MMFF94s/Rule-B architecture and removed `scorers/` layout; replaced by live `_david/code/AGENTS.md` and `_david/BASE_FACTS.md`.
+
 # What changed, against the previous pipeline
 
 > **2026-12-05 Architecture Update (`dev`):** `_david/code/` has been reorganized into five

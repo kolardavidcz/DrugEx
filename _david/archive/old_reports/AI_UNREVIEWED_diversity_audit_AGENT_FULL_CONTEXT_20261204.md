@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> - **Written:** `2026-12-04`
+> - **Editorial review date:** `2026-12-18`
+> - **Why no longer relevant / replacement:** Pre-`NMNAT2` snapshot citing retired `ChEMBL1993 DNMT1` and pre-fix Class B counts; replaced by live tables in `_david/results/studies/diversity_audit/tables/` and `_david/BASE_FACTS.md`.
+
 # AGENT FULL CONTEXT ARCHIVE — FAIR Pre-Research Calibration of Internal Structural Diversity Metrics & Post-RL Filters (`_david/code/analysis/diversity_audit/`)
 
 > **⚠️ EXPLICIT AI-AUTHORSHIP & HUMAN-UNVERIFIED PRE-RESEARCH DISCLOSURE:**

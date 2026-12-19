@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> - **Written:** `2026-12-04`
+> - **Editorial review date:** `2026-12-18`
+> - **Why no longer relevant / replacement:** Pre-`NMNAT2` snapshot with stale Class B counts and retired `DNMT1` framing; replaced by `_david/results/studies/diversity_audit/tables/` and `_david/results/studies/filter_audit/Filter_Proof_Report.md`.
+
 # Internal Pre-Research Calibration Note: Diversity Metrics and Post-RL Filtering for EGCG 3D Scaffold Hopping
 
 **Document Type:** Internal Pre-Research Evaluation Calibration Note &nbsp;|&nbsp; **Date:** 2026-12-04 &nbsp;|&nbsp; **Branch / Commits:** `dev` @ `55419a98` (benchmarks) & `fbc20905` (figures, `tracked_dirty: false`) &nbsp;|&nbsp; **Scope:** 15 Tier-1 Arms · 265 Campaign Runs · 282 Curated ChEMBL DNMT1 Compounds

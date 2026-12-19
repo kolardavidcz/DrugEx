@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> - **Written:** `2026-12-04`
+> - **Editorial review date:** `2026-12-18`
+> - **Why no longer relevant / replacement:** Duplicate lowercase report from the retired `ChEMBL1993 DNMT1` CONFORGE ablation (deleted from `_david/results/studies/` on `2026-12-18`); superseded on `NMNAT2` by `_david/results/studies/conformer/20261218_nmnat2_neutral_audit/REPORT.md`.
+
 # Controlled 5-Arm Conformer Protocol Ablation (`20261204_0212_conforge_ablation_v1`)
 
 - **PBS Job:** `26264947.pbs-m1.metacentrum.cz` (`Exit_status = 0`, `16` CPUs / `13` workers, `walltime = 01:41:31`, git `3f9b3c7c`)

@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> - **Written:** `2026-11-26 (updated 2026-12-05)`
+> - **Editorial review date:** `2026-12-18`
+> - **Why no longer relevant / replacement:** Proposed diagnostic/optimization backlog whose items were either implemented in `rl/` + `analysis/` or retired alongside `MMFF94s`.
+
 # Proposed Diagnostics & Benchmarks (Literature-Driven)
 
 > **2026-12-05 Target Paradigm & Path Realignment:** The biological target of this thesis is **human `NMNAT2` (`UniProt Q9BZQ4`)** — NOT `DNMT1` (`CHEMBL1993`, `PDB 4WXX`). `NMNAT2` has **0 PDB crystal structures** and **0 ChEMBL bioactivity entries**; real wet-lab positive/negative controls live in [`_david/data/references/nmnat2_egcg_analogs_curated.tsv`](data/references/nmnat2_egcg_analogs_curated.tsv) (curated from Tribble et al. 2024, `WO2024170772A1`, and Cuřínová et al. 2026). Note also that `_david/code/scorers/` was refactored into [`_david/code/rl/`](code/rl/) (`config.py`, `conformers.py`, `rocs.py`, `objectives.py`), and parts of Items **2–3** (`#Substructures`, `silly_walks`, split `PAINS_A`/`PAINS_B`, `BRENK`, `max_consec_rotb`, Class B True Hops) are already implemented in [`_david/code/analysis/scorecard.py`](code/analysis/scorecard.py) and [`_david/code/micro_studies/diversity_audit/`](code/micro_studies/diversity_audit/).

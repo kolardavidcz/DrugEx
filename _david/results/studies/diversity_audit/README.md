@@ -1,13 +1,13 @@
 # `diversity_audit` — Internal Diversity Metrics & Gate-0 MedChem Calibration
 
 **Status:** Complete **AI-executed pre-research calibration** (`human_verified: false` in [`provenance.json`](provenance.json); generated `2026-12-05T21:26:40Z` at commit `548b47c7`).
-> **CRITICAL STALENESS WARNING:** [`tables/*.tsv`](tables/), [`figures/`](figures/), and [`provenance.json`](provenance.json) reflect the **`2026-12-05` `NMNAT2` migration & `chromane_bioisostere` fix (`548b47c7`)**, whereas [`AGENT_FULL_CONTEXT.md`](AGENT_FULL_CONTEXT.md) and [`Diversity_and_Filter_Benchmark_Report.md`](Diversity_and_Filter_Benchmark_Report.md) / `.pdf` are **stale `2026-12-04` snapshots** still citing `ChEMBL DNMT1 (n=282)`, old pre-fix `Class B` counts (`596` vs live `540`), and pre-refactor code paths. **Always cite [`tables/*.tsv`](tables/) and [`provenance.json`](provenance.json), never the two stale `.md` reports.**
+> **Provenance note:** [`tables/*.tsv`](tables/), [`figures/`](figures/), and [`provenance.json`](provenance.json) reflect the `2026-12-05` `NMNAT2` dataset (`548b47c7`). Superseded `2026-12-04` prose snapshots were archived in [`../../../archive/old_reports/`](../../../archive/old_reports/). **Always cite [`tables/*.tsv`](tables/) and [`provenance.json`](provenance.json).**
 
 ## Why
 Calibrate post-RL diversity metrics (`#Circles`, `SEDiv@1k`, REINVENT 4 scaffold metrics, unfolded `#Substructures`), radius & runtime trade-offs, greedy shadowing order-of-operations, Gate-0 plausibility against real wet-lab `NMNAT2` actives, the `ECFP4 < 0.30` EGCG blind spot, and strict `Class B` scaffold-hop yield across `265` RL runs before final thesis analysis.
 
 ## What (Setup & Provenance)
-- **Code & command:** [`_david/code/micro_studies/diversity_audit/`](../../code/micro_studies/diversity_audit/) (`python -m _david.code.micro_studies.diversity_audit`).
+- **Code & command:** [`_david/code/micro_studies/diversity_audit/`](../../../code/micro_studies/diversity_audit/) (`python -m _david.code.micro_studies.diversity_audit`).
 - **Benchmarks (`15` Tier-1 arms × `5,000` samples, `265` complete campaign runs, `40` curated `NMNAT2` actives):**
   - **Gate-0 (`clean_hit`):** `Desired == 1 ∧ QED ≥ 0.50 ∧ SA_raw ≤ 3.74 ∧ ¬PAINS_AB ∧ ¬BRENK ∧ ECFP4 < 0.30 ∧ consec_rotb ≤ 3 ∧ silly_walks ≤ 0.10`.
   - **Class B True Hop:** Gate-0 clean `∧ ¬{chromane, tetralin, dihydrobenzofuran, benzodioxane, chromane_bioisostere} ∧ MACCS < 0.50 ∧ GenMurk < 0.55`.
@@ -33,9 +33,8 @@ Verified directly from [`tables/`](tables/) and [`provenance.json`](provenance.j
 
 ## Caveats & Limits
 - Marked `human_verified: false` in `provenance.json`; requires human review before final thesis inclusion.
-- Do **not** edit existing hashed files inside `tables/`, `figures/`, or the two `.md`/`.pdf` reports without regenerating via `python -m _david.code.micro_studies.diversity_audit` (updating `provenance.json` SHA-256 digests).
-- `AGENT_FULL_CONTEXT.md` and `Diversity_and_Filter_Benchmark_Report.{md,pdf}` contain stale pre-`ab53788c` `DNMT1` prose and numbers.
+- Do **not** edit existing hashed files inside `tables/` or `figures/` without regenerating via `python -m _david.code.micro_studies.diversity_audit` (updating `provenance.json` SHA-256 digests).
 
 ## Files
-- **Live authoritative outputs:** [`provenance.json`](provenance.json), [`tables/`](tables/) (`9` TSVs), [`figures/`](figures/) (`fig01`..`fig05`).
-- **Stale `2026-12-04` prose snapshots *(do not cite numbers from these)*:** [`AGENT_FULL_CONTEXT.md`](AGENT_FULL_CONTEXT.md), [`Diversity_and_Filter_Benchmark_Report.md`](Diversity_and_Filter_Benchmark_Report.md), `Diversity_and_Filter_Benchmark_Report.pdf`.
+- **Live authoritative outputs:** [`provenance.json`](provenance.json), [`tables/`](tables/) (`9` TSVs), [`figures/`](figures/) (`fig01`..`fig05`), [`circles_calibration/REPORT.md`](circles_calibration/REPORT.md).
+- **Archived `2026-12-04` prose snapshots:** Moved to [`../../../archive/old_reports/`](../../../archive/old_reports/).

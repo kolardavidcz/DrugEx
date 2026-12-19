@@ -12,6 +12,8 @@ Code is the single source of truth. Read [`rl/config.py`](rl/config.py) (`Config
 | `micro_studies/` | Standalone conformer/basin/diversity studies | `conformer/`, `basin/`, `diversity_audit/`, `campaign_history.py` *(study configs never auto-change `rl/config.py`)* |
 | `tests/` | High-signal behavioural & invariant tests | `test_rl.py`, `test_analysis.py`, `test_tools.py` |
 
+**Acyclic dependency boundaries** (enforced by `TestArchitectureBoundaries` in `tests/test_rl.py`): `rl/` imports nothing from `tools/`, `analysis/`, `micro_studies/`, or `_david/archive/`; `tools/metacentrum/job.py` uses Python stdlib only.
+
 ## 5 Silent Runtime / RDKit Invariants
 
 These failure modes corrupt numbers silently without raising exceptions:
@@ -19,8 +21,11 @@ These failure modes corrupt numbers silently without raising exceptions:
 1. **ROCS score scale (`[0, 2]` vs `[0, 1]`):** RDKit `TanimotoCombo = Shape + Color` lives on `[0, 2]`. `rl/objectives.py` divides by `ROCS_PUBLISHED_MAX = 2.0` (`[0, 1]`) for RL objective parity, while `analysis/` normalizes back to `[0, 2]`. Never compare raw and normalized columns across regimes.
 2. **Disjoint conformer RNG streams:** RDKit seeds conformer `i` as `base_seed * (i + 1)` (`42 * 43 == 43 * 42` collides). Keep reference and candidate seeds disjoint and `seed * max_conformers < 2**31`.
 3. **ETKDG & multiprocessing parity:** Create a fresh `ETKDGv3()` per molecule (`EmbedMultipleConfs` mutates `maxIterations` in place when `0`); enable double-precision all-properties pickle mode before pooling (default float32 pickle caused `0.069` overlay drift); keep `numThreads = 1` inside worker pools to prevent oversubscription.
-4. **Conformer symmetry & physical naming:** Reference and candidate conformers share `rl/conformers.py` (`PROTONATE = False` so neutral EGCG is not deprotonated; `MMFF94s` only, no UFF fallback; `dielectric = 78.4, dielectric_model = 1` is **uniform dielectric electrostatic screening**, never a solvent model; stereo-inverted reference poses are dropped; reference bank uses Rule B ascending MMFF94s energy + RMSD).
-5. **Reward, checkpoints & denominators:** `PRCD`/`PRTD` ignore `thresholds` in the reward (`WS` converts them to weights). Clean completion writes `models/desired_ratio_at_stop.pkg`; `SIGTERM` writes `models/interrupted.pkg`. Unscorable SA = `10.0` (worst) and failed ROCS = `0.0` — never silently drop failed parses from denominators. Upstream `SequenceExplorer` hardcodes per-epoch eval to `n_samples / 10 = 100` vs `n_final = 5000`; pure-agent `SEDiv@1k` + `#Substructures` telemetry runs separately via `rl/telemetry.py`.
+4. **Conformer symmetry:** Reference and candidate conformers share `rl/conformers.py` (pure `ETKDGv3`, `PROTONATE = False` so neutral EGCG is not deprotonated, `CANONICALIZE_TAUTOMER = True`, and a stereo-verified `K` EGCG reference bank selected via greedy heavy-atom `RMSD > 0.5 Å`).
+5. **Reward, checkpoints & denominators:** `PRCD`/`PRTD` ignore `thresholds` in the reward (`WS` converts them to weights). Clean completion writes `models/desired_ratio_at_stop.pkg`; `SIGTERM` writes `models/interrupted.pkg`.
+   - Unscorable SA = `10.0` (worst) and failed ROCS = `0.0` — never silently drop failed parses from denominators.  
+   - Upstream `SequenceExplorer` hardcodes per-epoch eval to `n_samples / 10 = 100` vs `n_final = 5000`  
+   - pure-agent `SEDiv@1k` + `#Substructures` telemetry runs separately via `rl/telemetry.py`.
 
 ## Commands
 

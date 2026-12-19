@@ -1,9 +1,0 @@
-{
-  "name": "conforge_ablation_v1",
-  "mode": "ablation",
-  "runs": [],
-  "args": [],
-  "mem_gb": 32,
-  "source": "/storage/brno2/brno2/kolardavidcz/DrugEx/releases/3f9b3c7cf1f28482bc6ef51fff584237ef8d5501",
-  "revision": "3f9b3c7cf1f28482bc6ef51fff584237ef8d5501"
-}
