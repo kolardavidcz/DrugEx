@@ -1011,6 +1011,11 @@ def _train_policy(
                 _save_model(explorer.getModel(), target)
             except Exception:
                 logger.exception("failed to save %s", target.name)
+            if completed and getattr(explorer, "bestState", None) is not None:
+                try:
+                    _save_model(explorer.bestState, run_dir / "models" / "best_desired_ratio.pkg")
+                except Exception:
+                    logger.exception("failed to save best_desired_ratio.pkg")
             if on_main and previous is not None:
                 signal.signal(signal.SIGTERM, previous)
 

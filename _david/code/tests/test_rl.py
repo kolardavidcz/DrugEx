@@ -1090,6 +1090,8 @@ class TelemetryAndMonitorTests(unittest.TestCase):
             with patch.object(runner, "SequenceExplorer", SequenceExplorer):
                 runner._train_policy(cfg, run_dir, agent, agent, env)
 
+            self.assertTrue((run_dir / "models" / "desired_ratio_at_stop.pkg").is_file())
+            self.assertTrue((run_dir / "models" / "best_desired_ratio.pkg").is_file())
             train_log = pd.read_csv(run_dir / "rl_train_smiles.tsv", sep="\t")
             timing_log = pd.read_csv(run_dir / "rl_timing.tsv", sep="\t")
             fit_log = pd.read_csv(run_dir / "rl_fit.tsv", sep="\t")
