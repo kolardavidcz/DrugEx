@@ -35,7 +35,7 @@ from _david.code.analysis.metrics import (
     sparse_sphere_exclusion,
 )
 from _david.code.rl.config import PROJECT_ROOT
-from _david.code.rl.provenance import iter_run_dirs
+from _david.code.rl.infra.provenance import iter_run_dirs
 
 RDLogger.DisableLog("rdApp.*")
 

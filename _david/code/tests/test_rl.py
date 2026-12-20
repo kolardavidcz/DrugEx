@@ -19,20 +19,22 @@ import torch
 from rdkit import Chem
 from rdkit.Chem import AllChem
 
-from _david.code.rl import (
-    conformers,
-    dissimilarity,
-    objectives,
-    parallel,
-    prior_cache,
-    provenance,
-    rocs,
+from _david.code.rl import objectives
+from _david.code.rl import run as runner
+from _david.code.rl.config import (
+    EGCG,
+    PROJECT_ROOT,
+    ROCS_PUBLISHED_MAX,
+    Config,
+    FixedThreshold,
+    PriorPercentileThreshold,
+    ReferenceScoreThreshold,
+    TanimotoCombo,
+    TverskyCombo,
 )
-from _david.code.rl import (
-    run as runner,
-)
-from _david.code.rl.config import EGCG, PROJECT_ROOT, ROCS_PUBLISHED_MAX, Config
-from _david.code.rl.provenance import STOP_ARM
+from _david.code.rl.infra import butina, parallel, prior_cache, provenance
+from _david.code.rl.infra.provenance import STOP_ARM
+from _david.code.rl.scorers import conformers, dissimilarity, rocs
 from drugex.training.environment import DrugExEnvironment
 from drugex.training.rewards import ParetoCrowdingDistance
 from drugex.training.scorers.modifiers import ClippedScore
@@ -131,7 +133,7 @@ class Conformers(unittest.TestCase):
             self.assertGreaterEqual(len(bank_a), 2)
             self.assertLessEqual(len(bank_a), cfg.reference_conformers)
             self.assertEqual(len(bank_a), len(bank_b))
-            self.assertEqual({conformers._stereo_key(m) for m in bank_a}, {expected})
+            self.assertEqual({conformers.stereo_smiles(m) for m in bank_a}, {expected})
             for ma, mb in zip(bank_a, bank_b, strict=True):
                 np.testing.assert_allclose(
                     ma.GetConformer().GetPositions(), mb.GetConformer().GetPositions(), atol=0
@@ -142,8 +144,8 @@ class Conformers(unittest.TestCase):
                     self.assertGreater(conformers._rmsd(probes[i], probes[j]), cfg.reference_rmsd)
 
             with (
-                patch.object(conformers, "_stereo_key", return_value="unexpected"),
-                self.assertLogs("_david.code.rl.conformers", level="WARNING") as logs,
+                patch.object(conformers, "stereo_smiles", return_value="unexpected"),
+                self.assertLogs("_david.code.rl.scorers.conformers", level="WARNING") as logs,
                 self.assertRaises(RuntimeError),
             ):
                 conformers.build_reference(cfg, Path(directory) / "bad.sdf")
@@ -168,7 +170,7 @@ class Conformers(unittest.TestCase):
                 reference_smiles="Cn1cnc2c1c(=O)n(C)c(=O)n2C",
                 reference_attempts=20,
                 reference_conformers=4,
-                reference_rmsd=0.0,
+                reference_rmsd=None,
             )
             caff_bank = conformers.build_reference(caff_cfg, Path(directory) / "caff.sdf")
             self.assertEqual(len(caff_bank), 1)
@@ -179,7 +181,7 @@ class Conformers(unittest.TestCase):
                 reference_smiles="C[C@H](O)CC(=O)Nc1ccccc1",
                 reference_attempts=30,
                 reference_conformers=1,
-                reference_rmsd=0.0,
+                reference_rmsd=None,
             )
             flex_cfg3 = replace(flex_cfg1, reference_conformers=3)
             b1 = conformers.build_reference(flex_cfg1, Path(directory) / "f1.sdf")
@@ -547,7 +549,7 @@ class StartMethod(unittest.TestCase):
         with (
             patch.object(parallel, "_POOL_BROKEN", False),
             patch.object(parallel, "pool_context", return_value=_Dead()),
-            self.assertLogs("_david.code.rl.parallel", level="ERROR") as dead_logs,
+            self.assertLogs("_david.code.rl.infra.parallel", level="ERROR") as dead_logs,
         ):
             self.assertIn("broken", parallel.check_pool(timeout=1.0))
         self.assertTrue(any("Too many open files" in msg for msg in dead_logs.output))
@@ -557,7 +559,7 @@ class StartMethod(unittest.TestCase):
         with (
             patch.object(parallel, "_POOL_BROKEN", False),
             patch.object(parallel, "pool_context", return_value=wedged),
-            self.assertLogs("_david.code.rl.parallel", level="ERROR") as wedged_logs,
+            self.assertLogs("_david.code.rl.infra.parallel", level="ERROR") as wedged_logs,
         ):
             result = parallel.check_pool(timeout=0.2)
             self.assertIn("broken", result)
@@ -761,7 +763,7 @@ class PriorCacheTests(unittest.TestCase):
             invalid = projected["Valid"] == 0
             self.assertEqual(int(invalid.sum()), 3)
             self.assertTrue(np.allclose(projected.loc[invalid, "SA"], 0.0))
-            with self.assertLogs("_david.code.rl.prior_cache", level="WARNING") as cache_logs:
+            with self.assertLogs("_david.code.rl.infra.prior_cache", level="WARNING") as cache_logs:
                 self.assertIsNone(
                     prior_cache.load_prior_bundle(
                         cfg_qed, list(reversed(smiles)), cache_root=cache_dir
@@ -884,7 +886,7 @@ class FailFastErrorPropagation(unittest.TestCase):
             patch.object(parallel, "pool_context", return_value=_CrashingContext()),
         ):
             with (
-                self.assertLogs("_david.code.rl.parallel", level="ERROR") as map_logs,
+                self.assertLogs("_david.code.rl.infra.parallel", level="ERROR") as map_logs,
                 self.assertRaises(RuntimeError),
             ):
                 parallel.map_tasks(parallel._identity, list(range(40)), 4)
@@ -893,7 +895,7 @@ class FailFastErrorPropagation(unittest.TestCase):
             gen = conformers.ETKDGConformerGenerator(cfg)
             with (
                 tempfile.TemporaryDirectory() as tmp,
-                self.assertLogs("_david.code.rl.parallel", level="ERROR") as emb_logs,
+                self.assertLogs("_david.code.rl.infra.parallel", level="ERROR") as emb_logs,
                 self.assertRaises(RuntimeError),
             ):
                 parallel.parallel_embed(
@@ -920,7 +922,7 @@ class FailFastErrorPropagation(unittest.TestCase):
                 patch.object(rocs, "pool_context", return_value=_CrashingContext()),
                 patch.object(scorer.conformer_generator, "genConformers", return_value=str(ref_sdf)),
                 patch.object(rocs, "_group_conformers_by_mol", return_value={i: [ref] for i in range(10)}),
-                self.assertLogs("_david.code.rl.rocs", level="ERROR") as rocs_logs,
+                self.assertLogs("_david.code.rl.scorers.rocs", level="ERROR") as rocs_logs,
                 self.assertRaises(RuntimeError),
             ):
                 scorer._score_chunk([f"C{'C' * i}" for i in range(10)])
@@ -933,12 +935,12 @@ class FailFastErrorPropagation(unittest.TestCase):
             empty_sdf = Path(tmp) / "conformers.sdf"
             empty_sdf.write_text("")
             with patch.object(conformers, "parallel_embed", return_value=empty_sdf):
-                with self.assertLogs("_david.code.rl.conformers", level="WARNING") as warn_logs:
+                with self.assertLogs("_david.code.rl.scorers.conformers", level="WARNING") as warn_logs:
                     self.assertEqual(gen.genConformers(["CCO"], tmp), str(empty_sdf))
                     self.assertEqual(gen.genConformers(["invalid_smiles"] * 12, tmp), str(empty_sdf))
                 self.assertEqual(len(warn_logs.output), 2)
                 with (
-                    self.assertLogs("_david.code.rl.conformers", level="ERROR") as err_logs,
+                    self.assertLogs("_david.code.rl.scorers.conformers", level="ERROR") as err_logs,
                     self.assertRaises(RuntimeError),
                 ):
                     gen.genConformers(["CCO"] * 10, tmp)
@@ -951,7 +953,7 @@ class TelemetryAndMonitorTests(unittest.TestCase):
         from rdkit.Chem import rdFingerprintGenerator
         from rdkit.ML.Cluster import Butina
 
-        from _david.code.rl.telemetry import butina_clusters
+        from _david.code.rl.infra.butina import butina_clusters
 
         smis = [
             "CCO",
@@ -1004,7 +1006,6 @@ class TelemetryAndMonitorTests(unittest.TestCase):
         expected_after = torch.rand(8)
 
         torch.manual_seed(12345)
-        seen_epochs: list[tuple[int, float, float, float]] = []
         with tempfile.TemporaryDirectory() as tmp:
             mon = runner._MetricsMonitor(
                 str(Path(tmp) / "rl"),
@@ -1012,7 +1013,6 @@ class TelemetryAndMonitorTests(unittest.TestCase):
                 agent=agent,
                 sample_size=24,
                 seed=42,
-                on_epoch_logged=lambda ep, ms, mm, mio: seen_epochs.append((ep, ms, mm, mio)),
             )
             try:
                 mon.savePerformanceInfo({"Epoch": 1, "desired_ratio": 0.25})
@@ -1023,8 +1023,6 @@ class TelemetryAndMonitorTests(unittest.TestCase):
 
         torch.testing.assert_close(actual_after, expected_after)
         self.assertTrue(agent.training)
-        self.assertEqual(len(seen_epochs), 1)
-        self.assertEqual(seen_epochs[0][0], 1)
         for col in (
             "agent_valid_1k",
             "agent_unique_1k",
@@ -1037,7 +1035,7 @@ class TelemetryAndMonitorTests(unittest.TestCase):
         self.assertGreater(float(fit.loc[0, "agent_valid_1k"]), 0.0)
         self.assertGreater(int(fit.loc[0, "agent_butina_clusters_1k"]), 0)
 
-    def test_training_telemetry_logs_all_raw_draws_and_stage_timings(self):
+    def test_train_batch_logger_records_all_raw_draws_and_restores_hooks(self):
         from drugex.training.explorers.sequence_explorer import SequenceExplorer
 
         vocab_list = ["CCO", "c1ccccc1", "CCO", "CCN"]
@@ -1072,8 +1070,6 @@ class TelemetryAndMonitorTests(unittest.TestCase):
             ParetoCrowdingDistance(),
         )
         orig_get_rewards = env.getRewards
-        orig_get_scores = env.getScores
-        orig_sample = agent.sample
 
         cfg = small(
             epochs=2,
@@ -1092,8 +1088,8 @@ class TelemetryAndMonitorTests(unittest.TestCase):
 
             self.assertTrue((run_dir / "models" / "desired_ratio_at_stop.pkg").is_file())
             self.assertTrue((run_dir / "models" / "best_desired_ratio.pkg").is_file())
+            self.assertFalse((run_dir / "rl_timing.tsv").exists())
             train_log = pd.read_csv(run_dir / "rl_train_smiles.tsv", sep="\t")
-            timing_log = pd.read_csv(run_dir / "rl_timing.tsv", sep="\t")
             fit_log = pd.read_csv(run_dir / "rl_fit.tsv", sep="\t")
             probe_ep1 = pd.read_csv(run_dir / "eval_probes" / "epoch_001.tsv", sep="\t")
             probe_ep2 = pd.read_csv(run_dir / "eval_probes" / "epoch_002.tsv", sep="\t")
@@ -1109,90 +1105,39 @@ class TelemetryAndMonitorTests(unittest.TestCase):
         self.assertEqual(len(probe_ep2), 6)
         self.assertEqual(probe_ep1["Epoch"].unique().tolist(), [1])
         self.assertEqual(probe_ep2["Epoch"].unique().tolist(), [2])
-
-        self.assertEqual(len(timing_log), 2)
-        self.assertEqual(timing_log["n_raw"].tolist(), [10, 10])
-        self.assertTrue((timing_log["epoch_total_s"] >= 0.0).all())
-        wall_cols = (
-            "evolve_rnn_s",
-            "evolve_decode_dedup_s",
-            "train_smiles_parse_s",
-            "train_embed_workers_s",
-            "train_embed_merge_s",
-            "train_sdf_read_s",
-            "train_rocs_workers_s",
-            "train_rocs_overhead_s",
-            "train_sa_s",
-            "train_qed_s",
-            "reward_scheme_s",
-            "fair_log_s",
-            "pg_backward_s",
-            "eval_sample_s",
-            "eval_embed_workers_s",
-            "eval_embed_merge_s",
-            "eval_sdf_read_s",
-            "eval_rocs_workers_s",
-            "eval_other_s",
-            "monitor_sample_s",
-            "monitor_metrics_s",
-            "monitor_io_s",
-        )
-        for col in wall_cols:
-            self.assertIn(col, timing_log.columns)
-        for _, row in timing_log.iterrows():
-            self.assertLessEqual(
-                abs(float(row["epoch_total_s"]) - float(row["accounted_s"]) - float(row["unaccounted_s"])),
-                0.005,
-            )
-            self.assertLess(abs(float(row["unaccounted_s"])), 0.25)
-            self.assertGreaterEqual(float(row["fair_log_s"]), 0.0)
-            self.assertGreaterEqual(float(row["pg_backward_s"]), 0.0)
         self.assertIn("agent_butina_clusters_1k", fit_log.columns)
         self.assertIn("agent_butina_ratio_1k", fit_log.columns)
         # Wrapped methods must be restored cleanly after training exits.
         self.assertEqual(env.getRewards, orig_get_rewards)
-        self.assertEqual(env.getScores, orig_get_scores)
-        self.assertEqual(agent.sample, orig_sample)
+        self.assertIsNotNone(butina.BUTINA_SIM_DEFAULT)
 
-    def test_combo_rocs_scorer_timings_closure_and_window_isolation(self):
-        import time
-
-        cfg = small(n_jobs=1, max_conformers=2, max_isomers=1)
-        ref = Chem.MolFromSmiles("c1ccccc1")
-        AllChem.EmbedMolecule(ref, randomSeed=42)
-        with tempfile.TemporaryDirectory() as tmp:
-            ref_sdf = Path(tmp) / "ref.sdf"
-            parallel.write_sdf(ref_sdf, [ref])
-            scorer = rocs.ComboROCSScorer(
-                conformer_generator=conformers.ETKDGConformerGenerator(cfg),
-                references=[str(ref_sdf)],
-                n_jobs=1,
-            )
-
-            t0 = time.perf_counter()
-            scorer.getScores([Chem.MolFromSmiles("CCO")])
-            wall1 = time.perf_counter() - t0
-            d1 = scorer.timings.as_dict()
-            self.assertGreater(d1["rocs_cpu_s"], 0.0)
-            self.assertAlmostEqual(
-                scorer.timings.embed_workers_s + scorer.timings.embed_merge_s,
-                scorer.timings.embed_s,
-                places=9,
-            )
-            self.assertAlmostEqual(
-                d1["embed_workers_s"] + d1["embed_merge_s"], d1["embed_s"], delta=0.002
-            )
-            self.assertLessEqual(abs(wall1 - d1["total_wall_s"]), 0.25)
-
-            scorer.timings.clear_samples()
-            snap = scorer.timings.snapshot()
-            t1 = time.perf_counter()
-            scorer.getScores([Chem.MolFromSmiles("c1ccccc1")])
-            wall2 = time.perf_counter() - t1
-            delta = scorer.timings.delta(snap)
-            self.assertEqual(len(delta.rocs_mol_times), 1)
-            self.assertAlmostEqual(delta.rocs_mol_max_s, delta.rocs_mol_times[0], places=6)
-            self.assertLessEqual(abs(wall2 - delta.total_wall_s), 0.25)
+    def test_config_typed_rocs_scoring_threshold_rules_and_legacy_from_dict(self):
+        cfg_default = Config()
+        self.assertEqual(cfg_default.prtd_distance_metric, "")
+        self.assertEqual(cfg_default.resolved_timeout(), 60)
+        self.assertEqual(replace(cfg_default, max_conformers=40).resolved_timeout(), 120)
+        self.assertEqual(replace(cfg_default, max_conformers=5).resolved_timeout(), 30)
+        self.assertIsInstance(cfg_default.rocs_scoring(), TanimotoCombo)
+        tvr_cfg = replace(cfg_default, rocs_color_alpha=0.3, rocs_color_beta=0.7)
+        self.assertIsInstance(tvr_cfg.rocs_scoring(), TverskyCombo)
+        rules = cfg_default.threshold_rules(["ROCS", "SA", "QED"])
+        self.assertEqual(
+            rules,
+            {
+                "ROCS": PriorPercentileThreshold(90.0),
+                "SA": ReferenceScoreThreshold(),
+                "QED": FixedThreshold(0.5),
+            },
+        )
+        # Legacy config.json sentinels (0.0 / -1.0) normalize cleanly to None on load.
+        restored = Config.from_dict(
+            {"reference_rmsd": 0.0, "dissim_reward_one": -1.0, "dissim_reward_zero": -1.0}
+        )
+        self.assertIsNone(restored.reference_rmsd)
+        self.assertIsNone(restored.dissim_reward_one)
+        self.assertIsNone(restored.dissim_reward_zero)
+        # Full scheme class names resolve identically to short aliases.
+        self.assertIs(type(objectives.reward_scheme("ParetoCrowdingDistance")), ParetoCrowdingDistance)
 
 
 class Phase2DissimilarityAndCache(unittest.TestCase):

@@ -149,7 +149,7 @@ class Ceiling(unittest.TestCase):
 class CrossStudyTests(unittest.TestCase):
     def test_non_default_color_ff_matches_pair_components(self):
         from _david.code.micro_studies.conformer import cross_study
-        from _david.code.rl.rocs import pair_components
+        from _david.code.rl.scorers.rocs import pair_components
 
         smi_ref = "c1ccccc1OCC(=O)O"
         smi_cand = "c1ccccc1NC(=O)C"
@@ -218,7 +218,7 @@ class ProtocolAblationTests(unittest.TestCase):
 
     def test_ablation_rocs_matches_pipeline_pair_components(self):
         from _david.code.micro_studies.conformer import protocol_ablation as pa
-        from _david.code.rl.rocs import pair_components
+        from _david.code.rl.scorers.rocs import pair_components
 
         cfg = pa.AblationConfig(arms=("current",), max_conformers=2, max_isomers=1, n_jobs=1)
         ref_mols, _, _, _ = pa.generate_conformers(

@@ -26,7 +26,7 @@ from _david.code.analysis._helpers import (
     threshold_rocs_scale,
     valid,
 )
-from _david.code.rl.provenance import atomic_write_text
+from _david.code.rl.infra.provenance import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
@@ -617,7 +617,7 @@ def analyse(run_dir: Path, *, with_3d: bool = False) -> Path:
     if with_3d and reference.is_file():
         try:
             from _david.code.rl.config import Config
-            from _david.code.rl.conformers import ETKDGConformerGenerator
+            from _david.code.rl.scorers.conformers import ETKDGConformerGenerator
 
             cfg_obj = Config.from_dict(config)
             if config.get("minimize"):

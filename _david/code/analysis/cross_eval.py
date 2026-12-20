@@ -32,10 +32,10 @@ import pandas as pd
 from rdkit import Chem
 
 from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.conformers import ETKDGConformerGenerator, build_reference
-from _david.code.rl.parallel import read_sdf
-from _david.code.rl.provenance import atomic_write_text
-from _david.code.rl.rocs import ComboROCSScorer
+from _david.code.rl.infra.parallel import read_sdf
+from _david.code.rl.infra.provenance import atomic_write_text
+from _david.code.rl.scorers.conformers import ETKDGConformerGenerator, build_reference
+from _david.code.rl.scorers.rocs import ComboROCSScorer
 
 logger = logging.getLogger(__name__)
 

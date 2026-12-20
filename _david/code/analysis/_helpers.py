@@ -26,7 +26,7 @@ from rdkit.Chem import (
 )
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
-from _david.code.rl.provenance import iter_run_dirs
+from _david.code.rl.infra.provenance import iter_run_dirs
 from drugex.training.scorers.sascorer import calculateScore as calculate_sa_score
 
 logger = logging.getLogger(__name__)

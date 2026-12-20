@@ -25,7 +25,7 @@ from scipy import sparse
 
 from _david.code.analysis import _helpers
 from _david.code.rl.config import EGCG, PROJECT_ROOT
-from _david.code.rl.telemetry import BUTINA_SIM_DEFAULT, butina_clusters, butina_summary
+from _david.code.rl.infra.butina import BUTINA_SIM_DEFAULT, butina_clusters, butina_summary
 
 RDLogger.DisableLog("rdApp.*")
 

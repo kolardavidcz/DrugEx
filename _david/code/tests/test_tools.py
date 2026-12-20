@@ -16,7 +16,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from _david.code.rl.config import PROJECT_ROOT
-from _david.code.rl.provenance import iter_run_dirs
+from _david.code.rl.infra.provenance import iter_run_dirs
 from _david.code.tools.metacentrum import job as job_module
 from _david.code.tools.metacentrum import submit as submit_module
 

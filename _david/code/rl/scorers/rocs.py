@@ -1,4 +1,4 @@
-"""3D ROCS shape + colour TanimotoCombo scorer extending DrugEx's RDKitROCSScorer."""
+"""3D ROCS shape + colour combo scorer extending DrugEx's ``RDKitROCSScorer``."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import logging
 import math
 import os
 import tempfile
-import time
 import weakref
 from collections import defaultdict
 from collections.abc import Mapping
@@ -18,14 +17,13 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import rdShapeAlign
 
-from _david.code.rl.conformers import ETKDGConformerGenerator
-from _david.code.rl.parallel import (
+from _david.code.rl.infra.parallel import (
     SCORE_CHUNK,
     pool_can_run,
     resolve_workers,
     use_double_precision_pickling,
 )
-from _david.code.rl.telemetry import ScorerTimings
+from _david.code.rl.scorers.conformers import ETKDGConformerGenerator, stereo_smiles
 from drugex.training.scorers.parallel import (
     ScoreTimeout,
     mol_timeout,
@@ -58,18 +56,6 @@ logger = logging.getLogger(__name__)
 NO_OVERLAY = (0.0, 0.0)
 NO_OVERLAY_QUAD = (0.0, 0.0, 0.0, 0.0)
 _T = TypeVar("_T")
-
-
-def _conformer_stereo_smiles(mol: Chem.Mol | None) -> str:
-    """Canonical isomeric SMILES recovered from 3D coordinates of ``mol``."""
-    if mol is None or mol.GetNumConformers() == 0:
-        return ""
-    try:
-        probe = Chem.Mol(mol)
-        Chem.AssignStereochemistryFrom3D(probe)
-        return Chem.MolToSmiles(Chem.RemoveHs(probe), isomericSmiles=True)
-    except Exception:
-        return ""
 
 
 def combo_score(
@@ -129,9 +115,8 @@ def pair_scores(
 ) -> tuple[float, float, float, float]:
     """Align ``query`` onto ``reference`` and return winning ``(shape_tan, color_tan, shape_tvr, color_tvr)``.
 
-    The winning overlay maximizes ``combo_score(shape_tvr, color_tvr, shape_weight, color_weight)``
-    over all conformer pairs and RDKit #8513 inertial-axis flips; ``opt_param`` sets
-    ``rdShapeAlign``'s pose objective. Uses pre-built ``rdShapeAlign.ShapeInput`` references
+    Maximizes ``combo_score(shape_tvr, color_tvr, shape_weight, color_weight)`` over all conformer
+    pairs and RDKit #8513 inertial-axis flips using pre-built ``rdShapeAlign.ShapeInput`` references
     and pre-flipped query conformers (matching upstream DrugEx PR #25) without mutating callers.
     """
     _ = ref_prepared, ref_self_overlaps
@@ -246,42 +231,29 @@ class PoseSearch:
             for ref in self.references
         ]
 
-    def best_timed_with_stereo(
+    def best_with_stereo(
         self,
         conformers: list[Chem.Mol],
         *,
         prepared_refs: list[list[tuple[Any, float, float]]] | None = None,
-    ) -> tuple[list[tuple[float, float, float, float]], str, float, bool]:
-        """Return ``(group_quads, best_stereo_smiles, elapsed_s, timed_out)`` within the time limit."""
-        t0 = time.perf_counter()
+    ) -> tuple[list[tuple[float, float, float, float]], str, bool]:
+        """Return ``(group_quads, best_stereo_smiles, timed_out)`` within the per-molecule timeout."""
         try:
             refs_si = self.build_prepared_refs() if prepared_refs is None else prepared_refs
             with molecule_time_limit(mol_timeout()):
                 paired = [
-                    self._best_of_group_with_stereo(conformers, indices, prepared_refs=refs_si)
+                    self._best_of_group(conformers, indices, prepared_refs=refs_si)
                     for indices in self.groups
                 ]
             quads = [quad for quad, _ in paired]
             stereo = paired[0][1] if paired else ""
-            return quads, stereo, time.perf_counter() - t0, False
+            return quads, stereo, False
         except ScoreTimeout as error:
             logger.warning("scoring timed out for one molecule (%s); scored 0.0", error)
-            return [NO_OVERLAY_QUAD for _ in self.groups], "", time.perf_counter() - t0, True
+            return [NO_OVERLAY_QUAD for _ in self.groups], "", True
         except (RuntimeError, ValueError, AttributeError, TypeError) as error:
             logger.warning("scoring failed for one molecule (%s); scored 0.0", error)
-            return [NO_OVERLAY_QUAD for _ in self.groups], "", time.perf_counter() - t0, False
-
-    def best_timed(
-        self,
-        conformers: list[Chem.Mol],
-        *,
-        prepared_refs: list[list[tuple[Any, float, float]]] | None = None,
-    ) -> tuple[list[tuple[float, float, float, float]], float, bool]:
-        """Return ``(group_quads, elapsed_s, timed_out)`` within the per-molecule time limit."""
-        quads, _stereo, elapsed, timed_out = self.best_timed_with_stereo(
-            conformers, prepared_refs=prepared_refs
-        )
-        return quads, elapsed, timed_out
+            return [NO_OVERLAY_QUAD for _ in self.groups], "", False
 
     def best(
         self,
@@ -290,9 +262,9 @@ class PoseSearch:
         prepared_refs: list[list[tuple[Any, float, float]]] | None = None,
     ) -> list[tuple[float, float, float, float]]:
         """Best ``(shape_tan, colour_tan, shape_tvr, colour_tvr)`` per reference group."""
-        return self.best_timed(conformers, prepared_refs=prepared_refs)[0]
+        return self.best_with_stereo(conformers, prepared_refs=prepared_refs)[0]
 
-    def _best_of_group_with_stereo(
+    def _best_of_group(
         self,
         conformers: list[Chem.Mol],
         indices: list[int],
@@ -341,18 +313,7 @@ class PoseSearch:
                 if total > best_total:
                     best, best_total, best_conf = found, total, conf
         win_mol = best_conf if best_conf is not None else (conformers[0] if conformers else None)
-        return best, _conformer_stereo_smiles(win_mol)
-
-    def _best_of_group(
-        self,
-        conformers: list[Chem.Mol],
-        indices: list[int],
-        *,
-        prepared_refs: list[list[tuple[Any, float, float]]] | None = None,
-    ) -> tuple[float, float, float, float]:
-        return self._best_of_group_with_stereo(
-            conformers, indices, prepared_refs=prepared_refs
-        )[0]
+        return best, stereo_smiles(win_mol)
 
 
 _SEARCH: PoseSearch | None = None
@@ -384,14 +345,12 @@ def _worker_init(search: PoseSearch) -> None:
 
 def _worker_score(
     task: tuple[int, list[Chem.Mol]],
-) -> tuple[int, list[tuple[float, float, float, float]], str, float, bool]:
+) -> tuple[int, list[tuple[float, float, float, float]], str, bool]:
     if _SEARCH is None:
         raise RuntimeError("ROCS worker pool was not initialized")
     mol_id, conformers = task
-    groups, stereo, elapsed_s, timed_out = _SEARCH.best_timed_with_stereo(
-        conformers, prepared_refs=_PREPARED_REFS
-    )
-    return mol_id, groups, stereo, elapsed_s, timed_out
+    groups, stereo, timed_out = _SEARCH.best_with_stereo(conformers, prepared_refs=_PREPARED_REFS)
+    return mol_id, groups, stereo, timed_out
 
 
 def _group_conformers_by_mol(sdf_path: str) -> dict[int, list[Chem.Mol]]:
@@ -466,7 +425,6 @@ class ComboROCSScorer(RDKitROCSScorer):
         self.components: dict[str, tuple[float, float]] = {}
         self.tversky_components: dict[str, tuple[float, float]] = {}
         self.best_stereo: dict[str, str] = {}
-        self.timings = ScorerTimings()
         self._score_cache: dict[
             str, tuple[np.ndarray, tuple[float, float], tuple[float, float], str]
         ] = {}
@@ -547,7 +505,6 @@ class ComboROCSScorer(RDKitROCSScorer):
         by_id_tan: dict[int, tuple[float, float]] = {}
         by_id_tvr: dict[int, tuple[float, float]] = {}
         by_id_stereo: dict[int, str] = {}
-        t_chunk = time.perf_counter()
 
         worker_count = resolve_workers(self.n_jobs)
         use_pool = pool_can_run(worker_count, len(unique_smiles), min_items=8)
@@ -561,7 +518,6 @@ class ComboROCSScorer(RDKitROCSScorer):
                 raise RuntimeError(f"parallel ROCS pool startup failed: {error}") from error
 
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
-            t_gen = time.perf_counter()
             if active_pool is not None and isinstance(
                 self.conformer_generator, ETKDGConformerGenerator
             ):
@@ -574,43 +530,13 @@ class ComboROCSScorer(RDKitROCSScorer):
                     raise
             else:
                 conf_file = self.conformer_generator.genConformers(unique_smiles, tmpdir)
-            gen_wall = time.perf_counter() - t_gen
-            embed_stats = getattr(self.conformer_generator, "last_embed_stats", None)
-            if isinstance(embed_stats, dict) and embed_stats:
-                emb_w = float(embed_stats.get("workers_s", 0.0))
-                emb_m = float(embed_stats.get("merge_s", 0.0))
-                emb_cpu = float(embed_stats.get("cpu_s", emb_w))
-                emb_shards = [float(x) for x in embed_stats.get("shard_times", ())]
-            else:
-                emb_s_raw = getattr(self.conformer_generator, "last_embed_s", None)
-                emb_w = float(emb_s_raw) if isinstance(emb_s_raw, (int, float)) else gen_wall
-                emb_m = 0.0
-                emb_cpu = emb_w
-                emb_shards = [emb_w] if emb_w > 0 else []
-
-            t_read = time.perf_counter()
             conformers_by_mol = _group_conformers_by_mol(conf_file)
-            sdf_read_s = time.perf_counter() - t_read
-
-        n_confs = sum(len(confs) for confs in conformers_by_mol.values())
-        self.timings.embed_workers_s += emb_w
-        self.timings.embed_merge_s += emb_m
-        self.timings.embed_cpu_s += emb_cpu
-        self.timings.embed_shard_times.extend(emb_shards)
-        self.timings.sdf_read_s += sdf_read_s
-        self.timings.n_unique += len(unique_smiles)
-        self.timings.n_confs += n_confs
-        self.timings.n_workers = worker_count
 
         self._last_chunk_timeouts = set()
         if not conformers_by_mol:
-            chunk_wall = time.perf_counter() - t_chunk
-            known = emb_w + emb_m + sdf_read_s
-            self.timings.rocs_overhead_s += max(0.0, chunk_wall - known)
             return scores, by_id_tan, by_id_tvr, by_id_stereo
 
         tasks = [(mol_id, conformers_by_mol.get(mol_id, [])) for mol_id in range(len(unique_smiles))]
-        t_rocs = time.perf_counter()
         if active_pool is not None:
             tasks_lpt = sorted(tasks, key=lambda item: len(item[1]), reverse=True)
             try:
@@ -621,21 +547,12 @@ class ComboROCSScorer(RDKitROCSScorer):
                 raise RuntimeError(f"parallel ROCS failed: {error}") from error
         else:
             results = [
-                (mol_id, *self._search.best_timed_with_stereo(confs, prepared_refs=self._prepared_refs))
+                (mol_id, *self._search.best_with_stereo(confs, prepared_refs=self._prepared_refs))
                 for mol_id, confs in tasks
             ]
-        rocs_workers_s = time.perf_counter() - t_rocs
 
-        mol_times = [dt for _, _, _, dt, _ in results]
-        timed_out_ids = {mol_id for mol_id, _, _, _, timed_out in results if timed_out}
-        self._last_chunk_timeouts = timed_out_ids
-        n_timeouts = len(timed_out_ids)
-        self.timings.rocs_workers_s += rocs_workers_s
-        self.timings.rocs_cpu_s += sum(mol_times)
-        self.timings.rocs_mol_times.extend(mol_times)
-        self.timings.rocs_timeouts += n_timeouts
-
-        for mol_id, groups, stereo, _, _ in results:
+        self._last_chunk_timeouts = {mol_id for mol_id, _, _, timed_out in results if timed_out}
+        for mol_id, groups, stereo, _ in results:
             for g_idx, (_shape_tan, _colour_tan, shape_tvr, colour_tvr) in enumerate(groups):
                 scores[mol_id, g_idx] = combo_score(
                     shape_tvr,
@@ -651,9 +568,6 @@ class ComboROCSScorer(RDKitROCSScorer):
                 by_id_tvr[mol_id] = NO_OVERLAY
             by_id_stereo[mol_id] = stereo
 
-        chunk_wall = time.perf_counter() - t_chunk
-        known = emb_w + emb_m + sdf_read_s + rocs_workers_s
-        self.timings.rocs_overhead_s += max(0.0, chunk_wall - known)
         return scores, by_id_tan, by_id_tvr, by_id_stereo
 
     def getScores(self, mols: Any, frags: Any = None) -> np.ndarray:
@@ -668,14 +582,10 @@ class ComboROCSScorer(RDKitROCSScorer):
         if not mols:
             return np.zeros((0, num_groups))
 
-        t_outer = time.perf_counter()
-        before_wall = self.timings.total_wall_s
-
         smiles_list = self._convert_to_smiles(mols)
         unique, unique_to_original = self._deduplicate_smiles(smiles_list)
         scores = np.zeros((len(mols), num_groups))
         if not unique:
-            self.timings.rocs_overhead_s += max(0.0, time.perf_counter() - t_outer)
             return scores
 
         all_tan: dict[str, tuple[float, float]] = {}
@@ -727,9 +637,6 @@ class ComboROCSScorer(RDKitROCSScorer):
         self.components = all_tan
         self.tversky_components = all_tvr
         self.best_stereo = all_stereo
-        outer_wall = time.perf_counter() - t_outer
-        inner_wall = self.timings.total_wall_s - before_wall
-        self.timings.rocs_overhead_s += max(0.0, outer_wall - inner_wall)
         return scores
 
     def stereo_frame(self, smiles: list[str]) -> dict[str, list[str]]:

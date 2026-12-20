@@ -43,13 +43,13 @@ from _david.code.micro_studies.conformer.config import (
     StudyConfig,
 )
 from _david.code.rl.config import parse_dataclass_overrides
-from _david.code.rl.parallel import resolve_workers
-from _david.code.rl.provenance import atomic_write_text
+from _david.code.rl.infra.parallel import resolve_workers
+from _david.code.rl.infra.provenance import atomic_write_text
 
 # The scoring seam the pipeline itself uses: best (shape, colour) over every
 # conformer-reference pair, with native's per-molecule guard. Importing it rather than
 # reimplementing it is the point -- the study must measure the pipeline's scorer.
-from _david.code.rl.rocs import PoseSearch, _annotate_color_features
+from _david.code.rl.scorers.rocs import PoseSearch, _annotate_color_features
 from drugex.training.scorers.parallel import pool_context
 
 logger = logging.getLogger(__name__)

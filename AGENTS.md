@@ -33,7 +33,7 @@ Open the local hub matching your task before editing:
 ```bash
 PY="$HOME/.local/share/venvs/global/bin/python"
 $PY -m _david.code.rl --tag probe
-$PY -m unittest discover -s _david/code/tests -p "test_*.py"
+$PY -m unittest discover -b -s _david/code/tests -p "test_*.py"
 ruff check _david
 $PY -m _david.code.analysis.health
 ```

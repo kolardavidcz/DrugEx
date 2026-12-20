@@ -47,7 +47,7 @@ from _david.code.analysis.metrics import (
 )
 from _david.code.analysis.scorecard import FLAGSHIP_PRESET
 from _david.code.rl.config import PROJECT_ROOT
-from _david.code.rl.provenance import STOP_ARM, iter_run_dirs
+from _david.code.rl.infra.provenance import STOP_ARM, iter_run_dirs
 
 RDLogger.DisableLog("rdApp.*")
 

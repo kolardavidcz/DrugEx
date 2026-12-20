@@ -23,16 +23,17 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 
-from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.conformers import (
+from _david.code.rl.config import (
     CANONICALIZE_TAUTOMER,
     CONFORMER_ENGINE,
+    PROJECT_ROOT,
     PROTONATE,
     REFERENCE_SELECTION,
+    Config,
 )
+from _david.code.rl.infra.provenance import digest
 from _david.code.rl.objectives import scorer_key
-from _david.code.rl.provenance import digest
-from _david.code.rl.rocs import combo_score
+from _david.code.rl.scorers.rocs import combo_score
 from drugex.training.scorers.properties import FAILURE_VALUES, Property
 from drugex.training.scorers.sascorer import calculateScore
 
@@ -113,12 +114,13 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
     pkg_sha, vocab_sha = digest(Path(pkg)), digest(Path(vocab))
     if not pkg_sha or not vocab_sha:
         return None
+    ref_rmsd_val = 0.0 if cfg.reference_rmsd is None else round(float(cfg.reference_rmsd), 6)
     axes: dict[str, object] = {
         "schema_version": PRIOR_CACHE_SCHEMA_VERSION,
         "reference_smiles": str(cfg.reference_smiles),
         "reference_attempts": int(cfg.reference_attempts),
         "reference_conformers": int(cfg.reference_conformers),
-        "reference_rmsd": round(float(cfg.reference_rmsd), 6),
+        "reference_rmsd": ref_rmsd_val,
         "conformer_engine": CONFORMER_ENGINE,
         "reference_selection": REFERENCE_SELECTION,
         "protonate": bool(PROTONATE),
@@ -127,7 +129,7 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
         "max_isomers": int(cfg.max_isomers),
         "max_heavy_atoms": int(cfg.max_heavy_atoms),
         "max_rotatable_bonds": int(cfg.max_rotatable_bonds),
-        "timeout": int(cfg.timeout),
+        "timeout": int(cfg.resolved_timeout()),
         "color_ff": str(cfg.color_ff),
         "alignment_shape_weight": round(float(cfg.alignment_shape_weight), 6),
         "seed": int(cfg.seed),
@@ -232,7 +234,6 @@ def project_prior_scores(df: pd.DataFrame, cfg: Config, scorers: Sequence[Any]) 
     rocs_key, rocs_vals = _project_column(
         scorers[0], df["TanimotoCombo_raw"].to_numpy(dtype=float), mask
     )
-    # Invalid rows store SA_raw=0.0, which a descending SA modifier would otherwise map to 1.0.
     sa_key, sa_vals = _project_column(
         scorers[1],
         df["SA_raw"].to_numpy(dtype=float),
@@ -315,7 +316,6 @@ def _publish_bundle(
         try:
             tmp_dir.replace(bundle_dir)
         except OSError:
-            # Another concurrent job already populated this immutable content-addressed key.
             if not (bundle_dir / "prior_scores.tsv").is_file():
                 raise
             shutil.rmtree(tmp_dir, ignore_errors=True)

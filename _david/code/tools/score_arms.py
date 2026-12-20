@@ -10,8 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from _david.code.rl.config import ROCS_PUBLISHED_MAX, Config
-from _david.code.rl.objectives import build_environment, build_scorers, reward_scheme
-from _david.code.rl.parallel import (
+from _david.code.rl.infra.parallel import (
     check_pool,
     close_scorers,
     components,
@@ -19,7 +18,8 @@ from _david.code.rl.parallel import (
     stereo_components,
     use_double_precision_pickling,
 )
-from _david.code.rl.provenance import STOP_ARM, atomic_write_text, stop_arm_complete
+from _david.code.rl.infra.provenance import STOP_ARM, atomic_write_text, stop_arm_complete
+from _david.code.rl.objectives import build_environment, build_scorers, reward_scheme
 from _david.code.rl.run import load_model, sample, seed_everything, write_arm
 from drugex.data.corpus.vocabulary import VocSmiles
 
@@ -86,7 +86,7 @@ def rebuild(
     env = build_environment(
         scorers,
         recorded_thresholds(recorded),
-        reward_scheme(cfg.scheme, prtd_distance_metric=cfg.prtd_distance_metric),
+        reward_scheme(cfg.scheme, prtd_distance_metric=cfg.resolved_prtd_metric()),
     )
     try:
         _, vocabulary = cfg.pretrained()

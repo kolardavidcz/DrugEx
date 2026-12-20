@@ -25,7 +25,7 @@ LIBRARIES = (
     ("numpy", "numpy", "__version__"),
     ("pandas", "pandas", "__version__"),
 )
-RL_PACKAGE_ROOT = Path(__file__).resolve().parent
+RL_PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 STOP_ARM = "desired_ratio_at_stop"
 ARTIFACTS = {
     "prior.tsv": "Scored pre-training baseline",
@@ -34,10 +34,10 @@ ARTIFACTS = {
     "rl_smiles.tsv": "Scored held-out evaluation samples by epoch",
     "rl_train_smiles.tsv": "Every molecule generated and scored during training epochs (FAIR)",
     "eval_probes": "Per-epoch pure-agent eval probe SMILES (Taylor-Butina diversity)",
-    "rl_timing.tsv": "Per-epoch wall-clock stage breakdown",
     "reference.sdf": "Reference conformer bank",
     "config.json": "Resolved configuration and final summary",
     f"models/{STOP_ARM}.pkg": "Policy checkpoint saved at stop",
+    "models/best_desired_ratio.pkg": "Peak-desired_ratio policy checkpoint (recovery safeguard)",
 }
 TRACKED_ENV = (
     "DRUGEX_MP_CONTEXT",

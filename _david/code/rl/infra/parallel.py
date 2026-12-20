@@ -8,7 +8,6 @@ import math
 import multiprocessing
 import os
 import time
-from collections import defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar
@@ -209,7 +208,7 @@ def write_sdf(path: Path, records: Iterable[Chem.Mol]) -> int:
 
 def _prep_smiles_batch(
     task: tuple[int, list[str], dict[str, Any]],
-) -> tuple[list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int]], float, int]:
+) -> list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int]]:
     """Parse, filter, tautomer-canonicalize, and enumerate stereoisomers for a SMILES slice.
 
     Matches ``RDKitConformerGenerator.genConformers`` semantics verbatim when
@@ -231,7 +230,6 @@ def _prep_smiles_batch(
     opts.tryEmbedding = False
     opts.rand = 0xC0FFEE
 
-    t0 = time.perf_counter()
     prepared: list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int]] = []
     for local_i, smi in enumerate(smiles_slice):
         if not smi:
@@ -267,17 +265,15 @@ def _prep_smiles_batch(
             complexity = (
                 int(rdMolDescriptors.CalcNumBridgeheadAtoms(iso_h) > 0),
                 int(rdMolDescriptors.CalcNumSpiroAtoms(iso_h) > 0),
-                int(iso_h.GetRingInfo().NumRings()),
+                int(rdMolDescriptors.CalcNumRings(iso_h)),
                 int(rdMolDescriptors.CalcNumHeavyAtoms(iso_h)),
                 int(rdMolDescriptors.CalcNumRotatableBonds(iso_h)),
             )
             prepared.append((complexity, mol_idx, iso_idx, iso_h, iso_confs))
-    return prepared, time.perf_counter() - t0, os.getpid()
+    return prepared
 
 
-def _embed_one_isomer(
-    task: tuple[int, int, Chem.Mol, int, int],
-) -> tuple[int, int, str, float, int]:
+def _embed_one_isomer(task: tuple[int, int, Chem.Mol, int, int]) -> tuple[int, int, str]:
     """Embed one stereoisomer with ETKDGv3 and format its SDF text in memory."""
     mol_idx, iso_idx, iso, max_conformers, timeout = task
     etkdg = AllChem.ETKDGv3()
@@ -287,7 +283,6 @@ def _embed_one_isomer(
     if timeout > 0:
         etkdg.timeout = timeout
 
-    t0 = time.perf_counter()
     sdf_text = ""
     iso.SetProp("_Name", f"mol_{mol_idx}+{iso_idx}")
     try:
@@ -301,7 +296,7 @@ def _embed_one_isomer(
             sdf_text = buf.getvalue()
     except (RuntimeError, ValueError):
         sdf_text = ""
-    return mol_idx, iso_idx, sdf_text, time.perf_counter() - t0, os.getpid()
+    return mol_idx, iso_idx, sdf_text
 
 
 def serial_embed(
@@ -311,14 +306,12 @@ def serial_embed(
 ) -> Path:
     """Serial ETKDGv3 embedding sharing exact per-isomer prep & budget logic with ``parallel_embed``."""
     timeout = int(native_kwargs.get("timeout", 20))
-    items, _, _ = _prep_smiles_batch((0, smiles_list, native_kwargs))
+    items = _prep_smiles_batch((0, smiles_list, native_kwargs))
     combined = Path(out_dir) / "conformers.sdf"
     items.sort(key=lambda item: (item[1], item[2]))
     with combined.open("w", encoding="utf-8") as handle:
         for _, mol_idx, iso_idx, iso_h, iso_confs in items:
-            _, _, sdf_text, _, _ = _embed_one_isomer(
-                (mol_idx, iso_idx, iso_h, iso_confs, timeout)
-            )
+            _, _, sdf_text = _embed_one_isomer((mol_idx, iso_idx, iso_h, iso_confs, timeout))
             if sdf_text:
                 handle.write(sdf_text)
     return combined
@@ -331,26 +324,12 @@ def parallel_embed(
     n_jobs: int,
     native_kwargs: dict[str, Any],
     serial: Callable[[], str | Path],
-    stats_out: dict[str, Any] | None = None,
     pool: Any = None,
 ) -> Path:
     """Embed ETKDGv3 conformers in parallel per stereoisomer with LPT dynamic scheduling."""
     count = resolve_workers(n_jobs)
     if pool is None and not pool_can_run(count, sum(1 for s in smiles_list if s), min_items=8):
-        t0 = time.perf_counter()
-        out = Path(serial())
-        dt = time.perf_counter() - t0
-        if stats_out is not None:
-            stats_out.update(
-                {
-                    "workers_s": dt,
-                    "merge_s": 0.0,
-                    "cpu_s": dt,
-                    "shard_times": [dt],
-                    "n_workers": 1,
-                }
-            )
-        return out
+        return Path(serial())
 
     use_double_precision_pickling()
     timeout = int(native_kwargs.get("timeout", 20))
@@ -361,56 +340,43 @@ def parallel_embed(
         for offset in range(0, len(smiles_list), prep_size)
     ]
 
-    def _run_on(active_pool: Any) -> tuple[list[tuple[int, int, str, float, int]], dict[int, float]]:
-        by_pid: dict[int, float] = defaultdict(float)
+    def _run_on(active_pool: Any) -> list[tuple[int, int, str]]:
         prep_results = active_pool.map(_prep_smiles_batch, prep_batches, chunksize=1)
-        isomers: list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int]] = []
-        for items, dt_prep, pid in prep_results:
-            by_pid[pid] += dt_prep
-            isomers.extend(items)
+        isomers = [item for batch in prep_results for item in batch]
         if not isomers:
-            return [], by_pid
+            return []
         # LPT: bridged/spiro/high-ring/large stereoisomers launch first at t=0.
-        isomers.sort(key=lambda item: (-item[0][0], -item[0][1], -item[0][2], -item[0][3], -item[0][4], item[1], item[2]))
+        isomers.sort(
+            key=lambda item: (
+                -item[0][0],
+                -item[0][1],
+                -item[0][2],
+                -item[0][3],
+                -item[0][4],
+                item[1],
+                item[2],
+            )
+        )
         embed_tasks = [
             (mol_idx, iso_idx, iso_h, iso_confs, timeout)
             for _, mol_idx, iso_idx, iso_h, iso_confs in isomers
         ]
-        embedded = active_pool.map(_embed_one_isomer, embed_tasks, chunksize=1)
-        for _, _, _, dt_emb, pid in embedded:
-            by_pid[pid] += dt_emb
-        return embedded, by_pid
+        return active_pool.map(_embed_one_isomer, embed_tasks, chunksize=1)
 
-    t_pool = time.perf_counter()
     try:
         if pool is not None:
-            embedded, by_pid = _run_on(pool)
+            embedded = _run_on(pool)
         else:
             with pool_context().Pool(count, initializer=use_double_precision_pickling) as local_pool:
-                embedded, by_pid = _run_on(local_pool)
+                embedded = _run_on(local_pool)
     except Exception as error:
         logger.error("parallel embedding failed (%s); aborting", error)
         raise RuntimeError(f"parallel embedding failed: {error}") from error
-    workers_s = time.perf_counter() - t_pool
 
     combined = Path(out_dir) / "conformers.sdf"
-    t_merge = time.perf_counter()
     embedded.sort(key=lambda item: (item[0], item[1]))
     with combined.open("w", encoding="utf-8") as handle:
-        for _, _, sdf_text, _, _ in embedded:
+        for _, _, sdf_text in embedded:
             if sdf_text:
                 handle.write(sdf_text)
-    merge_s = time.perf_counter() - t_merge
-
-    shard_times = list(by_pid.values())
-    if stats_out is not None:
-        stats_out.update(
-            {
-                "workers_s": workers_s,
-                "merge_s": merge_s,
-                "cpu_s": sum(shard_times),
-                "shard_times": shard_times,
-                "n_workers": min(count, max(1, len(embedded))),
-            }
-        )
     return combined

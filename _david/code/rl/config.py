@@ -1,4 +1,4 @@
-"""Experiment configuration: every hyperparameter of one DrugEx RL run in one place."""
+"""Experiment configuration: fixed protocol constants, typed specs, and validated RL settings."""
 
 from __future__ import annotations
 
@@ -15,48 +15,120 @@ from drugex.training.rewards import (
     WeightedSum,
 )
 
+# --------------------------------------------------------------------------------------
+# Fixed protocol constants (decided for the thesis; never swept per run)
+# --------------------------------------------------------------------------------------
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 EGCG = "C1[C@H]([C@H](OC2=CC(=CC(=C21)O)O)C3=CC(=C(C(=C3)O)O)O)OC(=O)C4=CC(=C(C(=C4)O)O)O"
 
-#: DrugEx reward schemes by short name (PRCD/PRTD ignore thresholds; WS uses thresholds).
-SCHEMES = {
+#: Keep Dimorphite-DL protonation off: at pH 7.4 it deprotonates all 8 EGCG phenols (-8 anion).
+PROTONATE = False
+#: Standardize tautomers via RDKit TautomerEnumerator (capped at 50 transforms in upstream DrugEx).
+CANONICALIZE_TAUTOMER = True
+#: Pure CSD torsion-angle ETKDGv3 conformers (no force-field minimization).
+CONFORMER_ENGINE = "ETKDGv3"
+#: Reference bank selection: density-ranked Taylor-Butina clustering at PubChem3D RMSD_pred.
+REFERENCE_SELECTION = "butina_rmsd_pred"
+#: Reference embedding seed (disjoint from candidate seed 0xC0FFEE; safe under seed * attempts < 2**31).
+REFERENCE_EMBED_SEED = 1_000_003
+#: Published TanimotoCombo ceiling [0, 2]; RL rewards are scaled onto [0, 1].
+ROCS_PUBLISHED_MAX = 2.0
+#: Objectives scored from 2D structure alone (reference value can stand in for a prior percentile).
+MOLECULE_LEVEL = ("SA", "QED")
+
+#: DrugEx reward schemes by short alias or full class name.
+SCHEMES: dict[str, type[Any]] = {
     "PRCD": ParetoCrowdingDistance,
+    "ParetoCrowdingDistance": ParetoCrowdingDistance,
     "PRTD": ParetoTanimotoDistance,
+    "ParetoTanimotoDistance": ParetoTanimotoDistance,
     "WS": WeightedSum,
+    "WeightedSum": WeightedSum,
 }
+_PRTD_NAMES = frozenset({"PRTD", "ParetoTanimotoDistance"})
 #: Supported RDKit 3D colour force-field profiles.
 COLOR_FFS = ("default", "fdef", "oe_mills_dean")
-#: Supported Tanimoto distance aggregation modes for ``ParetoTanimotoDistance`` (``PRTD``).
+#: Supported Tanimoto distance aggregation modes when ``scheme`` is PRTD.
 PRTD_METRICS = ("min", "mean", "mutual")
 #: Supported 2D dissimilarity fingerprint modes (empty string disables the 4th objective).
 DISSIM_FPS = ("", "murcko_ecfp4", "gen_murcko_ecfp4", "rdkfp")
-#: Calibrated unfolded sparse-count ``(reward_one, reward_zero)`` hinge bounds per 2D FP mode
-#: (at midpoint 0.50: murcko_ecfp4 & gen_murcko_ecfp4 preserve 95% [38/40] and rdkfp preserves
-#: 97.5% [39/40] of non-EGCG wet-lab NMNAT2 actives while demoting EGCG/flavan/isostere clones).
+#: Default unfolded sparse-count ``(reward_one, reward_zero)`` hinge bounds per 2D FP mode.
 DISSIM_DEFAULTS: dict[str, tuple[float, float]] = {
     "murcko_ecfp4": (0.35, 0.65),
     "rdkfp": (0.15, 0.45),
     "gen_murcko_ecfp4": (0.55, 0.85),
 }
-#: Published TanimotoCombo ceiling [0, 2]; rewards are scaled onto [0, 1].
-ROCS_PUBLISHED_MAX = 2.0
-#: Objectives scored from 2D structure alone (reference value can stand in for a prior percentile).
-MOLECULE_LEVEL = ("SA", "QED")
 
 _T = TypeVar("_T")
 
 
+# --------------------------------------------------------------------------------------
+# Typed parameter views (constructed from flat Config fields for clean dispatch)
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TanimotoCombo:
+    """Symmetric Tanimoto 3D shape + colour combo scoring on ``[0, 2]``."""
+
+    shape_weight: float = 1.0
+    color_weight: float = 1.0
+
+
+@dataclass(frozen=True)
+class TverskyCombo:
+    """Asymmetric Tversky 3D shape + colour combo scoring on ``[0, 2]``."""
+
+    shape_weight: float = 1.0
+    color_weight: float = 1.0
+    shape_alpha: float = 1.0
+    shape_beta: float = 1.0
+    color_alpha: float = 1.0
+    color_beta: float = 1.0
+
+
+RocsScoring = TanimotoCombo | TverskyCombo
+
+
+@dataclass(frozen=True)
+class FixedThreshold:
+    """Explicit fixed Desired cutoff."""
+
+    value: float
+
+
+@dataclass(frozen=True)
+class PriorPercentileThreshold:
+    """Desired cutoff calibrated at a percentile of valid prior molecules."""
+
+    percentile: float
+
+
+@dataclass(frozen=True)
+class ReferenceScoreThreshold:
+    """Desired cutoff equal to the reference molecule's own objective score."""
+
+
+ThresholdRule = FixedThreshold | PriorPercentileThreshold | ReferenceScoreThreshold
+
+
+# --------------------------------------------------------------------------------------
+# Experiment Config (flat fields for CLI ``--set name=value`` and ``config.json``)
+# --------------------------------------------------------------------------------------
+
+
 @dataclass(frozen=True)
 class Config:
-    """Immutable settings for one DrugEx RL run, conformer generator, and ROCS scorer."""
+    """Immutable, validated settings for one DrugEx RL run, conformer generator, and ROCS scorer."""
 
     reference_smiles: str = EGCG  # query molecule; its 3D conformer bank is built from this
 
     # Primary thesis experiment axes
-    scheme: str = "PRCD"  # PRCD | PRTD | WS
-    prtd_distance_metric: str = "min"  # min | mean | mutual (used when scheme == "PRTD")
+    scheme: str = "PRCD"  # PRCD | PRTD | WS (or full class name)
+    prtd_distance_metric: str = ""  # "" (unused) | min | mean | mutual (used only when scheme is PRTD)
     epsilon: float = 0.1  # per-token probability of mutating from the frozen prior
-    include_qed: bool = True  # include QED alongside ROCS and SA (prevents PAINS/polyphenol hacking)
+    include_qed: bool = True  # include QED alongside ROCS and SA
     color_ff: str = "fdef"  # default | fdef | oe_mills_dean
     alignment_shape_weight: float = 0.5  # rdShapeAlign pose-optimizer weight [0, 1]
     rocs_shape_weight: float = 1.0  # shape weight in combo scoring (>= 0; normalized by w_s + w_c)
@@ -65,11 +137,11 @@ class Config:
     rocs_shape_beta: float = 1.0  # shape Tversky beta (excess candidate volume)
     rocs_color_alpha: float = 1.0  # colour Tversky alpha (uncovered reference colour)
     rocs_color_beta: float = 1.0  # colour Tversky beta (excess candidate colour)
-    reference_conformers: int = 4  # K: poses kept in reference.sdf
+    reference_conformers: int = 4  # K: max Butina centroids kept in reference.sdf
     max_conformers: int = 20  # C: candidate conformers per stereoisomer
     dissim_fp: str = ""  # "" (off) | murcko_ecfp4 | gen_murcko_ecfp4 | rdkfp
-    dissim_reward_one: float = -1.0  # raw 2D sim <= this maps to 1.0 (-1 = calibrated fp default)
-    dissim_reward_zero: float = -1.0  # raw 2D sim >= this maps to 0.0 (-1 = calibrated fp default)
+    dissim_reward_one: float | None = None  # raw 2D sim <= this maps to 1.0 (None = FP default)
+    dissim_reward_zero: float | None = None  # raw 2D sim >= this maps to 0.0 (None = FP default)
     dissim_threshold: float = 0.5  # [0, 1] Desired threshold on modified 2D dissimilarity
 
     # RL schedule & calibration protocol
@@ -85,40 +157,41 @@ class Config:
 
     sa_reward_zero: float = 5.0  # raw SA >= this maps to desirability 0.0
     sa_reward_one: float = 3.0  # raw SA <= this maps to desirability 1.0
-    fixed_thresholds: tuple[float, ...] = ()  # explicit thresholds overriding percentile calibration
+    fixed_thresholds: tuple[float, ...] = ()  # explicit thresholds overriding per-objective rules
     threshold_percentile: float = 90.0  # prior percentile used to calibrate ROCS threshold
     qed_threshold: float = 0.5  # [0, 1] raw QED Desired threshold
-    threshold_from_reference: tuple[str, ...] = ("SA",)  # objectives calibrated to reference
+    threshold_from_reference: tuple[str, ...] = ("SA",)  # objectives calibrated to reference score
 
     monitor_sample_size: int = 1000  # pure-agent draws per epoch for Taylor-Butina diversity (0 = off)
 
     # Conformer & reference-bank protocol (pure ETKDGv3 + Taylor-Butina on PubChem3D RMSD_pred)
     max_isomers: int = 4  # enumerated unassigned stereoisomers cap
-    equalize_stereo_confs: bool = False  # True splits max_conformers across enumerated isomers (fixed total C)
+    equalize_stereo_confs: bool = False  # True splits max_conformers evenly across enumerated isomers
     max_heavy_atoms: int = 45  # candidates above this are skipped (score 0)
     max_rotatable_bonds: int = 15  # candidates above this are skipped (score 0)
-    timeout: int = 60  # per-isomer ETKDG timeout in seconds (0 = unlimited)
+    timeout: int | None = None  # per-isomer ETKDG timeout in s (None = max(30, 3 * C); 0 = unlimited)
     reference_attempts: int = 250  # unpruned ETKDGv3 conformers embedded for Taylor-Butina density
-    reference_rmsd: float = 0.0  # angstrom; <= 0 uses PubChem3D RMSD_pred (Bolton 2011), > 0 overrides
+    reference_rmsd: float | None = None  # angstrom override (None = PubChem3D RMSD_pred, Bolton 2011)
 
     # Execution
     seed: int = 42  # Python / NumPy / PyTorch seed
-    n_jobs: int = -1  # -1 = all allocated cores (capped by DRUGEX_SCORE_NJOBS)
+    # -1 = MetaCentrum PBS-calibrated (reads PBS_NUM_PPN / NCPUS, optionally capped by DRUGEX_SCORE_NJOBS)
+    n_jobs: int = -1
     output_root: Path = PROJECT_ROOT / "_david" / "output"
 
     def __post_init__(self) -> None:
         if self.scheme not in SCHEMES:
             raise ValueError(f"unknown scheme {self.scheme!r}; expected one of {sorted(SCHEMES)}")
-        if self.prtd_distance_metric not in PRTD_METRICS:
+        if self.prtd_distance_metric and self.prtd_distance_metric not in PRTD_METRICS:
             raise ValueError(
                 f"unknown prtd_distance_metric {self.prtd_distance_metric!r}; "
-                f"expected one of {PRTD_METRICS}"
+                f"expected '' or one of {PRTD_METRICS}"
             )
+        if not 0.0 <= self.epsilon <= 1.0:
+            raise ValueError(f"epsilon must be in [0, 1], got {self.epsilon!r}")
         if self.color_ff not in COLOR_FFS:
             raise ValueError(f"unknown color_ff {self.color_ff!r}; expected one of {COLOR_FFS}")
-        if not all(map(math.isfinite, self.fixed_thresholds)):
-            raise ValueError(f"fixed_thresholds must be finite, not {self.fixed_thresholds!r}")
-        if not 0 <= self.alignment_shape_weight <= 1:
+        if not 0.0 <= self.alignment_shape_weight <= 1.0:
             raise ValueError("alignment_shape_weight must be in [0, 1]")
         for name in (
             "rocs_shape_weight",
@@ -137,26 +210,54 @@ class Config:
             raise ValueError("rocs_shape_alpha + rocs_shape_beta must be positive")
         if self.rocs_color_alpha + self.rocs_color_beta <= 0.0:
             raise ValueError("rocs_color_alpha + rocs_color_beta must be positive")
-        if not 0 < self.threshold_percentile < 100:
-            raise ValueError("threshold_percentile must be in (0, 100)")
+
+        if not all(map(math.isfinite, self.fixed_thresholds)):
+            raise ValueError(f"fixed_thresholds must be finite, not {self.fixed_thresholds!r}")
+        n_objectives = 2 + int(self.include_qed) + int(self.uses_2d_dissimilarity())
+        if self.fixed_thresholds and len(self.fixed_thresholds) != n_objectives:
+            raise ValueError(
+                f"fixed_thresholds has {len(self.fixed_thresholds)} values for {n_objectives} objectives"
+            )
+        unknown_ref = set(self.threshold_from_reference) - set(MOLECULE_LEVEL)
+        if unknown_ref:
+            raise ValueError(
+                f"threshold_from_reference names {sorted(unknown_ref)}; "
+                f"choose from {sorted(MOLECULE_LEVEL)}"
+            )
+        if not 0.0 <= self.threshold_percentile <= 100.0:
+            raise ValueError("threshold_percentile must be in [0, 100]")
         if not math.isfinite(self.qed_threshold) or not 0.0 <= self.qed_threshold <= 1.0:
             raise ValueError(
                 f"qed_threshold must be finite in [0, 1], got {self.qed_threshold!r}"
             )
-        if min(self.n_samples, self.epochs) < 1:
-            raise ValueError("n_samples and epochs must be positive")
+
+        if min(self.n_samples, self.epochs, self.batch_size, self.n_prior, self.n_final) < 1:
+            raise ValueError("n_samples, epochs, batch_size, n_prior, and n_final must be positive")
+        if self.patience < 0:
+            raise ValueError("patience must be non-negative")
         if self.min_epochs > self.epochs:
             raise ValueError("min_epochs cannot exceed epochs")
         if self.sa_reward_one >= self.sa_reward_zero:
             raise ValueError("sa_reward_one must be below sa_reward_zero")
         if self.monitor_sample_size < 0:
             raise ValueError("monitor_sample_size must be non-negative")
-        if self.reference_attempts < 1 or self.reference_conformers < 1:
-            raise ValueError("reference_attempts and reference_conformers must be positive")
-        if not math.isfinite(self.reference_rmsd) or self.reference_rmsd < 0.0:
+
+        if min(self.reference_attempts, self.reference_conformers, self.max_conformers, self.max_isomers) < 1:
             raise ValueError(
-                f"reference_rmsd must be finite and >= 0 (0 = auto RMSD_pred), got {self.reference_rmsd!r}"
+                "reference_attempts, reference_conformers, max_conformers, and max_isomers must be positive"
             )
+        if self.max_heavy_atoms < 1 or self.max_rotatable_bonds < 0:
+            raise ValueError("max_heavy_atoms must be >= 1 and max_rotatable_bonds >= 0")
+        if self.timeout is not None and self.timeout < 0:
+            raise ValueError(f"timeout must be None or >= 0, got {self.timeout!r}")
+        if self.reference_rmsd is not None and (
+            not math.isfinite(self.reference_rmsd) or self.reference_rmsd <= 0.0
+        ):
+            raise ValueError(
+                f"reference_rmsd must be None (PubChem3D RMSD_pred) or finite > 0, "
+                f"got {self.reference_rmsd!r}"
+            )
+
         if self.dissim_fp not in DISSIM_FPS:
             raise ValueError(
                 f"unknown dissim_fp {self.dissim_fp!r}; expected one of {DISSIM_FPS}"
@@ -175,15 +276,27 @@ class Config:
                     f"got {(r_one, r_zero)!r}"
                 )
 
+    def resolved_timeout(self) -> int:
+        """Per-isomer ETKDGv3 timeout in seconds (scales as ``max(30, 3 * C)`` when ``None``)."""
+        if self.timeout is None:
+            return max(30, 3 * int(self.max_conformers))
+        return int(self.timeout)
+
+    def resolved_prtd_metric(self) -> str:
+        """Distance aggregation metric for PRTD (defaults to ``'min'`` when PRTD is active)."""
+        if self.scheme in _PRTD_NAMES:
+            return self.prtd_distance_metric or "min"
+        return ""
+
     def uses_2d_dissimilarity(self) -> bool:
-        """Whether the Phase-2 2D-dissimilarity scaffold-hopping objective is enabled."""
+        """Whether the 2D-dissimilarity scaffold-hopping objective is enabled."""
         return bool(self.dissim_fp)
 
     def resolved_dissim_bounds(self) -> tuple[float, float]:
-        """Return ``(reward_one, reward_zero)`` using calibrated per-FP defaults when ``< 0``."""
+        """Return ``(reward_one, reward_zero)`` using calibrated per-FP defaults when ``None``."""
         default_one, default_zero = DISSIM_DEFAULTS[self.dissim_fp]
-        r_one = default_one if self.dissim_reward_one < 0.0 else float(self.dissim_reward_one)
-        r_zero = default_zero if self.dissim_reward_zero < 0.0 else float(self.dissim_reward_zero)
+        r_one = default_one if self.dissim_reward_one is None else float(self.dissim_reward_one)
+        r_zero = default_zero if self.dissim_reward_zero is None else float(self.dissim_reward_zero)
         return r_one, r_zero
 
     def uses_tversky_rocs(self) -> bool:
@@ -195,21 +308,65 @@ class Config:
             and self.rocs_color_beta == 1.0
         )
 
+    def rocs_scoring(self) -> RocsScoring:
+        """Return the typed :class:`TanimotoCombo` or :class:`TverskyCombo` parameter bundle."""
+        if self.uses_tversky_rocs():
+            return TverskyCombo(
+                shape_weight=self.rocs_shape_weight,
+                color_weight=self.rocs_color_weight,
+                shape_alpha=self.rocs_shape_alpha,
+                shape_beta=self.rocs_shape_beta,
+                color_alpha=self.rocs_color_alpha,
+                color_beta=self.rocs_color_beta,
+            )
+        return TanimotoCombo(
+            shape_weight=self.rocs_shape_weight,
+            color_weight=self.rocs_color_weight,
+        )
+
     def uses_default_rocs_combo(self) -> bool:
         """Whether ROCS scoring uses standard symmetric 1:1 TanimotoCombo."""
         return (
-            self.rocs_shape_weight == 1.0
+            not self.uses_tversky_rocs()
+            and self.rocs_shape_weight == 1.0
             and self.rocs_color_weight == 1.0
-            and self.rocs_shape_alpha == 1.0
-            and self.rocs_shape_beta == 1.0
-            and self.rocs_color_alpha == 1.0
-            and self.rocs_color_beta == 1.0
         )
+
+    def threshold_rules(self, keys: Sequence[str]) -> dict[str, ThresholdRule]:
+        """Map each objective key to its typed :data:`ThresholdRule`."""
+        if self.fixed_thresholds:
+            if len(self.fixed_thresholds) != len(keys):
+                raise ValueError(
+                    f"fixed_thresholds has {len(self.fixed_thresholds)} values for {len(keys)} objectives"
+                )
+            return {
+                key: FixedThreshold(float(val))
+                for key, val in zip(keys, self.fixed_thresholds, strict=True)
+            }
+        from_ref = set(self.threshold_from_reference)
+        rules: dict[str, ThresholdRule] = {}
+        for key in keys:
+            if key in from_ref:
+                rules[key] = ReferenceScoreThreshold()
+            elif key == "QED":
+                rules[key] = FixedThreshold(float(self.qed_threshold))
+            elif key.startswith("Dissim2D_"):
+                rules[key] = FixedThreshold(float(self.dissim_threshold))
+            else:
+                rules[key] = PriorPercentileThreshold(float(self.threshold_percentile))
+        return rules
 
     @classmethod
     def from_dict(cls, recorded: Mapping[str, Any]) -> Config:
-        """Restore a :class:`Config` from ``config.json``, ignoring obsolete legacy keys."""
-        return dataclass_from_dict(cls, recorded)
+        """Restore a :class:`Config` from ``config.json``, normalizing legacy sentinels."""
+        cleaned = dict(recorded)
+        # Map legacy numeric sentinels from pre-refactor config.json files onto None.
+        if cleaned.get("reference_rmsd") == 0.0:
+            cleaned["reference_rmsd"] = None
+        for key in ("dissim_reward_one", "dissim_reward_zero"):
+            if isinstance(cleaned.get(key), (int, float)) and float(cleaned[key]) < 0.0:
+                cleaned[key] = None
+        return dataclass_from_dict(cls, cleaned)
 
     def pretrained(self) -> tuple[Path, Path]:
         """Return ``(checkpoint_path, vocab_path)`` for the Papyrus pretrained SMILES-RNN."""

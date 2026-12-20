@@ -34,16 +34,17 @@ from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.archive.code.mmff94s import RelaxingConformerGenerator, single_point_energy
 from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.conformers import _stereo_key, build_reference
-from _david.code.rl.parallel import (
+from _david.code.rl.infra.parallel import (
     check_pool,
     pool_can_run,
     read_sdf,
     resolve_workers,
     use_double_precision_pickling,
 )
-from _david.code.rl.provenance import atomic_write_text
-from _david.code.rl.rocs import pair_components
+from _david.code.rl.infra.provenance import atomic_write_text
+from _david.code.rl.scorers.conformers import build_reference
+from _david.code.rl.scorers.conformers import stereo_smiles as _stereo_key
+from _david.code.rl.scorers.rocs import pair_components
 from drugex.training.scorers.parallel import (
     ScoreTimeout,
     mol_timeout,

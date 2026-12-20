@@ -78,7 +78,7 @@ from _david.code.analysis.metrics import (
     top_fused_core_metrics,
 )
 from _david.code.rl.config import EGCG, PROJECT_ROOT, Config
-from _david.code.rl.provenance import atomic_write_text
+from _david.code.rl.infra.provenance import atomic_write_text
 
 RDLogger.DisableLog("rdApp.*")
 

@@ -31,8 +31,8 @@ from _david.archive.code.mmff94s import RelaxingConformerGenerator
 from _david.code.analysis._helpers import morgan_fp
 from _david.code.analysis.metrics import max_consecutive_rotatable_bonds, medchem_flags
 from _david.code.rl.config import Config
-from _david.code.rl.parallel import use_double_precision_pickling
-from _david.code.rl.rocs import ComboROCSScorer
+from _david.code.rl.infra.parallel import use_double_precision_pickling
+from _david.code.rl.scorers.rocs import ComboROCSScorer
 
 RDLogger.DisableLog("rdApp.*")
 

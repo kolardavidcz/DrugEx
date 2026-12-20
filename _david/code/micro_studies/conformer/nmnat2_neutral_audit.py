@@ -54,7 +54,7 @@ from _david.code.micro_studies.conformer.protocol_ablation import (
 )
 from _david.code.micro_studies.conformer.study import CANDIDATE_OFFSET, SEEDS
 from _david.code.rl.config import EGCG, PROJECT_ROOT
-from _david.code.rl.conformers import _stereo_key
+from _david.code.rl.scorers.conformers import stereo_smiles as _stereo_key
 from drugex.training.scorers.rocs_rdkit import (
     _AXIS_SIGN_FLIPS,
     _annotate_color_features,

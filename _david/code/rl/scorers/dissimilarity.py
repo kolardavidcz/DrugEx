@@ -10,12 +10,13 @@ from rdkit import Chem, DataStructs
 from rdkit.Chem import rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
+from _david.code.rl.config import DISSIM_FPS
 from drugex.training.scorers.interfaces import Scorer
 
 #: Failure score (maximum similarity = 1.0) so descending modifiers map failures to 0.0, never 1.0.
 DISSIM_FAILURE_VALUE = 1.0
 
-_SUPPORTED_FP_TYPES = ("murcko_ecfp4", "gen_murcko_ecfp4", "rdkfp")
+_SUPPORTED_FP_TYPES = tuple(fp for fp in DISSIM_FPS if fp)
 
 
 def _build_generator(fp_type: str) -> Any:

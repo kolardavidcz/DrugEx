@@ -37,7 +37,7 @@ from _david.code.analysis.report import (
     parse_run_log_diagnostics,
 )
 from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.provenance import arm_is_complete, atomic_write_text, recorded_arm_size
+from _david.code.rl.infra.provenance import arm_is_complete, atomic_write_text, recorded_arm_size
 
 logger = logging.getLogger(__name__)
 

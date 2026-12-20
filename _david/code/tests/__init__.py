@@ -7,3 +7,11 @@ Testing Policy — High-Signal Tests Only:
   - Do NOT write tests for Config/CLI validation, defaults/constants, plotting/HTML/stdout formatting,
     mock-echoing glue, re-exports, upstream read-only ``drugex/``, or completed one-off scripts.
 """
+
+from __future__ import annotations
+
+import logging
+
+# Keep passing unit tests quiet: hide routine INFO chatter while letting WARNING/ERROR surface.
+for _name in ("_david", "drugex"):
+    logging.getLogger(_name).setLevel(logging.WARNING)

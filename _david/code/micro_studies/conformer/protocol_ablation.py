@@ -46,9 +46,9 @@ from rdkit.Chem import AllChem, rdFingerprintGenerator, rdMolAlign, rdMolDescrip
 from _david.code.micro_studies.conformer.cross_study import _cross_isomers, _embed_ids
 from _david.code.micro_studies.conformer.study import CANDIDATE_OFFSET, SEEDS
 from _david.code.rl.config import EGCG, PROJECT_ROOT, parse_dataclass_overrides
-from _david.code.rl.conformers import _stereo_key
-from _david.code.rl.parallel import resolve_workers
-from _david.code.rl.provenance import atomic_write_text
+from _david.code.rl.infra.parallel import resolve_workers
+from _david.code.rl.infra.provenance import atomic_write_text
+from _david.code.rl.scorers.conformers import stereo_smiles as _stereo_key
 from drugex.training.scorers.parallel import pool_context
 from drugex.training.scorers.rocs_rdkit import (
     _AXIS_SIGN_FLIPS,

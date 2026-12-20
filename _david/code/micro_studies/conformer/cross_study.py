@@ -58,9 +58,9 @@ from _david.code.micro_studies.conformer.study import (
 )
 from _david.code.rl.config import PROJECT_ROOT, parse_dataclass_overrides
 from _david.code.rl.config import Config as PipelineConfig
-from _david.code.rl.parallel import resolve_workers
-from _david.code.rl.provenance import atomic_write_text
-from _david.code.rl.rocs import _annotate_color_features
+from _david.code.rl.infra.parallel import resolve_workers
+from _david.code.rl.infra.provenance import atomic_write_text
+from _david.code.rl.scorers.rocs import _annotate_color_features
 from drugex.training.scorers.conformer_generators import _RDKIT_TAUTOMER_ENUMERATOR
 from drugex.training.scorers.parallel import pool_context
 from drugex.training.scorers.rocs_rdkit import (

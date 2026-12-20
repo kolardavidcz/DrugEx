@@ -10,31 +10,40 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 
-from _david.code.rl.config import MOLECULE_LEVEL, PRTD_METRICS, ROCS_PUBLISHED_MAX, SCHEMES, Config
-from _david.code.rl.conformers import ETKDGConformerGenerator
-from _david.code.rl.dissimilarity import Dissimilarity2DScorer
-from _david.code.rl.rocs import ComboROCSScorer
+from _david.code.rl.config import (
+    PRTD_METRICS,
+    ROCS_PUBLISHED_MAX,
+    SCHEMES,
+    Config,
+    FixedThreshold,
+    PriorPercentileThreshold,
+    ReferenceScoreThreshold,
+    TverskyCombo,
+)
+from _david.code.rl.scorers.conformers import ETKDGConformerGenerator
+from _david.code.rl.scorers.dissimilarity import Dissimilarity2DScorer
+from _david.code.rl.scorers.rocs import ComboROCSScorer
 from drugex.training.environment import DrugExEnvironment
-from drugex.training.rewards import ParetoCrowdingDistance
+from drugex.training.rewards import ParetoCrowdingDistance, ParetoTanimotoDistance
 from drugex.training.scorers.modifiers import ClippedScore
 from drugex.training.scorers.properties import Property
 
 logger = logging.getLogger(__name__)
 
 
-def reward_scheme(name: str, *, prtd_distance_metric: str = "min") -> Any:
-    """Instantiate a DrugEx reward scheme from its short name (``PRCD``, ``PRTD``, ``WS``)."""
-    if name not in SCHEMES:
-        raise ValueError(
-            f"unknown reward scheme {name!r}; expected one of {', '.join(sorted(SCHEMES))}"
-        )
-    if prtd_distance_metric not in PRTD_METRICS:
-        raise ValueError(
-            f"unknown prtd_distance_metric {prtd_distance_metric!r}; expected one of {PRTD_METRICS}"
-        )
-    if name == "PRTD":
-        return SCHEMES[name](distance_metric=prtd_distance_metric)
-    return SCHEMES[name]()
+def reward_scheme(name: str, *, prtd_distance_metric: str = "") -> Any:
+    """Instantiate a DrugEx reward scheme from its short alias or full class name."""
+    cls = SCHEMES.get(name)
+    if cls is None:
+        raise ValueError(f"unknown reward scheme {name!r}; expected one of {sorted(SCHEMES)}")
+    if cls is ParetoTanimotoDistance:
+        metric = prtd_distance_metric or "min"
+        if metric not in PRTD_METRICS:
+            raise ValueError(
+                f"unknown prtd_distance_metric {metric!r}; expected one of {PRTD_METRICS}"
+            )
+        return cls(distance_metric=metric)
+    return cls()
 
 
 def scorer_key(scorer: Any) -> str:
@@ -53,7 +62,19 @@ def scorer_keys(scorers: Sequence[Any]) -> list[str]:
 
 
 def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[Any]:
-    """Build ordered objective scorers on [0, 1]: ROCS, SA desirability, and optional QED."""
+    """Build ordered objective scorers on [0, 1]: ROCS, SA desirability, QED, and optional 2D dissim."""
+    scoring = cfg.rocs_scoring()
+    rocs_kwargs: dict[str, Any] = {
+        "shape_weight": scoring.shape_weight,
+        "color_weight": scoring.color_weight,
+    }
+    if isinstance(scoring, TverskyCombo):
+        rocs_kwargs.update(
+            shape_alpha=scoring.shape_alpha,
+            shape_beta=scoring.shape_beta,
+            color_alpha=scoring.color_alpha,
+            color_beta=scoring.color_beta,
+        )
     rocs = ComboROCSScorer(
         conformer_generator=ETKDGConformerGenerator(cfg),
         references=references,
@@ -62,14 +83,9 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
         n_jobs=cfg.n_jobs,
         show_progress=False,
         alignment_shape_weight=cfg.alignment_shape_weight,
-        shape_weight=cfg.rocs_shape_weight,
-        color_weight=cfg.rocs_color_weight,
-        shape_alpha=cfg.rocs_shape_alpha,
-        shape_beta=cfg.rocs_shape_beta,
-        color_alpha=cfg.rocs_color_alpha,
-        color_beta=cfg.rocs_color_beta,
+        **rocs_kwargs,
     )
-    # Scale ROCS [0, 2] -> [0, 1] so WeightedSum weights every objective on the same range.
+    # Scale ROCS [0, 2] -> [0, 1] so every objective shares the same unit interval.
     rocs.setModifier(ClippedScore(lower_x=0.0, upper_x=ROCS_PUBLISHED_MAX))
     # Descending SA modifier: DrugEx's unscorable SA=10.0 maps to 0.0, not 1.0.
     scorers: list[Any] = [
@@ -90,59 +106,32 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
     return scorers
 
 
-def _reference_thresholds(
-    cfg: Config, scorers: Sequence[Any], keys: Sequence[str]
-) -> dict[str, float]:
-    named = set(cfg.threshold_from_reference)
-    unknown = named - set(MOLECULE_LEVEL)
-    if unknown:
-        raise ValueError(
-            f"threshold_from_reference names {sorted(unknown)}; choose from {sorted(MOLECULE_LEVEL)}"
-        )
-    wanted = named & set(keys)
-    if not wanted:
-        return {}
-    mol = Chem.MolFromSmiles(cfg.reference_smiles)
-    if mol is None:
-        raise ValueError(f"reference_smiles does not parse: {cfg.reference_smiles!r}")
-    by_key = {scorer_key(scorer): scorer for scorer in scorers}
-    return {name: float(np.asarray(by_key[name]([mol])).ravel()[0]) for name in sorted(wanted)}
-
-
 def thresholds_from_scores(
     cfg: Config, scorers: Sequence[Any], scores: pd.DataFrame, keys: Sequence[str]
 ) -> list[float]:
-    """Derive per-objective thresholds from a scored prior DataFrame."""
+    """Resolve per-objective Desired thresholds from ``cfg.threshold_rules(keys)``."""
     valid = scores[scores["Valid"] == 1]
     if valid.empty:
         raise RuntimeError(f"prior produced 0 valid molecules out of {len(scores)}")
 
-    if cfg.fixed_thresholds:
-        if len(cfg.fixed_thresholds) != len(keys):
-            raise ValueError(
-                f"fixed_thresholds has {len(cfg.fixed_thresholds)} values for {len(keys)} objectives"
-            )
-        thresholds = [float(v) for v in cfg.fixed_thresholds]
-        logger.info("fixed thresholds: %s", dict(zip(keys, [round(v, 4) for v in thresholds])))
-        return thresholds
-
-    from_ref = _reference_thresholds(cfg, scorers, keys)
+    rules = cfg.threshold_rules(keys)
+    by_key = {scorer_key(scorer): scorer for scorer in scorers}
+    ref_mol: Chem.Mol | None = None
     thresholds: list[float] = []
+
     for key in keys:
-        if key.startswith("Dissim2D_"):
-            cut = float(cfg.dissim_threshold)
-            thresholds.append(cut)
-            logger.info("%s threshold %.4f taken from config dissim_threshold", key, cut)
-        elif key == "QED" and key not in from_ref:
-            cut = float(cfg.qed_threshold)
-            thresholds.append(cut)
-            logger.info("QED threshold %.4f taken from config qed_threshold", cut)
-        elif key in from_ref:
-            thresholds.append(from_ref[key])
-            logger.info("%s threshold %.4f taken from reference", key, from_ref[key])
-        else:
+        rule = rules[key]
+        if isinstance(rule, FixedThreshold):
+            cut = rule.value
+        elif isinstance(rule, ReferenceScoreThreshold):
+            if ref_mol is None:
+                ref_mol = Chem.MolFromSmiles(cfg.reference_smiles)
+                if ref_mol is None:
+                    raise ValueError(f"reference_smiles does not parse: {cfg.reference_smiles!r}")
+            cut = float(np.asarray(by_key[key]([ref_mol])).ravel()[0])
+        elif isinstance(rule, PriorPercentileThreshold):
             col = valid[key]
-            cut = float(np.percentile(col, cfg.threshold_percentile))
+            cut = float(np.percentile(col, rule.percentile))
             if cut >= col.max():
                 logger.warning(
                     "%s threshold %.4f hits prior maximum (%d/%d tied)",
@@ -151,11 +140,12 @@ def thresholds_from_scores(
                     int((col >= cut).sum()),
                     len(col),
                 )
-            thresholds.append(cut)
+        else:
+            raise TypeError(f"unsupported threshold rule: {rule!r}")
+        thresholds.append(cut)
 
     logger.info(
-        "thresholds at p%g of %d valid prior molecules: %s",
-        cfg.threshold_percentile,
+        "resolved thresholds (%d valid prior mols): %s",
         len(valid),
         dict(zip(keys, [round(v, 4) for v in thresholds])),
     )

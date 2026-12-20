@@ -20,13 +20,19 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from _david.code.rl.config import Config
-from _david.code.rl.conformers import ETKDGConformerGenerator, _rmsd, _stereo_key
-from _david.code.rl.parallel import (
+from _david.code.rl.infra.parallel import (
     map_tasks,
     pool_can_run,
     read_sdf,
     resolve_workers,
     write_sdf,
+)
+from _david.code.rl.scorers.conformers import (
+    ETKDGConformerGenerator,
+    _rmsd,
+)
+from _david.code.rl.scorers.conformers import (
+    stereo_smiles as _stereo_key,
 )
 
 logger = logging.getLogger(__name__)

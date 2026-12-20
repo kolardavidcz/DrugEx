@@ -42,7 +42,7 @@ from scipy.stats import spearmanr
 
 from _david.code.analysis import _helpers, scorecard
 from _david.code.rl.config import EGCG, PROJECT_ROOT
-from _david.code.rl.provenance import atomic_write_text
+from _david.code.rl.infra.provenance import atomic_write_text
 
 DEFAULT_RESULTS_DIR = PROJECT_ROOT / "_david" / "studies" / "diversity_audit"
 DEFAULT_NMNAT2_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv"

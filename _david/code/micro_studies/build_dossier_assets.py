@@ -49,9 +49,9 @@ from _david.code.analysis.metrics import (  # noqa: E402
     sphere_exclusion_clusters,
 )
 from _david.code.rl.config import PROJECT_ROOT, Config  # noqa: E402
-from _david.code.rl.conformers import build_reference  # noqa: E402
-from _david.code.rl.parallel import parallel_embed, pool_context  # noqa: E402
-from _david.code.rl.rocs import ComboROCSScorer  # noqa: E402
+from _david.code.rl.infra.parallel import parallel_embed, pool_context  # noqa: E402
+from _david.code.rl.scorers.conformers import build_reference  # noqa: E402
+from _david.code.rl.scorers.rocs import ComboROCSScorer  # noqa: E402
 from drugex.training.scorers.conformer_generators import RDKitConformerGenerator  # noqa: E402
 
 RDLogger.DisableLog("rdApp.*")
