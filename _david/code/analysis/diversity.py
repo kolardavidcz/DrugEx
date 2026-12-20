@@ -98,7 +98,7 @@ _EMPTY_CROSS: dict[str, Any] = {
 
 def _rocs_column(frame: pd.DataFrame) -> str | None:
     for column in frame.columns:
-        if "TanimotoCombo" in column or column == "ROCS":
+        if "TanimotoCombo" in column or "TverskyCombo" in column or column == "ROCS":
             return column
     return None
 

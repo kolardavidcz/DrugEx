@@ -44,10 +44,11 @@ class Dissimilarity2DScorer(Scorer):
     All three modes (``murcko_ecfp4``, ``gen_murcko_ecfp4``, ``rdkfp``) compute unfolded
     sparse count Tanimoto similarity to avoid folded path-fingerprint bit collisions and
     molecular-size bias. Returns raw similarity in ``[0, 1]`` where ``0.0`` is maximally
-    dissimilar and ``1.0`` is identical (or invalid/unparseable, via
-    :data:`DISSIM_FAILURE_VALUE`). Pair with a flat-top descending
-    :class:`ClippedScore(lower_x=r_zero, upper_x=r_one)` so true hops tie at ``1.0``
-    while clones drop smoothly to ``0.0`` and invalid inputs never get ``1.0``.
+    dissimilar and ``1.0`` is identical — or invalid/unparseable, or acyclic under
+    scaffold modes (``murcko_ecfp4``, ``gen_murcko_ecfp4``) which lack a Bemis-Murcko
+    ring scaffold (via :data:`DISSIM_FAILURE_VALUE`). Pair with a flat-top descending
+    :class:`ClippedScore(lower_x=r_zero, upper_x=r_one)` so true cyclic hops tie at
+    ``1.0`` while clones, invalid inputs, and ring-deleted acyclic chains map to ``0.0``.
     """
 
     def __init__(self, reference_smiles: str, *, fp_type: str, modifier: Any = None) -> None:
@@ -83,7 +84,11 @@ class Dissimilarity2DScorer(Scorer):
                 continue
             try:
                 fp = _fingerprint_for_mol(mol, self.fp_type, self._generator)
-                sim = 0.0 if fp is None else float(DataStructs.TanimotoSimilarity(self._ref_fp, fp))
+                sim = (
+                    DISSIM_FAILURE_VALUE
+                    if fp is None
+                    else float(DataStructs.TanimotoSimilarity(self._ref_fp, fp))
+                )
                 scores[idx] = sim
                 can = Chem.MolToSmiles(mol)
                 recorded[can] = sim
@@ -103,7 +108,7 @@ class Dissimilarity2DScorer(Scorer):
                 mol = Chem.MolFromSmiles(smi)
                 if mol is not None:
                     val = self.raw_similarities.get(Chem.MolToSmiles(mol))
-            values.append(float(val) if val is not None else 0.0)
+            values.append(float(val) if val is not None else DISSIM_FAILURE_VALUE)
         return {f"Sim2D_{self.fp_type}": values}
 
     def getKey(self) -> str:

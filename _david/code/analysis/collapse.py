@@ -273,10 +273,19 @@ def _curate_mol(
         and not brenk
     )
     is_egcg_lineage = (
-        egcg_mur_sim >= HOP_EGCG_MURCKO_GATE
-        or egcg_gen_sim >= HOP_EGCG_GEN_GATE
+        rings >= 1
+        and fp_mur is not None
+        and (
+            egcg_mur_sim >= HOP_EGCG_MURCKO_GATE
+            or egcg_gen_sim >= HOP_EGCG_GEN_GATE
+        )
     )
-    hop_class = "A" if is_egcg_lineage else "B"
+    if rings < 1 or fp_mur is None:
+        hop_class = "N"
+    elif is_egcg_lineage:
+        hop_class = "A"
+    else:
+        hop_class = "B"
 
     flags: list[str] = []
     if pains_ab:
@@ -965,7 +974,7 @@ def _lead_molecule(
 
 def _rocs_column(frame: pd.DataFrame) -> str | None:
     for column in frame.columns:
-        if "TanimotoCombo" in column or column == "ROCS":
+        if "TanimotoCombo" in column or "TverskyCombo" in column or column == "ROCS":
             return column
     return None
 

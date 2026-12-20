@@ -32,6 +32,7 @@ import pandas as pd
 from _david.code.analysis._helpers import iter_run_dirs
 from _david.code.analysis.collapse import _depict, wetlab_actives_metadata
 from _david.code.analysis.collapse import build as scan_build
+from _david.code.analysis.cross_eval import RULER_SPEC as CURRENT_RULER_SPEC
 from _david.code.analysis.diversity import load_profile
 from _david.code.rl.config import PROJECT_ROOT
 from _david.code.rl.provenance import atomic_write_text
@@ -156,7 +157,7 @@ def _constants(family_runs: list[dict[str, Any]], since: str | None) -> str:
 def _load_cross_eval(
     directory: Path | None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, tuple[float, float, float]], str | None]:
-    """Load optional ``cross_eval_3d.tsv`` and ``cross_eval_3d_mols.tsv`` if present."""
+    """Load optional ``cross_eval_3d.tsv`` and ``cross_eval_3d_mols.tsv`` matching :data:`CURRENT_RULER_SPEC`."""
     if directory is None or not directory.is_dir():
         return {}, {}, None
     run_map: dict[str, dict[str, Any]] = {}
@@ -168,11 +169,14 @@ def _load_cross_eval(
         with contextlib.suppress(Exception):
             df = pd.read_csv(runs_path, sep="\t")
             for row in df.to_dict(orient="records"):
+                row_spec = str(row.get("ruler_spec") or "")
+                if row_spec != CURRENT_RULER_SPEC:
+                    continue
                 run_id = str(row.get("run") or "")
                 if not run_id:
                     continue
-                if ruler_spec is None and row.get("ruler_spec"):
-                    ruler_spec = str(row["ruler_spec"])
+                if ruler_spec is None:
+                    ruler_spec = row_spec
                 run_map[run_id] = {
                     "n_leads": int(row["n_leads"]) if pd.notna(row.get("n_leads")) else 0,
                     "n_scored": int(row["n_scored"]) if pd.notna(row.get("n_scored")) else 0,
@@ -197,7 +201,7 @@ def _load_cross_eval(
                     "rocs_inflation_gap": round(float(row["rocs_inflation_gap"]), 4)
                     if pd.notna(row.get("rocs_inflation_gap"))
                     else None,
-                    "ruler_spec": str(row.get("ruler_spec") or ""),
+                    "ruler_spec": row_spec,
                 }
 
     mols_path = directory / "cross_eval_3d_mols.tsv"
@@ -205,11 +209,14 @@ def _load_cross_eval(
         with contextlib.suppress(Exception):
             mdf = pd.read_csv(mols_path, sep="\t")
             for row in mdf.itertuples(index=False):
+                row_spec = str(getattr(row, "ruler_spec", "") or "")
+                if row_spec != CURRENT_RULER_SPEC:
+                    continue
                 smi = str(getattr(row, "canonical_smiles", "") or "")
                 if not smi:
                     continue
-                if ruler_spec is None and hasattr(row, "ruler_spec") and row.ruler_spec:
-                    ruler_spec = str(row.ruler_spec)
+                if ruler_spec is None:
+                    ruler_spec = row_spec
                 try:
                     c_rocs = float(row.common_rocs)
                     c_shape = float(row.common_shape)

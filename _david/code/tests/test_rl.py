@@ -1196,6 +1196,7 @@ class TelemetryAndMonitorTests(unittest.TestCase):
 class Phase2DissimilarityAndCache(unittest.TestCase):
     def test_dissim2d_failure_is_worst_value_not_best(self):
         egcg = Config().reference_smiles
+        cyclic_hop = "O=C(c1ccc2[nH]cnc2c1)N1CCOCC1"
         for fp_type in ("murcko_ecfp4", "gen_murcko_ecfp4", "rdkfp"):
             cfg = small(dissim_fp=fp_type)
             r_one, r_zero = cfg.resolved_dissim_bounds()
@@ -1208,6 +1209,7 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                 Chem.MolFromSmiles("CCCCCC"),
                 Chem.MolFromSmiles("C"),
                 None,
+                Chem.MolFromSmiles(cyclic_hop),
             ]
             raw = scorer.getScores(mols)
             mod = scorer(mols)
@@ -1216,14 +1218,26 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
             self.assertAlmostEqual(mod[0], 0.0, places=6)
             self.assertAlmostEqual(raw[3], dissimilarity.DISSIM_FAILURE_VALUE, places=6)
             self.assertAlmostEqual(mod[3], 0.0, places=6)
-            # Single-atom edge case ("C") -> raw 0.0, desirability 1.0 under all unfolded modes.
-            self.assertAlmostEqual(raw[2], 0.0, places=6)
-            self.assertAlmostEqual(mod[2], 1.0, places=6)
-            # Acyclic molecule: raw 0.0 under scaffold modes (<= r_one under all modes) -> 1.0.
+            # Genuine cyclic scaffold hop -> low similarity <= r_one, desirability 1.0 in all modes.
+            self.assertLessEqual(raw[4], r_one)
+            self.assertAlmostEqual(mod[4], 1.0, places=6)
             if fp_type != "rdkfp":
-                self.assertAlmostEqual(raw[1], 0.0, places=6)
-            self.assertLessEqual(raw[1], r_one)
-            self.assertAlmostEqual(mod[1], 1.0, places=6)
+                # Acyclic molecules lack a Murcko scaffold -> failure sentinel 1.0, never rewarded!
+                self.assertAlmostEqual(raw[1], dissimilarity.DISSIM_FAILURE_VALUE, places=6)
+                self.assertAlmostEqual(mod[1], 0.0, places=6)
+                self.assertAlmostEqual(raw[2], dissimilarity.DISSIM_FAILURE_VALUE, places=6)
+                self.assertAlmostEqual(mod[2], 0.0, places=6)
+            else:
+                self.assertLessEqual(raw[1], r_one)
+                self.assertAlmostEqual(mod[1], 1.0, places=6)
+                self.assertAlmostEqual(raw[2], 0.0, places=6)
+                self.assertAlmostEqual(mod[2], 1.0, places=6)
+            # raw_frame must emit DISSIM_FAILURE_VALUE (1.0) on invalid/missing SMILES, never 0.0.
+            diag = scorer.raw_frame([egcg, "not_a_smiles", "CCCCCC"])[f"Sim2D_{fp_type}"]
+            self.assertAlmostEqual(diag[0], 1.0, places=6)
+            self.assertAlmostEqual(diag[1], dissimilarity.DISSIM_FAILURE_VALUE, places=6)
+            if fp_type != "rdkfp":
+                self.assertAlmostEqual(diag[2], dissimilarity.DISSIM_FAILURE_VALUE, places=6)
 
     def test_dissim2d_prior_cache_parity(self):
         base_cfg = small(n_prior=4, include_qed=True)

@@ -549,9 +549,21 @@ def _resolve_rocs_column(frame: pd.DataFrame, rocs_col: str | None) -> str | Non
     if rocs_col and rocs_col in frame.columns:
         return rocs_col
     for candidate in frame.columns:
-        if candidate.startswith("RDKit_") or "TanimotoCombo" in candidate:
+        if (
+            candidate.startswith("RDKit_")
+            or "TanimotoCombo" in candidate
+            or "TverskyCombo" in candidate
+        ):
             return candidate
     return "ROCS" if "ROCS" in frame.columns else None
+
+
+def _is_asymmetric_tversky(config: dict[str, Any] | None) -> bool:
+    cfg = config or {}
+    return any(
+        float(cfg.get(k, 1.0) if cfg.get(k) is not None else 1.0) != 1.0
+        for k in ("rocs_shape_alpha", "rocs_shape_beta", "rocs_color_alpha", "rocs_color_beta")
+    )
 
 
 def frame_rocs_scale(
@@ -562,18 +574,33 @@ def frame_rocs_scale(
 ) -> float:
     """Scale factor mapping ``frame``'s stored ROCS column onto published [0, 2].
 
-    Arms written with ``ShapeTanimoto`` and ``ColorTanimoto`` carry their ground-truth [0, 2]
-    sum directly, catching mixed-scale rebuilt arms whose ``config.json`` predates
-    ``rocs_reward_scale``. Per-epoch tables lack components and inherit from ``config`` or
-    ``prior``.
+    Arms written with ``ShapeTversky``/``ColorTversky`` or ``ShapeTanimoto``/``ColorTanimoto``
+    carry their ground-truth [0, 2] weighted combo directly, catching mixed-scale rebuilt
+    arms whose ``config.json`` predates ``rocs_reward_scale``. Per-epoch tables lack
+    components and inherit from ``config`` or ``prior``.
     """
     if frame is not None and not frame.empty:
         col = _resolve_rocs_column(frame, rocs_col)
-        if col and "ShapeTanimoto" in frame.columns and "ColorTanimoto" in frame.columns:
+        comp_pair: tuple[str, str] | None = None
+        if col and "ShapeTversky" in frame.columns and "ColorTversky" in frame.columns:
+            comp_pair = ("ShapeTversky", "ColorTversky")
+        elif (
+            col
+            and "ShapeTanimoto" in frame.columns
+            and "ColorTanimoto" in frame.columns
+            and not _is_asymmetric_tversky(config)
+        ):
+            comp_pair = ("ShapeTanimoto", "ColorTanimoto")
+        if col and comp_pair is not None:
             stored = pd.to_numeric(frame[col], errors="coerce")
-            combo = pd.to_numeric(frame["ShapeTanimoto"], errors="coerce") + pd.to_numeric(
-                frame["ColorTanimoto"], errors="coerce"
-            )
+            s_comp = pd.to_numeric(frame[comp_pair[0]], errors="coerce")
+            c_comp = pd.to_numeric(frame[comp_pair[1]], errors="coerce")
+            sw = float((config or {}).get("rocs_shape_weight", 1.0) or 1.0)
+            cw = float((config or {}).get("rocs_color_weight", 1.0) or 1.0)
+            if sw == 1.0 and cw == 1.0:
+                combo = s_comp + c_comp
+            else:
+                combo = 2.0 * (sw * s_comp + cw * c_comp) / (sw + cw)
             mask = (stored > 1e-6) & combo.notna()
             if mask.any():
                 ratio = float((combo[mask] / stored[mask]).median())

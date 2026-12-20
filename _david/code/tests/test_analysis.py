@@ -89,6 +89,41 @@ class MetricsAndScale(unittest.TestCase):
         self.assertEqual(analysis_helpers.threshold_rocs_scale({}, prior, col), 1.0)
         self.assertEqual(analysis_helpers.threshold_rocs_scale({}, halved_prior, col), 2.0)
 
+        # Asymmetric TverskyCombo + weighted C:S must reconstruct scale from Tversky/weighted components
+        # even when (ShapeTanimoto + ColorTanimoto) / stored < 1.5!
+        tvr_col = "RDKit_Aggregate_4refs_TverskyCombo_fdef"
+        tvr_frame = pd.DataFrame(
+            {
+                "SMILES": ["CCO", "CCN"],
+                "Canonical": ["CCO", "CCN"],
+                "Valid": [1, 1],
+                "Desired": [1, 1],
+                tvr_col: [0.70, 0.65],  # exact half of ShapeTversky + ColorTversky = 1.40, 1.30
+                "ShapeTanimoto": [0.55, 0.50],
+                "ColorTanimoto": [0.30, 0.25],  # tan_sum / stored = 1.21 < 1.5
+                "ShapeTversky": [0.75, 0.70],
+                "ColorTversky": [0.65, 0.60],
+            }
+        )
+        tvr_cfg = {"rocs_color_alpha": 0.2, "rocs_color_beta": 0.8, "rocs_reward_scale": 2.0}
+        self.assertEqual(diversity._rocs_column(tvr_frame), tvr_col)
+        self.assertEqual(collapse._rocs_column(tvr_frame), tvr_col)
+        self.assertEqual(analysis_helpers.frame_rocs_scale(tvr_frame, tvr_col, tvr_cfg), 2.0)
+        # Weighted 1.4:0.6 TanimotoCombo (no Tversky cols): weighted combo = 2*(0.6*0.2 + 1.4*0.9)/2 = 1.38
+        wt_frame = pd.DataFrame(
+            {
+                "SMILES": ["CCO"],
+                "Canonical": ["CCO"],
+                "Valid": [1],
+                "Desired": [1],
+                col: [0.69],
+                "ShapeTanimoto": [0.20],
+                "ColorTanimoto": [0.90],
+            }
+        )
+        wt_cfg = {"rocs_shape_weight": 0.6, "rocs_color_weight": 1.4, "rocs_reward_scale": 2.0}
+        self.assertEqual(analysis_helpers.frame_rocs_scale(wt_frame, col, wt_cfg), 2.0)
+
         enriched_stop = analysis_helpers.enrich_descriptors(rebuilt_stop, col, "", {})
         self.assertEqual(list(enriched_stop["ROCS"]), [1.6, 1.2])
         epochs = halved_prior[["SMILES", "Valid", col]]
@@ -550,6 +585,8 @@ class Tier1Scorecard(unittest.TestCase):
             ("O=C(c1ccc2[nH]cnc2c1)N1CCOCC1", 1.25),
             # Clean Class B single-ring molecule (must NOT enter >=2-ring scaffolds_top)
             ("CC(=O)Nc1ccc(C)cc1", 1.20),
+            # Acyclic molecule (rings=0 -> hop_class="N", must NOT be counted as Class B true hop!)
+            ("CCCC(=O)NCC(=O)NC", 1.52),
         ]
         can = [Chem.MolToSmiles(Chem.MolFromSmiles(s), canonical=True) for s, _ in rows]
         df = pd.DataFrame(
@@ -585,14 +622,17 @@ class Tier1Scorecard(unittest.TestCase):
         # Duplicate GenMurcko analog (row 5) must be excluded from best_clean by triple distinctness
         clean_smiles = {c["smiles"] for c in clean}
         self.assertNotIn(can[0], clean_smiles)  # PAINS rhodanine still blocked from best_clean
+        self.assertNotIn(can[8], clean_smiles)  # acyclic molecule (hop_class="N") never a Class B lead
+        self.assertEqual(mc["true_hop_count"], 6)  # 9 rows minus PAINS (0), Class A (2), and acyclic (8)
         self.assertIn(can[4], clean_smiles)
         self.assertNotIn(can[5], clean_smiles)
-        # Raw tab retains top dirty molecules with explicit filter-failure flags
+        # Raw tab retains top dirty molecules with explicit filter-failure flags (and acyclic hop_class="N")
         self.assertEqual(raw[0]["smiles"], can[0])
         self.assertTrue(any(f in raw[0]["flags"] for f in ("PAINS", "BRENK")))
         raw_by_smi = {m["smiles"]: m for m in raw}
         self.assertIn(can[1], raw_by_smi)
         self.assertEqual(raw_by_smi[can[1]]["flags"], [])
+        self.assertEqual(raw_by_smi[can[8]]["hop_class"], "N")
 
         # Meaningful scaffolds: excludes single-ring cores (rings < 2) and aggregates multi-hit series
         scafs = res["scaffolds_top"]
@@ -760,7 +800,20 @@ class Tier1Scorecard(unittest.TestCase):
                         "native_rocs_mean": 1.22,
                         "rocs_inflation_gap": 0.07,
                         "ruler_spec": cross_eval.RULER_SPEC,
-                    }
+                    },
+                    {
+                        "run": "20261214_9999_stale_mmff",
+                        "n_leads": 1,
+                        "n_scored": 1,
+                        "common_rocs_mean": 1.40,
+                        "common_rocs_median": 1.40,
+                        "common_rocs_max": 1.40,
+                        "common_shape_med": 0.80,
+                        "common_color_med": 0.60,
+                        "native_rocs_mean": 1.45,
+                        "rocs_inflation_gap": 0.05,
+                        "ruler_spec": "MMFF94s_K4_C20_fdef_TanimotoCombo_1to1",
+                    },
                 ]
             ).to_csv(tmp_dir / "cross_eval_3d.tsv", sep="\t", index=False)
             pd.DataFrame(
@@ -771,9 +824,21 @@ class Tier1Scorecard(unittest.TestCase):
                         "common_shape": 0.72,
                         "common_color": 0.43,
                         "ruler_spec": cross_eval.RULER_SPEC,
-                    }
+                    },
+                    {
+                        "canonical_smiles": "CCO",
+                        "common_rocs": 1.40,
+                        "common_shape": 0.80,
+                        "common_color": 0.60,
+                        "ruler_spec": "MMFF94s_K4_C20_fdef_TanimotoCombo_1to1",
+                    },
                 ]
             ).to_csv(tmp_dir / "cross_eval_3d_mols.tsv", sep="\t", index=False)
+
+            run_ce, mol_ce, ce_spec = atlas_v2._load_cross_eval(tmp_dir)
+            self.assertEqual(ce_spec, cross_eval.RULER_SPEC)
+            self.assertEqual(list(run_ce.keys()), ["20261215_0001_test"])
+            self.assertEqual(list(mol_ce.keys()), [smi_a])
 
             payload = atlas_v2.tree_payload(scan, cross_eval_dir=tmp_dir)
             self.assertEqual(payload["scaffold_vocab"], [scaf_a])
