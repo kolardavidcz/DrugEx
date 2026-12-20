@@ -330,10 +330,10 @@ def pure_agent_diversity(
     seen: set[str] = set()
     fps: list[Any] = []
     for smi in smiles:
-        if not isinstance(smi, str) or not smi or "." in smi:
+        if not isinstance(smi, str) or not smi:
             continue
         mol = Chem.MolFromSmiles(smi)
-        if mol is None:
+        if mol is None or len(Chem.GetMolFrags(mol)) > 1:
             continue
         n_valid += 1
         canonical = Chem.MolToSmiles(mol)
@@ -406,9 +406,10 @@ def final_arm_diagnostics(
         if rocs_column and rocs_column in valid.columns
         else 0.0
     )
+    qed_col = "QED_raw" if "QED_raw" in valid.columns else ("QED" if "QED" in valid.columns else None)
     valid["_qed"] = (
-        pd.to_numeric(valid["QED"], errors="coerce").fillna(math.nan)
-        if "QED" in valid.columns
+        pd.to_numeric(valid[qed_col], errors="coerce").fillna(math.nan)
+        if qed_col is not None
         else math.nan
     )
     valid["_sa_raw"] = (

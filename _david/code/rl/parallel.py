@@ -35,7 +35,7 @@ SCORE_CHUNK = 1000
 
 
 def components(env: Any, smiles: list[str]) -> dict[str, list[float]]:
-    """Merge per-scorer diagnostic columns (ROCS splits and optional 2D raw similarity)."""
+    """Merge per-scorer numeric diagnostic columns (ROCS splits and optional 2D raw similarity)."""
     merged: dict[str, list[float]] = {}
     for scorer in getattr(env, "scorers", ()):
         if hasattr(scorer, "component_frame"):
@@ -43,6 +43,28 @@ def components(env: Any, smiles: list[str]) -> dict[str, list[float]]:
         if hasattr(scorer, "raw_frame"):
             merged.update(scorer.raw_frame(smiles))
     return merged
+
+
+def stereo_components(env: Any, smiles: list[str]) -> dict[str, list[str]]:
+    """Merge per-scorer string stereochemistry diagnostics (e.g. winning ``BestStereoSMILES``)."""
+    merged: dict[str, list[str]] = {}
+    for scorer in getattr(env, "scorers", ()):
+        if hasattr(scorer, "stereo_frame"):
+            merged.update(scorer.stereo_frame(smiles))
+    return merged
+
+
+def isomer_conformer_budgets(
+    max_conformers: int, n_isomers: int, *, equalize: bool
+) -> list[int]:
+    """Per-isomer ETKDGv3 conformer budgets (equalized splits fixed ``max_conformers`` across isomers)."""
+    if n_isomers <= 0:
+        return []
+    budget = max(1, int(max_conformers))
+    if not equalize or n_isomers == 1:
+        return [budget] * n_isomers
+    base, rem = divmod(budget, n_isomers)
+    return [max(1, base + (1 if idx < rem else 0)) for idx in range(n_isomers)]
 
 
 def close_scorers(env: Any) -> None:
@@ -187,14 +209,17 @@ def write_sdf(path: Path, records: Iterable[Chem.Mol]) -> int:
 
 def _prep_smiles_batch(
     task: tuple[int, list[str], dict[str, Any]],
-) -> tuple[list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol]], float, int]:
+) -> tuple[list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int]], float, int]:
     """Parse, filter, tautomer-canonicalize, and enumerate stereoisomers for a SMILES slice.
 
-    Matches ``RDKitConformerGenerator.genConformers`` semantics verbatim so downstream
-    per-isomer ETKDGv3 embedding is bit-identical to serial execution.
+    Matches ``RDKitConformerGenerator.genConformers`` semantics verbatim when
+    ``equalize_stereo_confs=False`` and splits ``max_conformers`` evenly across enumerated
+    stereoisomers when ``equalize_stereo_confs=True``.
     """
     offset, smiles_slice, kwargs = task
     max_isomers = int(kwargs.get("max_isomers", 4))
+    max_conformers = int(kwargs.get("max_conformers", 10))
+    equalize = bool(kwargs.get("equalize_stereo_confs", False))
     max_heavy = int(kwargs.get("max_heavy_atoms", 35))
     max_rotb = int(kwargs.get("max_rotatable_bonds", 15))
     protonate = bool(kwargs.get("protonate", False))
@@ -207,7 +232,7 @@ def _prep_smiles_batch(
     opts.rand = 0xC0FFEE
 
     t0 = time.perf_counter()
-    prepared: list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol]] = []
+    prepared: list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int]] = []
     for local_i, smi in enumerate(smiles_slice):
         if not smi:
             continue
@@ -230,7 +255,13 @@ def _prep_smiles_batch(
                 mol = reparsed
 
         mol_idx = offset + local_i
-        for iso_idx, iso in enumerate(EnumerateStereoisomers(mol, options=opts)):
+        isomers_for_mol = list(EnumerateStereoisomers(mol, options=opts))
+        budgets = isomer_conformer_budgets(
+            max_conformers, len(isomers_for_mol), equalize=equalize
+        )
+        for iso_idx, (iso, iso_confs) in enumerate(
+            zip(isomers_for_mol, budgets, strict=True)
+        ):
             iso_h = Chem.AddHs(iso)
             iso_h.SetProp("_Name", f"mol_{mol_idx}+{iso_idx}")
             complexity = (
@@ -240,7 +271,7 @@ def _prep_smiles_batch(
                 int(rdMolDescriptors.CalcNumHeavyAtoms(iso_h)),
                 int(rdMolDescriptors.CalcNumRotatableBonds(iso_h)),
             )
-            prepared.append((complexity, mol_idx, iso_idx, iso_h))
+            prepared.append((complexity, mol_idx, iso_idx, iso_h, iso_confs))
     return prepared, time.perf_counter() - t0, os.getpid()
 
 
@@ -273,6 +304,26 @@ def _embed_one_isomer(
     return mol_idx, iso_idx, sdf_text, time.perf_counter() - t0, os.getpid()
 
 
+def serial_embed(
+    smiles_list: list[str],
+    out_dir: str | Path,
+    native_kwargs: dict[str, Any],
+) -> Path:
+    """Serial ETKDGv3 embedding sharing exact per-isomer prep & budget logic with ``parallel_embed``."""
+    timeout = int(native_kwargs.get("timeout", 20))
+    items, _, _ = _prep_smiles_batch((0, smiles_list, native_kwargs))
+    combined = Path(out_dir) / "conformers.sdf"
+    items.sort(key=lambda item: (item[1], item[2]))
+    with combined.open("w", encoding="utf-8") as handle:
+        for _, mol_idx, iso_idx, iso_h, iso_confs in items:
+            _, _, sdf_text, _, _ = _embed_one_isomer(
+                (mol_idx, iso_idx, iso_h, iso_confs, timeout)
+            )
+            if sdf_text:
+                handle.write(sdf_text)
+    return combined
+
+
 def parallel_embed(
     smiles_list: list[str],
     out_dir: str | Path,
@@ -302,7 +353,6 @@ def parallel_embed(
         return out
 
     use_double_precision_pickling()
-    max_conformers = int(native_kwargs.get("max_conformers", 10))
     timeout = int(native_kwargs.get("timeout", 20))
     n_prep = max(1, min(count * 2, len(smiles_list)))
     prep_size = math.ceil(len(smiles_list) / n_prep)
@@ -314,7 +364,7 @@ def parallel_embed(
     def _run_on(active_pool: Any) -> tuple[list[tuple[int, int, str, float, int]], dict[int, float]]:
         by_pid: dict[int, float] = defaultdict(float)
         prep_results = active_pool.map(_prep_smiles_batch, prep_batches, chunksize=1)
-        isomers: list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol]] = []
+        isomers: list[tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int]] = []
         for items, dt_prep, pid in prep_results:
             by_pid[pid] += dt_prep
             isomers.extend(items)
@@ -323,8 +373,8 @@ def parallel_embed(
         # LPT: bridged/spiro/high-ring/large stereoisomers launch first at t=0.
         isomers.sort(key=lambda item: (-item[0][0], -item[0][1], -item[0][2], -item[0][3], -item[0][4], item[1], item[2]))
         embed_tasks = [
-            (mol_idx, iso_idx, iso_h, max_conformers, timeout)
-            for _, mol_idx, iso_idx, iso_h in isomers
+            (mol_idx, iso_idx, iso_h, iso_confs, timeout)
+            for _, mol_idx, iso_idx, iso_h, iso_confs in isomers
         ]
         embedded = active_pool.map(_embed_one_isomer, embed_tasks, chunksize=1)
         for _, _, _, dt_emb, pid in embedded:

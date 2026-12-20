@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import torch
 from rdkit import Chem
+from rdkit.Chem import QED as RDKitQED
 from rdkit.Chem import rdMolDescriptors
 
 from _david.code.rl.config import (
@@ -53,6 +54,7 @@ from _david.code.rl.parallel import (
     read_sdf,
     resolve_workers,
     serial_run_refusal,
+    stereo_components,
     use_double_precision_pickling,
 )
 from _david.code.rl.prior_cache import (
@@ -61,6 +63,7 @@ from _david.code.rl.prior_cache import (
     load_prior_bundle,
     project_prior_diagnostics,
     project_prior_scores,
+    project_prior_stereo,
     save_prior_bundle,
 )
 from _david.code.rl.provenance import (
@@ -151,6 +154,7 @@ def write_arm(
     smiles: list[str],
     diagnostics: dict[str, list[float]] | None = None,
     *,
+    stereo_diagnostics: dict[str, list[str]] | None = None,
     origin: str = "run",
     seed: int | None = None,
     precomputed: tuple[list[str], list[float]] | None = None,
@@ -167,12 +171,33 @@ def write_arm(
     for col in ("Desired", *(diagnostics or {})):
         if col in table:
             table.loc[invalid, col] = 0
+    for col, values in (stereo_diagnostics or {}).items():
+        if any(values):
+            table[col] = values
+            table.loc[invalid, col] = ""
+    parsed_mols: list[Chem.Mol | None] | None = None
     if precomputed is not None:
         table["Canonical"], table["SA_raw"] = precomputed
     else:
-        canonical, sa_raw, _ = canonical_and_sa(smiles, table["Valid"])
+        canonical, sa_raw, parsed_mols = canonical_and_sa(smiles, table["Valid"])
         table["Canonical"] = canonical
         table["SA_raw"] = sa_raw
+    if "QED" in table.columns and "QED_raw" not in table.columns:
+        valid_flags = (table["Valid"] == 1).tolist()
+        if parsed_mols is None:
+            parsed_mols = [
+                Chem.MolFromSmiles(s) if (ok and isinstance(s, str) and s) else None
+                for s, ok in zip(smiles, valid_flags, strict=True)
+            ]
+        raw_qed = [
+            float(RDKitQED.qed(m)) if (ok and m is not None) else 0.0
+            for m, ok in zip(parsed_mols, valid_flags, strict=True)
+        ]
+        stored_qed = pd.to_numeric(table["QED"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        raw_arr = np.asarray(raw_qed, dtype=float)
+        valid_mask = np.asarray(valid_flags, dtype=bool)
+        if np.any(valid_mask) and np.max(np.abs(raw_arr[valid_mask] - stored_qed[valid_mask])) > 1e-6:
+            table["QED_raw"] = raw_qed
 
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".{path.name}.{os.getpid()}.tmp"
@@ -409,10 +434,12 @@ class _TrainingTelemetry:
         scores_df: pd.DataFrame,
         rewards: np.ndarray,
         diag: dict[str, list[float]],
+        stereo_diag: dict[str, list[str]] | None = None,
     ) -> None:
         raw_smiles = self._state.get("raw_smiles") or scored_smiles
         obj_keys = list(self.explorer.env.getScorerKeys())
         flat_rewards = np.asarray(rewards, dtype=float).ravel()
+        active_stereo = {k: v for k, v in (stereo_diag or {}).items() if any(v)}
 
         by_raw: dict[str, dict[str, Any]] = {}
         seen_canonical: set[str] = set()
@@ -444,6 +471,8 @@ class _TrainingTelemetry:
                 entry[key] = round(float(val), 6) if pd.notna(val) else 0.0
             for dkey, dvals in diag.items():
                 entry[dkey] = round(float(dvals[idx]), 6) if idx < len(dvals) and valid == 1 else 0.0
+            for skey, svals in active_stereo.items():
+                entry[skey] = str(svals[idx]) if idx < len(svals) and valid == 1 else ""
             by_raw[smi] = entry
 
         self._state["n_valid_unique"] = len(seen_canonical)
@@ -471,6 +500,8 @@ class _TrainingTelemetry:
                     rec[key] = 0.0
                 for dkey in diag:
                     rec[dkey] = 0.0
+                for skey in active_stereo:
+                    rec[skey] = ""
                 rec["Reward"] = 0.0
             else:
                 rec = {
@@ -486,6 +517,8 @@ class _TrainingTelemetry:
                     rec[key] = matched[key]
                 for dkey in diag:
                     rec[dkey] = matched[dkey]
+                for skey in active_stereo:
+                    rec[skey] = matched[skey]
                 rec["Reward"] = matched["Reward"]
             records.append(rec)
 
@@ -781,8 +814,9 @@ class _TrainingTelemetry:
             if isinstance(scores_df, pd.DataFrame):
                 scored_list = list(smiles)
                 diag = components(env, scored_list)
+                s_diag = stereo_components(env, scored_list)
                 self._log_training_molecules(
-                    int(self._state["epoch"]), scored_list, scores_df, rewards, diag
+                    int(self._state["epoch"]), scored_list, scores_df, rewards, diag, s_diag
                 )
             log_wall = time.perf_counter() - t_log
             self._state["fair_log_s"] += log_wall
@@ -863,6 +897,7 @@ def _prepare_environment(
     list[float],
     pd.DataFrame,
     dict[str, list[float]],
+    dict[str, list[str]],
     tuple[list[str], list[float]] | None,
     str,
 ]:
@@ -875,6 +910,7 @@ def _prepare_environment(
         scorers = build_scorers(cfg, references)
         prior_scores = project_prior_scores(cached.scores, cfg, scorers)
         prior_diag = project_prior_diagnostics(cached.scores)
+        prior_stereo = project_prior_stereo(cached.scores)
         for scorer in scorers:
             if hasattr(scorer, "raw_frame"):
                 prior_diag.update(scorer.raw_frame(prior_smiles))
@@ -885,13 +921,23 @@ def _prepare_environment(
         thresholds = thresholds_from_scores(cfg, scorers, prior_scores, scorer_keys(scorers))
         env = build_environment(scorers, thresholds, scheme)
         logger.info("prior cache hit: %s (%d molecules)", cached.key, len(prior_smiles))
-        return references, env, thresholds, prior_scores, prior_diag, precomputed, f"hit:{cached.key}"
+        return (
+            references,
+            env,
+            thresholds,
+            prior_scores,
+            prior_diag,
+            prior_stereo,
+            precomputed,
+            f"hit:{cached.key}",
+        )
 
     references = build_reference(cfg, run_dir / "reference.sdf")
     scorers = build_scorers(cfg, references)
     thresholds, prior_scores = calibrate_thresholds(cfg, scorers, prior_smiles)
     env = build_environment(scorers, thresholds, scheme)
     prior_diag = components(env, prior_smiles)
+    prior_stereo = stereo_components(env, prior_smiles)
     saved = (
         save_prior_bundle(
             cfg,
@@ -899,13 +945,14 @@ def _prepare_environment(
             prior_smiles,
             prior_scores,
             prior_diag,
+            stereo_diagnostics=prior_stereo,
             origin=f"run:{run_dir.name}",
         )
         if use_cache
         else None
     )
     status = f"miss:{saved.key}" if saved is not None else "bypassed"
-    return references, env, thresholds, prior_scores, prior_diag, None, status
+    return references, env, thresholds, prior_scores, prior_diag, prior_stereo, None, status
 
 
 def _train_policy(
@@ -996,11 +1043,13 @@ def _evaluate_stop_arm(
             st.clear_samples()
 
         diag = components(env, smiles)
+        s_diag = stereo_components(env, smiles)
         ratios = write_arm(
             run_dir / f"final_{STOP_ARM}.tsv",
             scores,
             smiles,
             diag,
+            stereo_diagnostics=s_diag,
             origin="run",
             seed=cfg.seed,
             compute_diversity=True,
@@ -1032,7 +1081,7 @@ def _pipeline(
     pipeline_timing["prior_sample_s"] = round(time.perf_counter() - t_ps, 3)
 
     t_env = time.perf_counter()
-    references, env, thresholds, prior_scores, prior_diag, precomputed, cache_status = (
+    references, env, thresholds, prior_scores, prior_diag, prior_stereo, precomputed, cache_status = (
         _prepare_environment(cfg, run_dir, prior_smiles, scheme)
     )
     pipeline_timing["env_prepare_s"] = round(time.perf_counter() - t_env, 3)
@@ -1079,6 +1128,7 @@ def _pipeline(
                 mark_desired(prior_scores, objectives, thresholds),
                 prior_smiles,
                 prior_diag,
+                stereo_diagnostics=prior_stereo,
                 origin="prior",
                 seed=cfg.seed,
                 precomputed=precomputed,

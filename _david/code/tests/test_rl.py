@@ -1323,6 +1323,162 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                 scorer.getScores([Chem.MolFromSmiles("CCC")])
             self.assertNotIn("CCC", scorer._score_cache)
 
+    def test_prcd_v2_constrained_fronts_and_clipped_qed_thresholds(self):
+        from _david.code.rl import rewards as rl_rewards
+        from drugex.utils import get_Pareto_fronts
+
+        # 1. Vectorized fast_pareto_fronts matches upstream get_Pareto_fronts bit-for-bit (with ties).
+        rng = np.random.default_rng(123)
+        for dims in (3, 4):
+            pts = np.round(rng.uniform(0.0, 1.0, size=(50, dims)), 2)
+            pts = np.vstack([pts, pts[:5]])
+            expected = get_Pareto_fronts(pts)
+            actual = rl_rewards.fast_pareto_fronts(pts)
+            self.assertEqual(len(actual), len(expected))
+            for f_act, f_exp in zip(actual, expected, strict=True):
+                np.testing.assert_array_equal(f_act, f_exp)
+
+        # 2. PRCD_V2 strictly separates desired (0.5, 1.0] above undesired (0.0, 0.5]
+        #    and stops undesired hyper-QED / low-ROCS corner hackers (Liu et al. 2021 Eqs. 4-5).
+        scheme = objectives.reward_scheme("PRCD_V2")
+        thresholds = [0.50, 0.60, 0.50]
+        scores = np.array(
+            [
+                [0.80, 1.00, 0.90],  # 0: desired, high ROCS
+                [0.55, 0.80, 0.70],  # 1: desired, lower ROCS
+                [0.45, 0.90, 0.90],  # 2: undesired, close to ROCS threshold
+                [0.10, 1.00, 1.00],  # 3: undesired, hyper-QED / low-ROCS corner hacker
+                [0.20, 0.30, 0.20],  # 4: undesired, weak everywhere
+            ],
+            dtype=float,
+        )
+        rew = scheme(["A", "B", "C", "D", "E"], scores, thresholds).ravel()
+        self.assertGreater(min(rew[0], rew[1]), 0.5)
+        self.assertLessEqual(max(rew[2], rew[3], rew[4]), 0.5)
+        self.assertGreater(min(rew[2], rew[3], rew[4]), 0.0)
+        self.assertGreater(rew[0], rew[1])
+        self.assertGreater(rew[2], rew[3])
+
+        # 3. Clipped QED (0.35, 0.70) + fixed sa_threshold=4.0 map raw cutoffs accurately,
+        #    keep prior_cache raw QED uncorrupted, and auto-write QED_raw in write_arm.
+        smiles = ["CCO", "c1ccccc1C(=O)Nc1ccccc1", "COc1ccc(C(=O)N2CCOCC2)cc1", "not_a_smiles"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ref_sdf = root / "ref.sdf"
+            cache_dir = root / "cache"
+            cfg_clip = small(
+                include_qed=True,
+                qed_reward_zero=0.35,
+                qed_reward_one=0.70,
+                qed_threshold=0.50,
+                sa_threshold=4.0,
+                n_prior=len(smiles),
+            )
+            refs = conformers.build_reference(cfg_clip, ref_sdf)
+            scorers = objectives.build_scorers(cfg_clip, refs)
+            cuts, live_scores = objectives.calibrate_thresholds(cfg_clip, scorers, smiles)
+            self.assertAlmostEqual(cuts[1], 0.5, places=6)  # raw SA=4.0 -> 0.5 under (5.0, 3.0)
+            self.assertAlmostEqual(cuts[2], (0.50 - 0.35) / (0.70 - 0.35), places=6)
+
+            env = objectives.build_environment(scorers, cuts, scheme)
+            diag = parallel.components(env, smiles)
+            s_diag = parallel.stereo_components(env, smiles)
+            bundle = prior_cache.save_prior_bundle(
+                cfg_clip,
+                ref_sdf,
+                smiles,
+                live_scores,
+                diag,
+                stereo_diagnostics=s_diag,
+                origin="test_clip",
+                cache_root=cache_dir,
+            )
+            self.assertIsNotNone(bundle)
+            loaded = prior_cache.load_prior_bundle(cfg_clip, smiles, cache_root=cache_dir)
+            self.assertIsNotNone(loaded)
+            proj = prior_cache.project_prior_scores(loaded.scores, cfg_clip, scorers)
+            np.testing.assert_allclose(proj["QED"].to_numpy(), live_scores["QED"].to_numpy(), atol=1e-6)
+
+            arm_path = root / "arm.tsv"
+            runner.write_arm(
+                arm_path,
+                objectives.mark_desired(live_scores, objectives.scorer_keys(scorers), cuts),
+                smiles,
+                diag,
+                stereo_diagnostics=s_diag,
+            )
+            written = pd.read_csv(arm_path, sep="\t")
+            self.assertIn("QED_raw", written.columns)
+            self.assertIn("BestStereoSMILES", written.columns)
+            # Raw QED of benzanilide (~0.77) must remain ~0.77 in QED_raw while QED saturates at 1.0.
+            self.assertAlmostEqual(float(written.loc[1, "QED"]), 1.0, places=6)
+            self.assertLess(float(written.loc[1, "QED_raw"]), 0.95)
+
+    def test_equalize_stereo_confs_parity_best_stereo_and_tversky_key(self):
+        self.assertEqual(parallel.isomer_conformer_budgets(20, 1, equalize=True), [20])
+        self.assertEqual(parallel.isomer_conformer_budgets(20, 2, equalize=True), [10, 10])
+        self.assertEqual(parallel.isomer_conformer_budgets(20, 3, equalize=True), [7, 7, 6])
+        self.assertEqual(parallel.isomer_conformer_budgets(20, 4, equalize=True), [5, 5, 5, 5])
+
+        batch = [
+            "c1ccccc1C(=O)Nc1ccccc1",  # 0 chiral centers -> 1 isomer (<= 8 confs)
+            "CC(O)Cc1ccccc1",  # 1 chiral center -> 2 isomers (4 + 4 <= 8 confs)
+            "CC(O)CC(N)c1ccccc1",  # 2 chiral centers -> 4 isomers (2 + 2 + 2 + 2 <= 8 confs)
+            "CC(F)c1ccc(C(C)O)cc1",
+            "CCOC(=O)C(C)O",
+            "CC(C)Cc1ccccc1",
+            "c1ccc2ccccc2c1O",
+            "CC(=O)Nc1ccc(F)cc1",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            ref_sdf = Path(tmp) / "ref.sdf"
+            cfg_ser = small(
+                reference_smiles="C[C@H](O)c1ccccc1",
+                reference_attempts=6,
+                reference_conformers=1,
+                max_conformers=8,
+                max_isomers=4,
+                equalize_stereo_confs=True,
+                rocs_color_alpha=0.3,
+                rocs_color_beta=0.7,
+                n_jobs=1,
+            )
+            refs = conformers.build_reference(cfg_ser, ref_sdf)
+            self.assertNotEqual(
+                prior_cache.prior_cache_key(cfg_ser),
+                prior_cache.prior_cache_key(replace(cfg_ser, equalize_stereo_confs=False)),
+            )
+
+            # Verify <= max_conformers total conformers per molecule and serial == parallel bit-exactness.
+            gen_ser = conformers.ETKDGConformerGenerator(cfg_ser)
+            gen_par = conformers.ETKDGConformerGenerator(replace(cfg_ser, n_jobs=2))
+            (Path(tmp) / "s").mkdir(exist_ok=True)
+            (Path(tmp) / "p").mkdir(exist_ok=True)
+            sdf_ser = Path(gen_ser.genConformers(batch, Path(tmp) / "s"))
+            sdf_par = Path(gen_par.genConformers(batch, Path(tmp) / "p"))
+            self.assertEqual(sdf_ser.read_text(encoding="utf-8"), sdf_par.read_text(encoding="utf-8"))
+            counts_by_mol: dict[int, int] = {}
+            for m in parallel.read_sdf(sdf_ser):
+                mol_id = int(m.GetProp("_Name").split("+")[0].split("_")[1])
+                counts_by_mol[mol_id] = counts_by_mol.get(mol_id, 0) + 1
+            for mol_id, n_confs in counts_by_mol.items():
+                self.assertLessEqual(n_confs, cfg_ser.max_conformers, f"mol_{mol_id}")
+
+            sc_ser = objectives.build_scorers(cfg_ser, refs)[0]
+            sc_par = objectives.build_scorers(replace(cfg_ser, n_jobs=2), refs)[0]
+            try:
+                self.assertIn("TverskyCombo", sc_ser.getKey()[0])
+                raw_ser = sc_ser.getScores(batch)
+                raw_par = sc_par.getScores(batch)
+                st_ser = sc_ser.stereo_frame(batch)["BestStereoSMILES"]
+                st_par = sc_par.stereo_frame(batch)["BestStereoSMILES"]
+            finally:
+                sc_par.close()
+            np.testing.assert_allclose(raw_par, raw_ser, atol=0)
+            self.assertEqual(st_par, st_ser)
+            self.assertIn("@", st_ser[1])  # 1-chiral-center molecule gets explicit 3D stereochemistry
+            self.assertIn("@", st_ser[2])  # 2-chiral-center molecule gets explicit 3D stereochemistry
+
 
 if __name__ == "__main__":
     unittest.main()

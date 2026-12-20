@@ -16,6 +16,7 @@ from _david.code.rl.parallel import (
     close_scorers,
     components,
     serial_run_refusal,
+    stereo_components,
     use_double_precision_pickling,
 )
 from _david.code.rl.provenance import STOP_ARM, atomic_write_text, stop_arm_complete
@@ -95,11 +96,13 @@ def rebuild(
         smiles = sample(load_model(voc, model_path), cfg.n_final)
         scores = env.getScores(smiles)
         diag = components(env, smiles)
+        stereo_diag = stereo_components(env, smiles)
         ratios = write_arm(
             run_dir / f"final_{STOP_ARM}.tsv",
             scores,
             smiles,
             diag,
+            stereo_diagnostics=stereo_diag,
             origin="rebuilt",
             seed=cfg.seed,
         )

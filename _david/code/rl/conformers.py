@@ -16,6 +16,7 @@ from _david.code.rl.config import Config
 from _david.code.rl.parallel import (
     parallel_embed,
     resolve_workers,
+    serial_embed,
     write_sdf,
 )
 from drugex.training.scorers.conformer_generators import RDKitConformerGenerator
@@ -104,6 +105,7 @@ class ETKDGConformerGenerator(RDKitConformerGenerator):
         return {
             "max_conformers": self.max_conformers,
             "max_isomers": self.max_isomers,
+            "equalize_stereo_confs": bool(self.cfg.equalize_stereo_confs),
             "max_heavy_atoms": self.max_heavy_atoms,
             "max_rotatable_bonds": self.max_rotatable_bonds,
             "timeout": self.timeout,
@@ -118,12 +120,18 @@ class ETKDGConformerGenerator(RDKitConformerGenerator):
         """Generate pure ETKDGv3 conformers into ``out_dir`` with no force-field minimization."""
         embed_stats: dict[str, Any] = {}
         t_embed = time.perf_counter()
+        native_kw = self._native_kwargs()
+        serial_fn = (
+            (lambda: serial_embed(smiles_list, out_dir, native_kw))
+            if self.cfg.equalize_stereo_confs
+            else (lambda: RDKitConformerGenerator.genConformers(self, smiles_list, out_dir))
+        )
         path = parallel_embed(
             smiles_list,
             out_dir,
             n_jobs=self.cfg.n_jobs,
-            native_kwargs=self._native_kwargs(),
-            serial=lambda: RDKitConformerGenerator.genConformers(self, smiles_list, out_dir),
+            native_kwargs=native_kw,
+            serial=serial_fn,
             stats_out=embed_stats,
             pool=pool,
         )

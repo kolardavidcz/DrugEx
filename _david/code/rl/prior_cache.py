@@ -50,6 +50,7 @@ PRIOR_SCORE_COLUMNS = (
     "QED",
 )
 _OPTIONAL_DIAG_COLUMNS = ("ShapeTversky", "ColorTversky", "TanimotoCombo_1to1")
+_OPTIONAL_STR_COLUMNS = ("BestStereoSMILES",)
 _COLOR_FF_TOKENS = {"default": "fd", "fdef": "ff", "oe_mills_dean": "fo"}
 _DISABLE_TOKENS = frozenset({"0", "false", "off", "no"})
 
@@ -134,6 +135,8 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
         "pretrained_pkg_sha256": pkg_sha,
         "pretrained_vocab_sha256": vocab_sha,
     }
+    if cfg.equalize_stereo_confs:
+        axes["equalize_stereo_confs"] = True
     if not cfg.uses_default_rocs_combo():
         axes.update(
             {
@@ -267,6 +270,17 @@ def project_prior_diagnostics(df: pd.DataFrame) -> dict[str, list[float]]:
     return out
 
 
+def project_prior_stereo(df: pd.DataFrame) -> dict[str, list[str]]:
+    """Extract validity-masked string stereochemistry diagnostics from cached prior scores."""
+    mask = (df["Valid"].to_numpy(dtype=int) == 1).tolist()
+    out: dict[str, list[str]] = {}
+    for col in _OPTIONAL_STR_COLUMNS:
+        if col in df.columns:
+            vals = df[col].fillna("").astype(str).tolist()
+            out[col] = [v if ok else "" for v, ok in zip(vals, mask, strict=True)]
+    return out
+
+
 def _publish_bundle(
     bundle_dir: Path,
     *,
@@ -292,7 +306,9 @@ def _publish_bundle(
     }
     try:
         shutil.copy2(reference_sdf, tmp_dir / "reference.sdf")
-        extra_cols = [c for c in _OPTIONAL_DIAG_COLUMNS if c in raw_df.columns]
+        extra_cols = [
+            c for c in (*_OPTIONAL_DIAG_COLUMNS, *_OPTIONAL_STR_COLUMNS) if c in raw_df.columns
+        ]
         raw_df = raw_df.loc[:, [*PRIOR_SCORE_COLUMNS, *extra_cols]]
         raw_df.to_csv(tmp_dir / "prior_scores.tsv", sep="\t", index=False)
         (tmp_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -322,6 +338,7 @@ def save_prior_bundle(
     scores: pd.DataFrame,
     diagnostics: dict[str, list[float]],
     *,
+    stereo_diagnostics: dict[str, list[str]] | None = None,
     origin: str,
     cache_root: Path | None = None,
 ) -> PriorBundle | None:
@@ -339,7 +356,7 @@ def save_prior_bundle(
     canonical, sa_raw, mols = canonical_and_sa(prior_smiles, valid)
     raw_qed = (
         scores["QED"].to_numpy(dtype=float)
-        if "QED" in scores.columns
+        if ("QED" in scores.columns and not cfg.uses_clipped_qed())
         else Property("QED").getScores(mols)
     )
     qed = [float(v) if int(ok) == 1 else 0.0 for v, ok in zip(raw_qed, valid)]
@@ -377,6 +394,12 @@ def save_prior_bundle(
         for col in _OPTIONAL_DIAG_COLUMNS:
             if col in diagnostics:
                 raw_cols[col] = np.where(mask, np.asarray(diagnostics[col], dtype=float), 0.0)
+    for col in _OPTIONAL_STR_COLUMNS:
+        if stereo_diagnostics and col in stereo_diagnostics and any(stereo_diagnostics[col]):
+            raw_cols[col] = [
+                str(v) if int(ok) == 1 else ""
+                for v, ok in zip(stereo_diagnostics[col], valid, strict=True)
+            ]
     raw_df = pd.DataFrame(raw_cols)
     return _publish_bundle(
         (cache_root or prior_cache_root()) / key,
