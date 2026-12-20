@@ -52,13 +52,13 @@ from rdkit.Chem.Scaffolds import MurckoScaffold
 from _david.code.analysis._helpers import iter_run_dirs, morgan_fp
 from _david.code.analysis._helpers import read_table as _read_table
 from _david.code.analysis.metrics import (
-    CIRCLES_N_SHUFFLES,
-    SCAFFOLD_CIRCLES_SIM,
-    UNFOLDED_CIRCLES_SIM,
-    scaffold_circles_unfolded,
+    BUTINA_SCAFFOLD_SIM,
+    BUTINA_SIM_DEFAULT,
+    BUTINA_UNFOLDED_SIM,
+    butina_clusters_sparse_keys,
+    butina_summary,
+    scaffold_butina_clusters,
     sparse_morgan_keys,
-    sparse_sphere_exclusion,
-    sphere_exclusion_clusters,
 )
 from _david.code.rl.config import PROJECT_ROOT
 from _david.code.rl.provenance import atomic_write_text
@@ -66,9 +66,7 @@ from _david.code.rl.provenance import atomic_write_text
 logger = logging.getLogger(__name__)
 
 #: Bump when the profile's meaning changes, so every cache invalidates at once.
-DIVERSITY_VERSION = 5
-#: ECFP4 similarity cutoff for legacy folded #Circles (distance d = 0.60 -> Tc < 0.40).
-CIRCLES_SIM = 0.40
+DIVERSITY_VERSION = 6
 
 #: A neighbour this close is the same finding twice; a prior match this close is an echo.
 NEAR_DUP_SIM = 0.90
@@ -335,51 +333,31 @@ def _thumb_coordinates(stop: ArmUniques, prior: ArmUniques) -> dict[str, Any] | 
     }
 
 
-def _circles_for_arm(
-    uniques: ArmUniques, sim_threshold: float = CIRCLES_SIM
-) -> tuple[int, int]:
-    """Compute unweighted ``(circles_all, circles_desired)`` ordered by ROCS then desired."""
-    n = len(uniques)
-    if n == 0:
-        return 0, 0
-    order = sorted(
-        range(n),
-        key=lambda i: (
-            -uniques.rocs[i] if math.isfinite(uniques.rocs[i]) else math.inf,
-            -uniques.desired[i],
-            uniques.canonicals[i],
-        ),
-    )
-    fps = uniques.fingerprints
-    circles_all = len(sphere_exclusion_clusters([fps[i] for i in order], sim_threshold=sim_threshold))
-    desired_order = [i for i in order if uniques.desired[i] == 1]
-    circles_desired = len(
-        sphere_exclusion_clusters([fps[i] for i in desired_order], sim_threshold=sim_threshold)
-    )
-    return circles_all, circles_desired
-
-
-def _calibrated_circles_for_arm(
+def _butina_for_arm(
     uniques: ArmUniques,
     *,
-    unfolded_sim: float = UNFOLDED_CIRCLES_SIM,
-    scaffold_sim: float = SCAFFOLD_CIRCLES_SIM,
-    n_shuffles: int = CIRCLES_N_SHUFFLES,
-    seed: int = 42,
-) -> dict[str, float]:
-    """Compute 20-shuffle unfolded #Circles@0.30 and Murcko #Scaffold-Circles@0.40."""
-    n = len(uniques)
-    if n == 0:
+    sim_threshold: float = BUTINA_SIM_DEFAULT,
+    unfolded_sim: float = BUTINA_UNFOLDED_SIM,
+    scaffold_sim: float = BUTINA_SCAFFOLD_SIM,
+) -> dict[str, Any]:
+    """Compute deterministic Taylor-Butina counts (folded ECFP4, unfolded ECFP4, and Murcko scaffolds)."""
+    if len(uniques) == 0:
         return {
-            "circles_unfolded_all": 0.0,
-            "circles_unfolded_all_sd": 0.0,
-            "circles_unfolded_desired": 0.0,
-            "circles_unfolded_desired_sd": 0.0,
-            "scaffold_circles_all": 0.0,
-            "scaffold_circles_all_sd": 0.0,
-            "scaffold_circles_desired": 0.0,
-            "scaffold_circles_desired_sd": 0.0,
+            "butina_all": 0,
+            "butina_series_all": 0,
+            "butina_top1_share_all": 0.0,
+            "butina_desired": 0,
+            "butina_series_desired": 0,
+            "butina_top1_share_desired": 0.0,
+            "butina_unfolded_all": 0,
+            "butina_unfolded_desired": 0,
+            "scaffold_butina_all": 0,
+            "scaffold_butina_desired": 0,
         }
+
+    b_all = butina_summary(uniques.fingerprints, sim_threshold=sim_threshold)
+    des_fps = [fp for fp, d in zip(uniques.fingerprints, uniques.desired, strict=True) if d == 1]
+    b_des = butina_summary(des_fps, sim_threshold=sim_threshold)
 
     all_keys: list[set[int]] = []
     des_keys: list[set[int]] = []
@@ -400,27 +378,21 @@ def _calibrated_circles_for_arm(
             des_keys.append(keys)
             des_scafs.append(bm)
 
-    u_all = sparse_sphere_exclusion(
-        all_keys, sim_threshold=unfolded_sim, n_shuffles=n_shuffles, seed=seed
-    )
-    u_des = sparse_sphere_exclusion(
-        des_keys, sim_threshold=unfolded_sim, n_shuffles=n_shuffles, seed=seed
-    )
-    s_all = scaffold_circles_unfolded(
-        scaffolds=all_scafs, sim_threshold=scaffold_sim, n_shuffles=n_shuffles, seed=seed
-    )
-    s_des = scaffold_circles_unfolded(
-        scaffolds=des_scafs, sim_threshold=scaffold_sim, n_shuffles=n_shuffles, seed=seed
-    )
+    u_all = butina_clusters_sparse_keys(all_keys, sim_threshold=unfolded_sim)
+    u_des = butina_clusters_sparse_keys(des_keys, sim_threshold=unfolded_sim)
+    s_all = scaffold_butina_clusters(scaffolds=all_scafs, sim_threshold=scaffold_sim)
+    s_des = scaffold_butina_clusters(scaffolds=des_scafs, sim_threshold=scaffold_sim)
     return {
-        "circles_unfolded_all": u_all["mean"],
-        "circles_unfolded_all_sd": u_all["sd"],
-        "circles_unfolded_desired": u_des["mean"],
-        "circles_unfolded_desired_sd": u_des["sd"],
-        "scaffold_circles_all": s_all["mean"],
-        "scaffold_circles_all_sd": s_all["sd"],
-        "scaffold_circles_desired": s_des["mean"],
-        "scaffold_circles_desired_sd": s_des["sd"],
+        "butina_all": int(b_all["n_clusters"]),
+        "butina_series_all": int(b_all["n_series"]),
+        "butina_top1_share_all": float(b_all["top1_share"]),
+        "butina_desired": int(b_des["n_clusters"]),
+        "butina_series_desired": int(b_des["n_series"]),
+        "butina_top1_share_desired": float(b_des["top1_share"]),
+        "butina_unfolded_all": int(u_all["n_clusters"]),
+        "butina_unfolded_desired": int(u_des["n_clusters"]),
+        "scaffold_butina_all": int(s_all["n_clusters"]),
+        "scaffold_butina_desired": int(s_des["n_clusters"]),
     }
 
 
@@ -433,8 +405,7 @@ def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
         round(_entropy_shannon(list(scaffolds.values())), 1) if scaffolds else None
     )
     scaffold_fps, sidechain_fps = _hierarchical_fingerprints(uniques.canonicals)
-    circles_all, circles_desired = _circles_for_arm(uniques)
-    calibrated = _calibrated_circles_for_arm(uniques)
+    butina_stats = _butina_for_arm(uniques)
     total_draws = float(sum(uniques.counts))
     desired = float(sum(1 for flag in uniques.desired if flag == 1))
     desired_ratio = desired / total_draws if total_draws else 0.0
@@ -443,9 +414,7 @@ def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
         "effective_molecules": effective_molecules,
         "scaffolds": len(scaffolds),
         "effective_scaffolds": effective_scaffolds,
-        "circles_all": circles_all,
-        "circles_desired": circles_desired,
-        **calibrated,
+        **butina_stats,
         "scaffold_entropy_ratio": (
             round(effective_scaffolds / max(effective_molecules, 1.0), 4)
             if effective_scaffolds is not None and effective_molecules is not None
@@ -507,7 +476,7 @@ def load_profile(run: Path) -> dict[str, Any] | None:
 
 
 def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
-    """Return a fresh v5 diversity profile for ``run``, upgrading fresh v3/v4 caches in-place."""
+    """Return a fresh v6 diversity profile for ``run``, upgrading fresh v3/v4/v5 caches in-place."""
     if not force:
         fresh = load_profile(run)
         if fresh is not None:
@@ -521,7 +490,7 @@ def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
         old_ver = data.get("version") if isinstance(data, dict) else None
         if (
             isinstance(data, dict)
-            and old_ver in (3, 4)
+            and old_ver in (3, 4, 5)
             and (data.get("sources") or {}) == sources
             and isinstance(data.get("arms"), dict)
             and "prior" in data["arms"]
@@ -530,12 +499,9 @@ def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
                 arm_dict = data["arms"].get(arm_name)
                 arm_path = run / filename
                 if isinstance(arm_dict, dict) and arm_path.is_file():
-                    uniques = ArmUniques(_read_table(arm_path))
-                    if old_ver == 3 or "circles_all" not in arm_dict:
-                        c_all, c_des = _circles_for_arm(uniques)
-                        arm_dict["circles_all"] = c_all
-                        arm_dict["circles_desired"] = c_des
-                    arm_dict.update(_calibrated_circles_for_arm(uniques))
+                    for legacy_key in [k for k in list(arm_dict) if "circles" in k]:
+                        arm_dict.pop(legacy_key, None)
+                    arm_dict.update(_butina_for_arm(ArmUniques(_read_table(arm_path))))
             data["version"] = DIVERSITY_VERSION
             atomic_write_text(cache, json.dumps(data))
             return data

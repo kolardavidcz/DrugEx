@@ -63,12 +63,14 @@ FAMILIES = (
 UNMEDALABLE = ("collapsed", "pilot", "incomplete")
 
 _HIER_KEYS = (
-    "circles_all",
-    "circles_desired",
-    "circles_unfolded_all",
-    "circles_unfolded_desired",
-    "scaffold_circles_all",
-    "scaffold_circles_desired",
+    "butina_all",
+    "butina_desired",
+    "butina_series_desired",
+    "butina_top1_share_desired",
+    "butina_unfolded_all",
+    "butina_unfolded_desired",
+    "scaffold_butina_all",
+    "scaffold_butina_desired",
     "scaffold_internal_diversity",
     "sidechain_internal_diversity",
     "scaffold_entropy_ratio",
@@ -532,14 +534,14 @@ def tree_payload(
         )
         if values:
             totals[f"{verdict}_eff_scaffolds"] = values[len(values) // 2]
-        circle_vals = sorted(
-            r["diversity"]["circles_desired"]
+        butina_vals = sorted(
+            r["diversity"]["butina_desired"]
             for r in judged
             if r.get("verdict") == verdict
-            and (r["diversity"].get("circles_desired") is not None)
+            and (r["diversity"].get("butina_desired") is not None)
         )
-        if circle_vals:
-            totals[f"{verdict}_circles_desired"] = circle_vals[len(circle_vals) // 2]
+        if butina_vals:
+            totals[f"{verdict}_butina_desired"] = butina_vals[len(butina_vals) // 2]
     novelties = [
         r["diversity"]["novelty_rate"]
         for r in judged

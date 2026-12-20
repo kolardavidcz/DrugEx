@@ -48,8 +48,7 @@ from _david.code.analysis._helpers import (
 )
 from _david.code.analysis.metrics import (
     _clean_sa_raw,
-    max_consecutive_rotatable_bonds,
-    sparse_sphere_exclusion,
+    butina_clusters_sparse_keys,
 )
 from _david.code.rl.config import EGCG, PROJECT_ROOT
 from _david.code.rl.provenance import arm_is_complete, atomic_write_text
@@ -79,7 +78,7 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 9
+COLLAPSE_CACHE_VERSION = 10
 
 #: Unfolded radius-2 Morgan count generator (avoids folded bit-collision/size bias).
 _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
@@ -89,7 +88,6 @@ WETLAB_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg
 #: Gate-1 MedChem & hop calibration constants (aligned with scorecard.py & unfolded EGCG calibration).
 CLEAN_QED_GATE = 0.50
 CLEAN_SA_GATE = 3.74
-DIAG_ROTB_THRESHOLD = 3  # Diagnostic-only threshold (removed as hard Gate-1 exclusion per Filter_Proof_Report)
 HOP_EGCG_MURCKO_GATE = 0.50
 HOP_EGCG_GEN_GATE = 0.70
 LEAD_UNFOLDED_SIM_GATE = 0.30
@@ -231,7 +229,6 @@ def _curate_mol(
     pains_ab_cat, brenk_cat = _curation_catalogs()
     pains_ab = bool(pains_ab_cat.HasMatch(mol))
     brenk = bool(brenk_cat.HasMatch(mol))
-    consec_rotb = max_consecutive_rotatable_bonds(mol)
 
     fp_folded = morgan_fp(mol)
     fp_unfolded = _MORGAN_UNFOLDED.GetSparseCountFingerprint(mol)
@@ -290,8 +287,6 @@ def _curate_mol(
         flags.append("QED<0.5")
     if not math.isfinite(sa_val) or sa_val > CLEAN_SA_GATE:
         flags.append("SA>3.74")
-    if consec_rotb > DIAG_ROTB_THRESHOLD:
-        flags.append(f"RotB={consec_rotb}")
 
     nearest_active_id = ""
     nearest_active_sim = 0.0
@@ -315,7 +310,6 @@ def _curate_mol(
         "sa": sa_val,
         "pains_ab": pains_ab,
         "brenk": brenk,
-        "consec_rotb": consec_rotb,
         "clean": clean,
         "hop_class": hop_class,
         "flags": flags,
@@ -534,12 +528,11 @@ def _curate_stop_arm(
                 "egcg_clone_pct": None,
                 "pains_ab_pct": None,
                 "brenk_pct": None,
-                "rotb_gt3_pct": None,
                 "qed_median": None,
                 "sa_median": None,
                 "clean_rocs_median": None,
                 "true_hop_rocs_max": None,
-                "clean_true_hop_circles": 0,
+                "clean_true_hop_butina": 0,
                 "clean_meaningful_scaffolds": 0,
                 "wetlab_active_sim_p90": None,
                 "wetlab_near_hits": 0,
@@ -572,12 +565,11 @@ def _curate_stop_arm(
                 "egcg_clone_pct": None,
                 "pains_ab_pct": None,
                 "brenk_pct": None,
-                "rotb_gt3_pct": None,
                 "qed_median": None,
                 "sa_median": None,
                 "clean_rocs_median": None,
                 "true_hop_rocs_max": None,
-                "clean_true_hop_circles": 0,
+                "clean_true_hop_butina": 0,
                 "clean_meaningful_scaffolds": 0,
                 "wetlab_active_sim_p90": None,
                 "wetlab_near_hits": 0,
@@ -598,19 +590,17 @@ def _curate_stop_arm(
     n_egcg_clone = sum(1 for _, _, c in curated if c["hop_class"] == "A")
     n_pains = sum(1 for _, _, c in curated if c["pains_ab"])
     n_brenk = sum(1 for _, _, c in curated if c["brenk"])
-    n_rotb = sum(1 for _, _, c in curated if c["consec_rotb"] > DIAG_ROTB_THRESHOLD)
 
     qed_vals = [c["qed"] for _, _, c in curated if math.isfinite(c["qed"])]
     sa_vals = [c["sa"] for _, _, c in curated if math.isfinite(c["sa"])]
     clean_rocs = [rocs for _, rocs, _ in clean_all]
 
-    clean_th_circles = (
+    clean_th_butina = (
         int(
-            sparse_sphere_exclusion(
+            butina_clusters_sparse_keys(
                 [c["sparse_keys"] for _, _, c in clean_b],
                 sim_threshold=LEAD_UNFOLDED_SIM_GATE,
-                n_shuffles=0,
-            )["deterministic_count"]
+            )["n_clusters"]
         )
         if clean_b
         else 0
@@ -627,11 +617,10 @@ def _curate_stop_arm(
                 clean_2ring_keys.append(keys)
     clean_mean_scafs = (
         int(
-            sparse_sphere_exclusion(
+            butina_clusters_sparse_keys(
                 clean_2ring_keys,
                 sim_threshold=LEAD_MURCKO_SIM_GATE,
-                n_shuffles=0,
-            )["deterministic_count"]
+            )["n_clusters"]
         )
         if clean_2ring_keys
         else 0
@@ -659,12 +648,11 @@ def _curate_stop_arm(
         "egcg_clone_pct": round(100.0 * n_egcg_clone / n_tot, 2),
         "pains_ab_pct": round(100.0 * n_pains / n_tot, 2),
         "brenk_pct": round(100.0 * n_brenk / n_tot, 2),
-        "rotb_gt3_pct": round(100.0 * n_rotb / n_tot, 2),
         "qed_median": round(float(np.median(qed_vals)), 3) if qed_vals else None,
         "sa_median": round(float(np.median(sa_vals)), 2) if sa_vals else None,
         "clean_rocs_median": round(float(np.median(clean_rocs)), 3) if clean_rocs else None,
         "true_hop_rocs_max": round(float(clean_b[0][1]), 3) if clean_b else None,
-        "clean_true_hop_circles": clean_th_circles,
+        "clean_true_hop_butina": clean_th_butina,
         "clean_meaningful_scaffolds": clean_mean_scafs,
         "wetlab_active_sim_p90": wl_p90,
         "wetlab_near_hits": wl_near_hits,
@@ -1209,18 +1197,20 @@ def _diversity_summary(
         "prior_effective_molecules": prior_div.get("effective_molecules"),
         "effective_scaffolds": stop_div.get("effective_scaffolds"),
         "prior_effective_scaffolds": prior_div.get("effective_scaffolds"),
-        "circles_all": stop_div.get("circles_all"),
-        "circles_desired": stop_div.get("circles_desired"),
-        "prior_circles_all": prior_div.get("circles_all"),
-        "prior_circles_desired": prior_div.get("circles_desired"),
-        "circles_unfolded_all": stop_div.get("circles_unfolded_all"),
-        "circles_unfolded_desired": stop_div.get("circles_unfolded_desired"),
-        "prior_circles_unfolded_all": prior_div.get("circles_unfolded_all"),
-        "prior_circles_unfolded_desired": prior_div.get("circles_unfolded_desired"),
-        "scaffold_circles_all": stop_div.get("scaffold_circles_all"),
-        "scaffold_circles_desired": stop_div.get("scaffold_circles_desired"),
-        "prior_scaffold_circles_all": prior_div.get("scaffold_circles_all"),
-        "prior_scaffold_circles_desired": prior_div.get("scaffold_circles_desired"),
+        "butina_all": stop_div.get("butina_all"),
+        "butina_desired": stop_div.get("butina_desired"),
+        "butina_series_desired": stop_div.get("butina_series_desired"),
+        "butina_top1_share_desired": stop_div.get("butina_top1_share_desired"),
+        "prior_butina_all": prior_div.get("butina_all"),
+        "prior_butina_desired": prior_div.get("butina_desired"),
+        "butina_unfolded_all": stop_div.get("butina_unfolded_all"),
+        "butina_unfolded_desired": stop_div.get("butina_unfolded_desired"),
+        "prior_butina_unfolded_all": prior_div.get("butina_unfolded_all"),
+        "prior_butina_unfolded_desired": prior_div.get("butina_unfolded_desired"),
+        "scaffold_butina_all": stop_div.get("scaffold_butina_all"),
+        "scaffold_butina_desired": stop_div.get("scaffold_butina_desired"),
+        "prior_scaffold_butina_all": prior_div.get("scaffold_butina_all"),
+        "prior_scaffold_butina_desired": prior_div.get("scaffold_butina_desired"),
         "internal_diversity": stop_div.get("internal_diversity"),
         "scaffold_internal_diversity": stop_div.get("scaffold_internal_diversity"),
         "sidechain_internal_diversity": stop_div.get("sidechain_internal_diversity"),
@@ -1558,14 +1548,16 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
                 "desired_prior": (r["arms"].get("prior") or {}).get("desired_ratio"),
                 "eff_molecules": div.get("effective_molecules"),
                 "eff_scaffolds": div.get("effective_scaffolds"),
-                "circles_desired": div.get("circles_desired"),
-                "circles_all": div.get("circles_all"),
-                "circles_desired_prior": div.get("prior_circles_desired"),
-                "circles_all_prior": div.get("prior_circles_all"),
-                "circles_unfolded_desired": div.get("circles_unfolded_desired"),
-                "circles_unfolded_all": div.get("circles_unfolded_all"),
-                "scaffold_circles_desired": div.get("scaffold_circles_desired"),
-                "scaffold_circles_all": div.get("scaffold_circles_all"),
+                "butina_desired": div.get("butina_desired"),
+                "butina_all": div.get("butina_all"),
+                "butina_series_desired": div.get("butina_series_desired"),
+                "butina_top1_share_desired": div.get("butina_top1_share_desired"),
+                "butina_desired_prior": div.get("prior_butina_desired"),
+                "butina_all_prior": div.get("prior_butina_all"),
+                "butina_unfolded_desired": div.get("butina_unfolded_desired"),
+                "butina_unfolded_all": div.get("butina_unfolded_all"),
+                "scaffold_butina_desired": div.get("scaffold_butina_desired"),
+                "scaffold_butina_all": div.get("scaffold_butina_all"),
                 "internal_div": div.get("internal_diversity"),
                 "scaffold_internal_div": div.get("scaffold_internal_diversity"),
                 "sidechain_internal_div": div.get("sidechain_internal_diversity"),
@@ -1580,12 +1572,11 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
                 "egcg_clone_pct": mc.get("egcg_clone_pct"),
                 "pains_ab_pct": mc.get("pains_ab_pct"),
                 "brenk_pct": mc.get("brenk_pct"),
-                "rotb_gt3_pct": mc.get("rotb_gt3_pct"),
                 "qed_median": mc.get("qed_median"),
                 "sa_median": mc.get("sa_median"),
                 "clean_rocs_median": mc.get("clean_rocs_median"),
                 "true_hop_rocs_max": mc.get("true_hop_rocs_max"),
-                "clean_true_hop_circles": mc.get("clean_true_hop_circles"),
+                "clean_true_hop_butina": mc.get("clean_true_hop_butina"),
                 "clean_meaningful_scaffolds": mc.get("clean_meaningful_scaffolds"),
                 "wetlab_active_sim_p90": mc.get("wetlab_active_sim_p90"),
                 "wetlab_near_hits": mc.get("wetlab_near_hits"),

@@ -1,7 +1,7 @@
 """Common physical 3D cross-model evaluator: ``python -m _david.code.analysis.cross_eval``.
 
 Re-scores top distinct lead molecules across runs on a single shared 3D ruler:
-pure ``ETKDGv3`` conformers (``C=20``) aligned against the greedy-RMSD ``K=4``
+pure ``ETKDGv3`` conformers (``C=20``) aligned against the Taylor-Butina (``RMSD_pred``) ``K=4``
 EGCG reference bank with ``fdef`` pharmacophore features and standard ``1:1``
 ``TanimotoCombo`` (``shape_weight=1, color_weight=1, alpha=beta=1``).
 
@@ -39,11 +39,11 @@ from _david.code.rl.rocs import ComboROCSScorer
 
 logger = logging.getLogger(__name__)
 
-RULER_SPEC = "ETKDGv3_K4_C20_fdef_TanimotoCombo_1to1"
+RULER_SPEC = "ETKDGv3_Butina_K4_C20_fdef_TanimotoCombo_1to1"
 DEFAULT_SCAN_PATH = PROJECT_ROOT / "_david" / "results" / "run_audit" / "collapse_scan.json"
 DEFAULT_OUT_DIR = PROJECT_ROOT / "_david" / "results" / "run_audit"
 DEFAULT_REF_SDF = (
-    PROJECT_ROOT / "_david" / "data" / "cache" / "references" / "common_3d_ruler_egcg_k4_etkdg.sdf"
+    PROJECT_ROOT / "_david" / "data" / "cache" / "references" / "common_3d_ruler_egcg_butina_k4_etkdg.sdf"
 )
 FLUSH_CHUNK = 48
 
@@ -108,7 +108,7 @@ def _run_priority(record: dict[str, Any]) -> tuple[float, float, float, str]:
     mc = record.get("medchem") or {}
     stop = (record.get("arms") or {}).get("stop") or {}
     return (
-        float(mc.get("clean_true_hop_circles") or 0),
+        float(mc.get("clean_true_hop_butina") or 0),
         float(mc.get("true_hop_rocs_max") or 0.0),
         float(stop.get("desired_ratio") or 0.0),
         str(record.get("run") or ""),

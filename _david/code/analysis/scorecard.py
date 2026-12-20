@@ -1,7 +1,7 @@
 """Tier-1 & Full-Campaign Model Evaluation Scorecard for DrugEx 3D ROCS RL runs.
 
-Replaces naive ``Uniqueness × Desirability`` with sidechain-invariant diversity,
-top-core concentration, split medicinal-chemistry gates, floppy-linker & ``silly_walks``
+Replaces naive ``Uniqueness × Desirability`` with sidechain-invariant Taylor-Butina diversity,
+top-core concentration, split medicinal-chemistry gates, ``silly_walks``
 plausibility checks, Constrained 3D Dominated Hypervolume (``HV``), pooled Non-Dominated
 Sorting (``Rank 1`` share & mean rank), replicate variance, and ``10,000``-bootstrap win
 matrices:
@@ -43,12 +43,11 @@ from _david.code.analysis.metrics import (
     _HOP_FP_CACHE,
     _MOL_INTRINSIC_CACHE,
     _MOTIF_SMARTS,
-    _ROTB_SMARTS,
     _SPARSE_MORGAN_GEN,
-    CIRCLES_N_SHUFFLES,
+    BUTINA_SCAFFOLD_SIM,
+    BUTINA_SIM_DEFAULT,
+    BUTINA_UNFOLDED_SIM,
     DEFAULT_SILLY_REF_PATH,
-    SCAFFOLD_CIRCLES_SIM,
-    UNFOLDED_CIRCLES_SIM,
     _clean_sa_raw,
     _filter_catalogs,
     _flags_to_mask,
@@ -61,22 +60,20 @@ from _david.code.analysis.metrics import (
     _top_fused_core_from_sets,
     alien_ecfp4_bit_ratio,
     attach_pooled_pareto_metrics,
+    butina_clusters,
+    butina_clusters_sparse_keys,
+    butina_summary,
     exact_hv_3d,
     fast_pareto_mask_3d,
     fast_pareto_ranks_3d,
     load_silly_walks_keys,
-    max_consecutive_rotatable_bonds,
     medchem_flags,
     murcko_sparse_keys,
     normalized_objectives_3d,
-    scaffold_circles_unfolded,
+    scaffold_butina_clusters,
     scaffold_entropy_metrics,
-    sediv_at_k,
     sparse_morgan_keys,
-    sparse_sphere_exclusion,
-    sphere_exclusion_clusters,
     top_fused_core_metrics,
-    unfolded_substructure_count,
 )
 from _david.code.rl.config import EGCG, PROJECT_ROOT, Config
 from _david.code.rl.provenance import atomic_write_text
@@ -85,32 +82,31 @@ RDLogger.DisableLog("rdApp.*")
 
 # Re-exported metric helpers kept in module namespace for backwards compatibility.
 _METRICS_EXPORTS = (
-    CIRCLES_N_SHUFFLES,
+    BUTINA_SCAFFOLD_SIM,
+    BUTINA_SIM_DEFAULT,
+    BUTINA_UNFOLDED_SIM,
     DEFAULT_SILLY_REF_PATH,
-    SCAFFOLD_CIRCLES_SIM,
-    UNFOLDED_CIRCLES_SIM,
     _FLAG_KEYS,
     _HOP_FP_CACHE,
     _MOL_INTRINSIC_CACHE,
     _MOTIF_SMARTS,
-    _ROTB_SMARTS,
     _SPARSE_MORGAN_GEN,
     _filter_catalogs,
     _flags_to_mask,
+    butina_clusters,
+    butina_clusters_sparse_keys,
+    butina_summary,
     murcko_sparse_keys,
-    scaffold_circles_unfolded,
-    sparse_sphere_exclusion,
+    scaffold_butina_clusters,
     _fused_bicyclic_cores,
     _scaled_shannon_entropy,
     alien_ecfp4_bit_ratio,
     exact_hv_3d,
     fast_pareto_mask_3d,
     fast_pareto_ranks_3d,
-    max_consecutive_rotatable_bonds,
     medchem_flags,
     sparse_morgan_keys,
     top_fused_core_metrics,
-    unfolded_substructure_count,
 )
 
 #: Curated 15-arm evaluation benchmark covering flagship winner, ablations, traps, and priors.
@@ -226,15 +222,15 @@ def evaluate_arm(
     hop_ecfp4_gate: float = 0.30,
     hop_maccs_gate: float = 0.50,
     hop_gen_murcko_gate: float = 0.55,
-    floppy_gate: int | None = None,
     silly_gate: float = 0.10,
     known_ecfp4_keys: frozenset[int] | None = None,
-    cluster_sim: float = 0.40,
+    cluster_sim: float = BUTINA_SIM_DEFAULT,
     seed: int = 42,
     include_pains_c: bool = False,
     return_clean_table: bool = False,
 ) -> tuple[dict[str, Any], pd.DataFrame] | tuple[dict[str, Any], pd.DataFrame, pd.DataFrame]:
-    """Compute Tier-1/2 scorecard metrics, clean-series centroids, and optional clean-hit table."""
+    """Compute Tier-1/2 scorecard metrics, Taylor-Butina clean-series reps, and optional clean-hit table."""
+    _ = seed
     n_total = len(frame)
     if n_total == 0:
         raise ValueError(f"Arm {name!r} has an empty frame.")
@@ -300,11 +296,8 @@ def evaluate_arm(
     rocs_vals: list[float] = []
     desired_vals: list[int] = []
     ecfp4_ref_vals: list[float] = []
-    consec_rotb_vals: list[int] = []
     alien_ratios: list[float] = []
     flag_masks: list[int] = []
-    all_substruct_keys: set[int] = set()
-    floppy_gt3 = 0
     silly_fail = 0
 
     has_qed_col = "qed" in grouped.columns
@@ -322,24 +315,20 @@ def evaluate_arm(
         )
         if intrinsic is None:
             continue
-        fp, s_keys, fused_cores, consec_rotb, scaf, fl_mask, q_calc, sa_calc = intrinsic
+        fp, s_keys, fused_cores, scaf, fl_mask, q_calc, sa_calc = intrinsic
         fps.append(fp)
         sparse_key_sets.append(s_keys)
         canonicals.append(can)
         scaffolds.append(scaf)
         core_sets.append(fused_cores)
         draw_counts.append(int(row.draw_count))
-        all_substruct_keys.update(s_keys)
         desired_vals.append(int(row.desired))
         rocs_vals.append(float(row.rocs) if row.rocs is not None and math.isfinite(row.rocs) else math.nan)
         qed_vals.append(q_stored if q_stored is not None else (q_calc if q_calc is not None else math.nan))
         sa_vals.append(sa_stored if sa_stored is not None else (sa_calc if sa_calc is not None else math.nan))
         sim_ref = float(DataStructs.TanimotoSimilarity(ref_fp, fp)) if ref_fp is not None else 0.0
         ecfp4_ref_vals.append(sim_ref)
-        consec_rotb_vals.append(consec_rotb)
         flag_masks.append(fl_mask)
-        if consec_rotb > 3:
-            floppy_gt3 += 1
         if known_ecfp4_keys is not None:
             a_ratio = alien_ecfp4_bit_ratio(s_keys, known_ecfp4_keys)
             alien_ratios.append(a_ratio)
@@ -354,29 +343,18 @@ def evaluate_arm(
     desired_ratio = round(sum(desired_vals) / n_total, 4)
     valid_ratio = round(n_valid / n_total, 4)
 
-    circles_all = len(sphere_exclusion_clusters(fps, sim_threshold=cluster_sim))
+    b_all = butina_summary(fps, sim_threshold=cluster_sim)
     desired_fps = [fp for fp, d in zip(fps, desired_vals, strict=True) if d == 1]
-    circles_desired = len(sphere_exclusion_clusters(desired_fps, sim_threshold=cluster_sim))
-    unf_all = sparse_sphere_exclusion(
-        sparse_key_sets,
-        sim_threshold=UNFOLDED_CIRCLES_SIM,
-        n_shuffles=CIRCLES_N_SHUFFLES,
-        seed=seed,
-    )
-    unf_des = sparse_sphere_exclusion(
+    b_des = butina_summary(desired_fps, sim_threshold=cluster_sim)
+    unf_all = butina_clusters_sparse_keys(sparse_key_sets, sim_threshold=BUTINA_UNFOLDED_SIM)
+    unf_des = butina_clusters_sparse_keys(
         [ks for ks, d in zip(sparse_key_sets, desired_vals, strict=True) if d == 1],
-        sim_threshold=UNFOLDED_CIRCLES_SIM,
-        n_shuffles=CIRCLES_N_SHUFFLES,
-        seed=seed,
+        sim_threshold=BUTINA_UNFOLDED_SIM,
     )
-    scaf_des = scaffold_circles_unfolded(
+    scaf_des = scaffold_butina_clusters(
         scaffolds=[scaffolds[i] for i, d in enumerate(desired_vals) if d == 1],
-        sim_threshold=SCAFFOLD_CIRCLES_SIM,
-        n_shuffles=CIRCLES_N_SHUFFLES,
-        seed=seed,
+        sim_threshold=BUTINA_SCAFFOLD_SIM,
     )
-    sediv_1k = sediv_at_k(fps, k=1000, sim_threshold=cluster_sim, seed=seed)
-    n_substructs = len(all_substruct_keys)
     scaf_stats = scaffold_entropy_metrics(canonicals, scaffolds=scaffolds)
     core_stats = _top_fused_core_from_sets(core_sets)
 
@@ -396,7 +374,6 @@ def evaluate_arm(
         | _FLAG_BIT["chromane_bioisostere"]
     )
 
-    legacy_clean_indices: list[int] = []
     clean_indices: list[int] = []
     true_hop_indices: list[int] = []
     bioisostere_indices: list[int] = []
@@ -415,9 +392,6 @@ def evaluate_arm(
             and ecfp4_ref_vals[idx] < hop_ecfp4_gate
         )
         if not base_ok:
-            continue
-        legacy_clean_indices.append(idx)
-        if floppy_gate is not None and consec_rotb_vals[idx] > floppy_gate:
             continue
         if known_ecfp4_keys is not None and alien_ratios[idx] > silly_gate:
             continue
@@ -444,39 +418,29 @@ def evaluate_arm(
         else:
             bioisostere_indices.append(idx)
 
-    legacy_fps = [fps[i] for i in legacy_clean_indices]
-    legacy_series_count = len(sphere_exclusion_clusters(legacy_fps, sim_threshold=cluster_sim))
-
     clean_fps = [fps[i] for i in clean_indices]
-    clean_centroid_offsets = sphere_exclusion_clusters(clean_fps, sim_threshold=cluster_sim)
-    clean_series_indices = [clean_indices[off] for off in clean_centroid_offsets]
-    unf_clean = sparse_sphere_exclusion(
+    clean_clusters_raw = butina_clusters(clean_fps, sim_threshold=cluster_sim)
+    # Order clusters by best-ROCS member (min offset since grouped is ROCS DESC).
+    clean_clusters_ordered = sorted(clean_clusters_raw, key=min)
+    clean_series_indices = [clean_indices[min(cl)] for cl in clean_clusters_ordered]
+    clean_series_ids = [0] * len(clean_fps)
+    for sid, cl in enumerate(clean_clusters_ordered):
+        for off in cl:
+            clean_series_ids[off] = sid
+
+    unf_clean = butina_clusters_sparse_keys(
         [sparse_key_sets[i] for i in clean_indices],
-        sim_threshold=UNFOLDED_CIRCLES_SIM,
-        n_shuffles=CIRCLES_N_SHUFFLES,
-        seed=seed,
+        sim_threshold=BUTINA_UNFOLDED_SIM,
     )
-    scaf_clean = scaffold_circles_unfolded(
+    scaf_clean = scaffold_butina_clusters(
         scaffolds=[scaffolds[i] for i in clean_indices],
-        sim_threshold=SCAFFOLD_CIRCLES_SIM,
-        n_shuffles=CIRCLES_N_SHUFFLES,
-        seed=seed,
+        sim_threshold=BUTINA_SCAFFOLD_SIM,
     )
 
     true_hop_fps = [fps[i] for i in true_hop_indices]
-    true_hop_series_count = len(sphere_exclusion_clusters(true_hop_fps, sim_threshold=cluster_sim))
+    true_hop_series_count = len(butina_clusters(true_hop_fps, sim_threshold=cluster_sim))
     bioisostere_fps = [fps[i] for i in bioisostere_indices]
-    bioisostere_series_count = len(sphere_exclusion_clusters(bioisostere_fps, sim_threshold=cluster_sim))
-
-    # Map every clean hit to its greedy sphere-exclusion series ID (0..S-1) for fast bootstrap resampling.
-    centroid_fps = [clean_fps[off] for off in clean_centroid_offsets]
-    clean_series_ids: list[int] = []
-    for fp in clean_fps:
-        if not centroid_fps:
-            clean_series_ids.append(0)
-        else:
-            sims = DataStructs.BulkTanimotoSimilarity(fp, centroid_fps)
-            clean_series_ids.append(int(np.argmax(sims)))
+    bioisostere_series_count = len(butina_clusters(bioisostere_fps, sim_threshold=cluster_sim))
 
     all_pts_3d = normalized_objectives_3d(rocs_vals, sa_vals, qed_vals, config=config) if n_unique else np.empty((0, 3))
     clean_pts_3d = all_pts_3d[clean_indices] if clean_indices else np.empty((0, 3))
@@ -505,7 +469,6 @@ def evaluate_arm(
                 "MACCS_EGCG": round(maccs_by_idx.get(idx, 0.0), 4),
                 "GenMurk_EGCG": round(gen_by_idx.get(idx, 0.0), 4),
                 "hop_class": "Class_B_True_Hop" if idx in true_hop_set else "Class_A_Bioisostere",
-                "consec_rotb": consec_rotb_vals[idx],
                 "alien_ecfp4_pct": round(100.0 * alien_ratios[idx], 2) if known_ecfp4_keys is not None else None,
                 "top_fused_core": fused_lbl,
             }
@@ -527,7 +490,6 @@ def evaluate_arm(
             "ECFP4_EGCG": [ecfp4_ref_vals[i] for i in clean_indices],
             "MACCS_EGCG": [maccs_by_idx.get(i, 0.0) for i in clean_indices],
             "GenMurk_EGCG": [gen_by_idx.get(i, 0.0) for i in clean_indices],
-            "consec_rotb": [consec_rotb_vals[i] for i in clean_indices],
             "alien_ecfp4_ratio": [alien_ratios[i] for i in clean_indices],
             "chromane": [bool(flag_masks[i] & chromane_bit) for i in clean_indices],
             "egcg_lineage": [bool(flag_masks[i] & egcg_lineage_mask) for i in clean_indices],
@@ -556,15 +518,17 @@ def evaluate_arm(
         "rocs_p90": round(float(np.percentile(rocs_clean, 90)), 3) if rocs_clean else None,
         "qed_med": round(float(np.median(qed_clean)), 3) if qed_clean else None,
         "sa_med": round(float(np.median(sa_clean)), 3) if sa_clean else None,
-        "circles_all": circles_all,
-        "circles_desired": circles_desired,
-        "circles_unfolded_all": unf_all["mean"],
-        "circles_unfolded_desired": unf_des["mean"],
-        "circles_unfolded_clean": unf_clean["mean"],
-        "scaffold_circles_desired": scaf_des["mean"],
-        "scaffold_circles_clean": scaf_clean["mean"],
-        "sediv_1k": sediv_1k,
-        "substructures": n_substructs,
+        "butina_all": int(b_all["n_clusters"]),
+        "butina_series_all": int(b_all["n_series"]),
+        "butina_top1_share_all": float(b_all["top1_share"]),
+        "butina_desired": int(b_des["n_clusters"]),
+        "butina_series_desired": int(b_des["n_series"]),
+        "butina_top1_share_desired": float(b_des["top1_share"]),
+        "butina_unfolded_all": int(unf_all["n_clusters"]),
+        "butina_unfolded_desired": int(unf_des["n_clusters"]),
+        "butina_unfolded_clean": int(unf_clean["n_clusters"]),
+        "scaffold_butina_desired": int(scaf_des["n_clusters"]),
+        "scaffold_butina_clean": int(scaf_clean["n_clusters"]),
         **scaf_stats,
         **core_stats,
         "pains_any_pct": _pct("pains_any") if include_pains_c else None,
@@ -581,10 +545,7 @@ def evaluate_arm(
         "chromane_bioisostere_pct": _pct("chromane_bioisostere"),
         "egcg_lineage_pct": egcg_lineage_pct,
         "non_chromane_hop_pct": round(100.0 - _pct("chromane"), 2) if n_unique else 0.0,
-        "floppy_chain_gt3_pct": round(100.0 * floppy_gt3 / n_unique, 2) if n_unique else 0.0,
         "silly_walks_pct": round(100.0 * silly_fail / n_unique, 2) if (n_unique and known_ecfp4_keys is not None) else None,
-        "clean_hits_no_floppy": len(legacy_clean_indices),
-        "clean_series_no_floppy": legacy_series_count,
         "clean_hits": len(clean_indices),
         "clean_hits_non_chromane": len(nc_clean_indices),
         "clean_hit_yield": round(len(clean_indices) / n_total, 4),
@@ -828,7 +789,7 @@ def _plot_scorecard(df: pd.DataFrame, out_png: Path) -> None:
     fig, axes = plt.subplots(2, 2, figsize=(16.5, 11.8), dpi=180)
     plt.subplots_adjust(hspace=0.32, wspace=0.26, top=0.91, bottom=0.07, left=0.17, right=0.97)
     fig.suptitle(
-        f"Tier-1 DrugEx Model Evaluation Scorecard (n = {len(df)} Arms · Constrained 3D HV, Floppy Gate & Clean Series)",
+        f"Tier-1 DrugEx Model Evaluation Scorecard (n = {len(df)} Arms · Constrained 3D HV & Taylor-Butina Clean Series)",
         fontsize=13.2,
         fontweight="bold",
     )
@@ -913,49 +874,47 @@ def _plot_scorecard(df: pd.DataFrame, out_png: Path) -> None:
     ax.legend(loc="lower left", fontsize=8.2)
     ax.grid(True, linestyle="--", alpha=0.35)
 
-    # Panel C: Floppy-Chain & MedChem Purge Impact (Before vs After consec_rotb <= 3 + silly_walks)
+    # Panel C: Clean Series vs Class B True-Hop Series (Taylor-Butina)
     ax = axes[1, 0]
     order_df = df.sort_values("clean_hit_series", ascending=True).reset_index(drop=True)
     y = np.arange(len(order_df))
     labels = [_short_tag(str(a)) for a in order_df["arm"]]
     ax.barh(
         y + 0.16,
-        order_df["clean_series_no_floppy"],
+        order_df["clean_hit_series"],
         height=0.30,
         color="#cbd5e1",
         edgecolor="#64748b",
-        label="Before floppy/silly gate",
+        label="Clean Series (Gate-1)",
     )
     ax.barh(
         y - 0.16,
-        order_df["clean_hit_series"],
+        order_df["true_hop_series"],
         height=0.30,
         color="#0f766e",
-        label="Clean Series (Gate-1)",
+        label="Class B True-Hop Series",
     )
     ax.set_yticks(y)
     ax.set_yticklabels(labels, fontsize=7.6)
-    ax.set_xlabel("#Distinct Clean Hit Series (ECFP4 Tanimoto < 0.4)", fontsize=10)
-    ax.set_title("C. Impact of Floppy-Linker & Plausibility Gate", fontsize=10.8, fontweight="bold")
+    ax.set_xlabel("#Distinct Taylor-Butina Series (ECFP4 Tc >= 0.4)", fontsize=10)
+    ax.set_title("C. Gate-1 Clean Series vs. Class B True-Hop Series", fontsize=10.8, fontweight="bold")
     ax.legend(loc="lower right", fontsize=8.2)
     ax.grid(True, axis="x", linestyle="--", alpha=0.35)
 
-    # Panel D: MedChem Liabilities (PAINS_A+B, BRENK, Floppy > 3, optional SillyWalks > 10%)
+    # Panel D: MedChem Liabilities (PAINS_A+B, BRENK, optional SillyWalks > 10%)
     ax = axes[1, 1]
     has_silly = "silly_walks_pct" in order_df.columns and order_df["silly_walks_pct"].notna().any()
     if has_silly:
-        ax.barh(y - 0.30, order_df["pains_ab_pct"], height=0.19, color="#b91c1c", label="PAINS_A+B (%)")
-        ax.barh(y - 0.10, order_df["brenk_pct"], height=0.19, color="#f59e0b", label="BRENK (%)")
-        ax.barh(y + 0.10, order_df["floppy_chain_gt3_pct"], height=0.19, color="#6366f1", alpha=0.9, label="Floppy strict rotb > 3 (%)")
-        ax.barh(y + 0.30, order_df["silly_walks_pct"].fillna(0.0), height=0.19, color="#0ea5e9", alpha=0.85, label="SillyWalks > 10% (%)")
-    else:
         ax.barh(y - 0.24, order_df["pains_ab_pct"], height=0.22, color="#b91c1c", label="PAINS_A+B (%)")
         ax.barh(y, order_df["brenk_pct"], height=0.22, color="#f59e0b", label="BRENK (%)")
-        ax.barh(y + 0.24, order_df["floppy_chain_gt3_pct"], height=0.22, color="#6366f1", alpha=0.85, label="Floppy strict rotb > 3 (%)")
+        ax.barh(y + 0.24, order_df["silly_walks_pct"].fillna(0.0), height=0.22, color="#0ea5e9", alpha=0.85, label="SillyWalks > 10% (%)")
+    else:
+        ax.barh(y - 0.18, order_df["pains_ab_pct"], height=0.32, color="#b91c1c", label="PAINS_A+B (%)")
+        ax.barh(y + 0.18, order_df["brenk_pct"], height=0.32, color="#f59e0b", label="BRENK (%)")
     ax.set_yticks(y)
     ax.set_yticklabels(labels, fontsize=7.6)
     ax.set_xlabel("Prevalence in Unique Valid Molecules (%)", fontsize=10)
-    ax.set_title("D. Structural Alerts, Floppy-Linker & Plausibility Prevalence", fontsize=10.8, fontweight="bold")
+    ax.set_title("D. Structural Alerts & Plausibility Prevalence", fontsize=10.8, fontweight="bold")
     ax.legend(loc="lower right", fontsize=8.0)
     ax.grid(True, axis="x", linestyle="--", alpha=0.35)
 
@@ -1200,7 +1159,8 @@ def run_preset_flagship(
         ).reset_index(drop=True)
         if not th_sub.empty:
             th_fps = [_helpers.morgan_fp(Chem.MolFromSmiles(c)) for c in th_sub["Canonical"]]
-            th_idx = sphere_exclusion_clusters(th_fps, sim_threshold=0.40)
+            th_clusters = sorted(butina_clusters(th_fps, sim_threshold=BUTINA_SIM_DEFAULT), key=min)
+            th_idx = [min(cl) for cl in th_clusters]
             flagship_th_centroids = th_sub.iloc[th_idx].copy().reset_index(drop=True)
             flagship_th_centroids.insert(0, "rank", np.arange(1, len(flagship_th_centroids) + 1))
 
@@ -1214,16 +1174,14 @@ def run_preset_flagship(
         "unique_ratio",
         "desired_ratio",
         "naive_uniq_x_des",
-        "sediv_1k",
+        "butina_desired",
         "f50",
         "sse_10",
         "top_fused_core_pct",
         "pains_ab_pct",
         "brenk_pct",
         "ortho_dioxy_pct",
-        "floppy_chain_gt3_pct",
         *(["silly_walks_pct"] if use_silly is not None else []),
-        "clean_series_no_floppy",
         "clean_hits",
         "clean_hit_series",
         "true_hop_hits",
@@ -1239,14 +1197,14 @@ def run_preset_flagship(
     silly_desc = _silly_ref_description(use_silly) if use_silly is not None else ""
     gate_desc = (
         "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` "
-        "∧ `ECFP4(EGCG) < 0.30` (`consec_rotb > 3` tracked diagnostically)"
+        "∧ `ECFP4(EGCG) < 0.30`"
         + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else ".")
         + "\nClass B **True Topological Hops** (`true_hop_*`) additionally require `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (pure 2D similarity, no SMARTS ban on 6,6-benzofused cores)."
     )
     md_lines = [
-        "# Tier-1 DrugEx Model Evaluation Scorecard (Upgraded with 3D HV, Pooled Pareto, Floppy & True-Hop Gates)",
+        "# Tier-1 DrugEx Model Evaluation Scorecard (3D HV, Pooled Pareto, Taylor-Butina & True-Hop Gates)",
         "",
-        "Gate definition for **Clean Hit** & **`#Clean Series`** (`ECFP4 Tanimoto < 0.4` sphere-exclusion centroids):",
+        "Gate definition for **Clean Hit** & **`#Clean Series`** (Taylor-Butina `ECFP4 Tc ≥ 0.4` clusters):",
         gate_desc,
         "",
         _df_to_markdown(df[cols]),
@@ -1262,7 +1220,7 @@ def run_preset_flagship(
             ]
         )
     if not flagship_th_centroids.empty:
-        th_cols = ["rank", "Canonical", "ROCS", "QED", "SA_raw", "ECFP4_EGCG", "MACCS_EGCG", "GenMurk_EGCG", "consec_rotb"]
+        th_cols = ["rank", "Canonical", "ROCS", "QED", "SA_raw", "ECFP4_EGCG", "MACCS_EGCG", "GenMurk_EGCG"]
         th_show = flagship_th_centroids[th_cols].head(15).copy()
         for c in ("ROCS", "QED", "SA_raw", "ECFP4_EGCG", "MACCS_EGCG", "GenMurk_EGCG"):
             th_show[c] = th_show[c].round(4)
@@ -1470,7 +1428,6 @@ def run_preset_all(
                 "med_hv_3d_clean": round(float(grp["hv_3d_clean"].median()), 4),
                 "max_hv_3d_clean": round(float(grp["hv_3d_clean"].max()), 4),
                 "sum_pooled_rank1": int(grp["pooled_rank1_hits"].sum()),
-                "med_floppy_gt3_pct": round(float(grp["floppy_chain_gt3_pct"].median()), 1),
                 "med_ortho_dioxy_pct": round(float(grp["ortho_dioxy_pct"].median()), 1),
             }
         )
@@ -1493,7 +1450,6 @@ def run_preset_all(
                 "max_true_hop_series": int(grp["true_hop_series"].max()),
                 "med_hv_3d_clean": round(float(grp["hv_3d_clean"].median()), 4),
                 "max_hv_3d_clean": round(float(grp["hv_3d_clean"].max()), 4),
-                "med_floppy_gt3_pct": round(float(grp["floppy_chain_gt3_pct"].median()), 1),
                 "med_silly_pct": (
                     round(float(grp["silly_walks_pct"].dropna().median()), 1)
                     if use_silly is not None and grp["silly_walks_pct"].notna().any()
@@ -1511,7 +1467,7 @@ def run_preset_all(
         "unique_ratio",
         "desired_ratio",
         "naive_uniq_x_des",
-        "clean_series_no_floppy",
+        "butina_desired",
         "clean_hit_series",
         "true_hop_series",
         "clean_hits",
@@ -1524,15 +1480,14 @@ def run_preset_all(
         "regime_mean_rank",
         "sse_10",
         "top_fused_core_pct",
-        "floppy_chain_gt3_pct",
         *(["silly_walks_pct"] if use_silly is not None else []),
     ]
     silly_desc = _silly_ref_description(use_silly) if use_silly is not None else ""
     md = [
         f"# Full-Campaign DrugEx RL Scorecard (`n = {len(df)}` Complete Non-Pilot Runs)",
         "",
-        "Strict **Clean Hit** & **`#Clean Series`** (`ECFP4 < 0.4` sphere exclusion) gate:",
-        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` (`consec_rotb > 3` diagnostic-only)"
+        "Strict **Clean Hit** & **`#Clean Series`** (Taylor-Butina `ECFP4 Tc ≥ 0.4`) gate:",
+        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30`"
         + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else "."),
         "",
         "> **Cross-regime & chromane caveats:** Global `pooled_rank1_hits` / `pooled_mean_rank` pool all runs on their in-run ROCS scale (exact uncensored 3D NDS), whereas `regime_*` pools strictly within identical `(color_ff, minimize, alignment_shape_weight)` regimes. `hv_3d_clean_non_chromane` and `nc_*` columns isolate genuine non-chromane hops from collapsed chromane copies.",
@@ -1571,26 +1526,25 @@ def run_preset_all(
 
 
 # ---------------------------------------------------------------------------
-# Clean Two-Stage Post-Processing: Stage-1 Pareto-Ordered #Circles & Handoff
+# Clean Two-Stage Post-Processing: Stage-1 Pareto-Ordered Taylor-Butina & Handoff
 # ---------------------------------------------------------------------------
 
 
 def select_stage1_series(
     clean_df: pd.DataFrame,
     *,
-    cluster_sim: float = 0.40,
+    cluster_sim: float = BUTINA_SIM_DEFAULT,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Run clean Stage-1 selection on Gate-1 clean hits: Pareto NDS -> #Circles with full cluster retention.
+    """Run clean Stage-1 selection on Gate-1 clean hits: Pareto NDS -> Taylor-Butina with full cluster retention.
 
     Within each ``hop_class`` (``Class_B_True_Hop`` and ``Class_A_Bioisostere``):
     1. Deduplicates by ``Canonical`` (keeping highest ``ROCS`` and merging ``source_runs``).
     2. Computes exact uncensored 3D NDS ``pareto_rank`` on ``(rocs_norm, sa_norm, qed_norm)``.
     3. Sorts by ``(pareto_rank ASC, ROCS DESC, QED DESC, SA_raw ASC, Canonical ASC)``.
-    4. Runs greedy ``#Circles`` (``ECFP4 < cluster_sim``) in Pareto-first order so Pareto Rank 1–2
-       hits automatically become series centroids, and assigns *every* hit to its nearest centroid
-       (``cluster_id``, ``is_centroid``, ``cluster_size``, ``cluster_member_rank``) so Stage-2
-       triage (``AiZynthFinder`` / ``molbloom`` / ``Badapple 2.0``) can test backup analogs inside
-       a cluster if a centroid fails synthesis or promiscuity checks.
+    4. Runs exact Taylor-Butina clustering (``Butina 1999``, ``reordering=True``, ``ECFP4 Tc >= cluster_sim``),
+       selects the best Pareto-ranked member of each cluster as representative (``is_centroid=True``),
+       and retains every cluster member (``cluster_id``, ``cluster_size``, ``cluster_member_rank``)
+       as Stage-2 backups.
     """
     if clean_df.empty:
         return pd.DataFrame(), pd.DataFrame()
@@ -1638,30 +1592,25 @@ def select_stage1_series(
             _helpers.morgan_fp(m) if (m := Chem.MolFromSmiles(str(c))) is not None else None
             for c in sub["Canonical"]
         ]
-        centroid_offsets = sphere_exclusion_clusters(fps, sim_threshold=cluster_sim)
-        centroid_fps = [fps[i] for i in centroid_offsets]
-        centroid_set = set(centroid_offsets)
+        raw_clusters = butina_clusters(fps, sim_threshold=cluster_sim)
+        ordered_clusters = sorted(raw_clusters, key=min)
 
         prefix = "B" if hop_cls == "Class_B_True_Hop" else ("A" if hop_cls == "Class_A_Bioisostere" else "C")
-        cluster_ids: list[str] = []
-        nearest_sim: list[float] = []
-        is_centroid: list[bool] = []
-        for idx, fp in enumerate(fps):
-            if idx in centroid_set:
-                c_pos = centroid_offsets.index(idx)
-                cluster_ids.append(f"{prefix}{c_pos + 1:03d}")
-                nearest_sim.append(1.0)
-                is_centroid.append(True)
-            elif fp is not None and centroid_fps:
-                sims = DataStructs.BulkTanimotoSimilarity(fp, centroid_fps)
-                best_j = int(np.argmax(sims))
-                cluster_ids.append(f"{prefix}{best_j + 1:03d}")
-                nearest_sim.append(round(float(sims[best_j]), 4))
-                is_centroid.append(False)
-            else:
-                cluster_ids.append(f"{prefix}000")
-                nearest_sim.append(0.0)
-                is_centroid.append(False)
+        n_sub = len(sub)
+        cluster_ids = [f"{prefix}000"] * n_sub
+        nearest_sim = [0.0] * n_sub
+        is_centroid = [False] * n_sub
+        for c_pos, cl in enumerate(ordered_clusters):
+            cid_str = f"{prefix}{c_pos + 1:03d}"
+            rep = min(cl)
+            rep_fp = fps[rep]
+            for idx in cl:
+                cluster_ids[idx] = cid_str
+                if idx == rep:
+                    is_centroid[idx] = True
+                    nearest_sim[idx] = 1.0
+                elif rep_fp is not None and fps[idx] is not None:
+                    nearest_sim[idx] = round(float(DataStructs.TanimotoSimilarity(fps[idx], rep_fp)), 4)
 
         sub["cluster_id"] = cluster_ids
         sub["is_centroid"] = is_centroid
@@ -1726,7 +1675,6 @@ def audit_medchem_catalogs(
     for key, cat in cats.items():
         data[key] = [bool(cat.HasMatch(m)) if m is not None else False for m in mols]
     data["pains_ab"] = [a or b for a, b in zip(data["pains_a"], data["pains_b"], strict=True)]
-    data["consec_rotb"] = [max_consecutive_rotatable_bonds(m) if m is not None else 0 for m in mols]
     data["alert_summary"] = [
         ";".join(
             k
@@ -1765,23 +1713,23 @@ def select_dual_mode_series(
     desired_df: pd.DataFrame,
     *,
     config: dict[str, Any] | None = None,
-    cluster_sim: float = 0.40,
+    cluster_sim: float = BUTINA_SIM_DEFAULT,
     filter_profile: str = "tiered",
     qed_gate: float = 0.50,
     sa_gate: float = 3.74,
-    max_consec_rotb: int | None = None,
     use_medchem_pkg: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Run dual-mode selection: Mode A (unfiltered ``#Circles``) + Mode B (filtered + member rescue).
+    """Run dual-mode selection: Mode A (unfiltered Taylor-Butina) + Mode B (filtered + member rescue).
 
-    - **Mode A (``mode_a_clustered``):** Clusters all unique ``Desired == 1`` molecules strictly
-      by ``#Circles`` (``ECFP4 < cluster_sim``) in Pareto-first ``(ROCS, SA, QED)`` order with
-      ZERO MedChem filtering, retaining every cluster member plus non-destructive alert flags.
-    - **Mode B (``mode_b_circles``):** Evaluates every member inside each Mode A circle against
-      ``filter_profile`` (``"tiered"`` or ``"strict_gate0"``), keeping clean centroids or
-      promoting the highest-ranked passing member inside the same circle when the centroid fails.
-    - **Waterfall (``waterfall_df``):** Exact accounting from Mode A total circles through per-
-      filter centroid failures to ``centroid_clean + member_promoted + all_flagged == modeA``.
+    - **Mode A (``mode_a_clustered``):** Clusters all unique ``Desired == 1`` molecules via
+      Taylor-Butina (``Butina 1999``, ``ECFP4 Tc >= cluster_sim``) selecting the top Pareto-ranked
+      ``(ROCS, SA, QED)`` representative per cluster with ZERO MedChem filtering, retaining every
+      cluster member plus non-destructive alert flags.
+    - **Mode B (``mode_b_clusters``):** Evaluates every member inside each Mode A cluster against
+      ``filter_profile`` (``"tiered"`` or ``"strict_gate0"``), keeping clean representatives or
+      promoting the highest-ranked passing member inside the same cluster when the representative fails.
+    - **Waterfall (``waterfall_df``):** Exact accounting from Mode A total clusters through per-
+      filter representative failures to ``centroid_clean + member_promoted + all_flagged == modeA``.
     """
     if desired_df.empty:
         return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
@@ -1854,34 +1802,29 @@ def select_dual_mode_series(
         na_position="last",
     ).reset_index(drop=True)
 
-    # Mode A: unfiltered #Circles clustering with full cluster retention
+    # Mode A: unfiltered Taylor-Butina clustering with full cluster retention
     fps = [
         _helpers.morgan_fp(m) if (m := Chem.MolFromSmiles(str(c))) is not None else None
         for c in grouped["Canonical"]
     ]
-    centroid_offsets = sphere_exclusion_clusters(fps, sim_threshold=cluster_sim)
-    centroid_fps = [fps[i] for i in centroid_offsets]
-    centroid_map = {idx: pos for pos, idx in enumerate(centroid_offsets)}
+    raw_clusters = butina_clusters(fps, sim_threshold=cluster_sim)
+    ordered_clusters = sorted(raw_clusters, key=min)
 
-    cluster_ids: list[str] = []
-    is_centroid: list[bool] = []
-    sim_to_centroid: list[float] = []
-    for idx, fp in enumerate(fps):
-        if idx in centroid_map:
-            pos = centroid_map[idx]
-            cluster_ids.append(f"C{pos + 1:04d}")
-            is_centroid.append(True)
-            sim_to_centroid.append(1.0)
-        elif fp is not None and centroid_fps:
-            sims = DataStructs.BulkTanimotoSimilarity(fp, centroid_fps)
-            best_j = int(np.argmax(sims))
-            cluster_ids.append(f"C{best_j + 1:04d}")
-            is_centroid.append(False)
-            sim_to_centroid.append(round(float(sims[best_j]), 4))
-        else:
-            cluster_ids.append("C0000")
-            is_centroid.append(False)
-            sim_to_centroid.append(0.0)
+    n_grp = len(grouped)
+    cluster_ids = ["C0000"] * n_grp
+    is_centroid = [False] * n_grp
+    sim_to_centroid = [0.0] * n_grp
+    for pos, cl in enumerate(ordered_clusters):
+        cid_str = f"C{pos + 1:04d}"
+        rep = min(cl)
+        rep_fp = fps[rep]
+        for idx in cl:
+            cluster_ids[idx] = cid_str
+            if idx == rep:
+                is_centroid[idx] = True
+                sim_to_centroid[idx] = 1.0
+            elif rep_fp is not None and fps[idx] is not None:
+                sim_to_centroid[idx] = round(float(DataStructs.TanimotoSimilarity(fps[idx], rep_fp)), 4)
 
     grouped["cluster_id"] = cluster_ids
     grouped["is_centroid"] = is_centroid
@@ -1896,8 +1839,7 @@ def select_dual_mode_series(
     ).reset_index(drop=True)
     mode_a["cluster_member_rank"] = mode_a.groupby("cluster_id").cumcount() + 1
 
-    # Mode B: evaluate every member and promote highest-ranked passing member inside each circle
-    rotb_limit = max_consec_rotb
+    # Mode B: evaluate every member and promote highest-ranked passing member inside each cluster
     passes = (
         (mode_a["QED"] >= qed_gate)
         & (mode_a["SA_raw"] <= sa_gate)
@@ -1906,8 +1848,6 @@ def select_dual_mode_series(
     )
     if filter_profile == "strict_gate0":
         passes = passes & (~mode_a["brenk"])
-    if rotb_limit is not None:
-        passes = passes & (mode_a["consec_rotb"] <= rotb_limit)
     if use_medchem_pkg and "nibr_pass" in mode_a.columns:
         passes = passes & mode_a["nibr_pass"]
     mode_a["passes_filter"] = passes.astype(bool)
@@ -1930,9 +1870,9 @@ def select_dual_mode_series(
             status = "all_flagged"
             promoted_rank = 0
         rec = chosen.to_dict()
-        rec["circle_status"] = status
+        rec["cluster_status"] = status
         rec["promoted_from_rank"] = promoted_rank
-        rec["n_passing_in_circle"] = n_pass
+        rec["n_passing_in_cluster"] = n_pass
         rec["centroid_canonical"] = str(centroid_row["Canonical"])
         rec["centroid_alerts"] = str(centroid_row["alert_summary"])
         rec["selected_alerts"] = str(chosen["alert_summary"])
@@ -1945,38 +1885,33 @@ def select_dual_mode_series(
 
     cents_a = mode_a[mode_a["is_centroid"]]
     n_mode_a = len(cents_a)
-    n_clean = int((mode_b["circle_status"] == "centroid_clean").sum())
-    n_promoted = int((mode_b["circle_status"] == "member_promoted").sum())
-    n_flagged = int((mode_b["circle_status"] == "all_flagged").sum())
+    n_clean = int((mode_b["cluster_status"] == "centroid_clean").sum())
+    n_promoted = int((mode_b["cluster_status"] == "member_promoted").sum())
+    n_flagged = int((mode_b["cluster_status"] == "all_flagged").sum())
     mols_a = [Chem.MolFromSmiles(str(c)) for c in mode_a["Canonical"]]
-    unf_a = sparse_sphere_exclusion(
+    unf_a = butina_clusters_sparse_keys(
         [sparse_morgan_keys(m) if m is not None else set() for m in mols_a],
-        sim_threshold=UNFOLDED_CIRCLES_SIM,
-        n_shuffles=CIRCLES_N_SHUFFLES,
-        seed=42,
+        sim_threshold=BUTINA_UNFOLDED_SIM,
     )
-    scaf_a = scaffold_circles_unfolded(
+    scaf_a = scaffold_butina_clusters(
         mols_a,
-        sim_threshold=SCAFFOLD_CIRCLES_SIM,
-        n_shuffles=CIRCLES_N_SHUFFLES,
-        seed=42,
+        sim_threshold=BUTINA_SCAFFOLD_SIM,
     )
     waterfall = pd.DataFrame(
         [
-            {"stage": "modeA_unfiltered_desired_mols", "count": len(mode_a), "pct_of_modeA_circles": math.nan},
-            {"stage": "modeA_unfiltered_circles", "count": n_mode_a, "pct_of_modeA_circles": 100.0},
-            {"stage": "centroid_fail_qed", "count": int((cents_a["QED"] < qed_gate).sum()), "pct_of_modeA_circles": round(100.0 * (cents_a["QED"] < qed_gate).mean(), 2)},
-            {"stage": "centroid_fail_sa", "count": int((cents_a["SA_raw"] > sa_gate).sum()), "pct_of_modeA_circles": round(100.0 * (cents_a["SA_raw"] > sa_gate).mean(), 2)},
-            {"stage": "centroid_fail_pains_ab", "count": int(cents_a["pains_ab"].sum()), "pct_of_modeA_circles": round(100.0 * cents_a["pains_ab"].mean(), 2)},
-            {"stage": "centroid_fail_glaxo", "count": int(cents_a["glaxo"].sum()), "pct_of_modeA_circles": round(100.0 * cents_a["glaxo"].mean(), 2)},
-            {"stage": "centroid_fail_brenk", "count": int(cents_a["brenk"].sum()), "pct_of_modeA_circles": round(100.0 * cents_a["brenk"].mean(), 2)},
-            {"stage": "centroid_fail_consec_rotb_gt3", "count": int((cents_a["consec_rotb"] > 3).sum()), "pct_of_modeA_circles": round(100.0 * (cents_a["consec_rotb"] > 3).mean(), 2)},
-            {"stage": "modeB_centroid_clean", "count": n_clean, "pct_of_modeA_circles": round(100.0 * n_clean / max(n_mode_a, 1), 2)},
-            {"stage": "modeB_member_promoted", "count": n_promoted, "pct_of_modeA_circles": round(100.0 * n_promoted / max(n_mode_a, 1), 2)},
-            {"stage": "modeB_surviving_circles", "count": n_clean + n_promoted, "pct_of_modeA_circles": round(100.0 * (n_clean + n_promoted) / max(n_mode_a, 1), 2)},
-            {"stage": "modeB_all_flagged_circles", "count": n_flagged, "pct_of_modeA_circles": round(100.0 * n_flagged / max(n_mode_a, 1), 2)},
-            {"stage": "modeA_unfolded30_shuf20", "count": unf_a["mean"], "pct_of_modeA_circles": round(100.0 * unf_a["mean"] / max(n_mode_a, 1), 2)},
-            {"stage": "modeA_scaffold_circles40_shuf20", "count": scaf_a["mean"], "pct_of_modeA_circles": round(100.0 * scaf_a["mean"] / max(n_mode_a, 1), 2)},
+            {"stage": "modeA_unfiltered_desired_mols", "count": len(mode_a), "pct_of_modeA_clusters": math.nan},
+            {"stage": "modeA_unfiltered_clusters", "count": n_mode_a, "pct_of_modeA_clusters": 100.0},
+            {"stage": "centroid_fail_qed", "count": int((cents_a["QED"] < qed_gate).sum()), "pct_of_modeA_clusters": round(100.0 * (cents_a["QED"] < qed_gate).mean(), 2)},
+            {"stage": "centroid_fail_sa", "count": int((cents_a["SA_raw"] > sa_gate).sum()), "pct_of_modeA_clusters": round(100.0 * (cents_a["SA_raw"] > sa_gate).mean(), 2)},
+            {"stage": "centroid_fail_pains_ab", "count": int(cents_a["pains_ab"].sum()), "pct_of_modeA_clusters": round(100.0 * cents_a["pains_ab"].mean(), 2)},
+            {"stage": "centroid_fail_glaxo", "count": int(cents_a["glaxo"].sum()), "pct_of_modeA_clusters": round(100.0 * cents_a["glaxo"].mean(), 2)},
+            {"stage": "centroid_fail_brenk", "count": int(cents_a["brenk"].sum()), "pct_of_modeA_clusters": round(100.0 * cents_a["brenk"].mean(), 2)},
+            {"stage": "modeB_centroid_clean", "count": n_clean, "pct_of_modeA_clusters": round(100.0 * n_clean / max(n_mode_a, 1), 2)},
+            {"stage": "modeB_member_promoted", "count": n_promoted, "pct_of_modeA_clusters": round(100.0 * n_promoted / max(n_mode_a, 1), 2)},
+            {"stage": "modeB_surviving_clusters", "count": n_clean + n_promoted, "pct_of_modeA_clusters": round(100.0 * (n_clean + n_promoted) / max(n_mode_a, 1), 2)},
+            {"stage": "modeB_all_flagged_clusters", "count": n_flagged, "pct_of_modeA_clusters": round(100.0 * n_flagged / max(n_mode_a, 1), 2)},
+            {"stage": "modeA_unfolded30_butina", "count": int(unf_a["n_clusters"]), "pct_of_modeA_clusters": round(100.0 * int(unf_a["n_clusters"]) / max(n_mode_a, 1), 2)},
+            {"stage": "modeA_scaffold_butina40", "count": int(scaf_a["n_clusters"]), "pct_of_modeA_clusters": round(100.0 * int(scaf_a["n_clusters"]) / max(n_mode_a, 1), 2)},
         ]
     )
     return mode_a, mode_b, waterfall
@@ -1987,7 +1922,6 @@ def _egcg_reference_row() -> dict[str, Any]:
     mol = Chem.MolFromSmiles(EGCG)
     qed_val = round(float(QED.qed(mol)), 4) if mol is not None else 0.2115
     sa_val = round(_clean_sa_raw(mol, None), 4) if mol is not None else 3.74
-    rotb = max_consecutive_rotatable_bonds(mol) if mol is not None else 4
     return {
         "compound_id": "REF_EGCG",
         "class_rank": 0,
@@ -2002,7 +1936,6 @@ def _egcg_reference_row() -> dict[str, Any]:
         "pareto_rank": 0,
         "cluster_id": "REF",
         "cluster_size": 1,
-        "consec_rotb": rotb,
         "n_source_runs": 0,
         "source_runs": "Reference_Ligand",
         "legend_label": f"ROCS=2.00 | QED={qed_val:.2f} | SA={sa_val:.2f} | REF",
@@ -2123,7 +2056,7 @@ def run_preset_stage1(
     exported["flagship_centroids"] = fl_cents_path
     exported["flagship_clustered"] = fl_clust_path
 
-    # 1b. Dual-mode Flagship export: Mode A (unfiltered #Circles) + Mode B (filtered + member rescue)
+    # 1b. Dual-mode Flagship export: Mode A (unfiltered Taylor-Butina) + Mode B (filtered + member rescue)
     fl_raw = _read_table(flagship_dir / "final_desired_ratio_at_stop.tsv")
     fl_cfg = (
         json.loads((flagship_dir / "config.json").read_text(encoding="utf-8"))
@@ -2133,8 +2066,8 @@ def run_preset_stage1(
     fl_mode_a, fl_mode_b, fl_wf = select_dual_mode_series(
         fl_raw, config=fl_cfg, cluster_sim=cluster_sim, filter_profile="tiered"
     )
-    mode_a_path = out_dir / "flagship_modeA_unfiltered_circles.tsv"
-    mode_b_path = out_dir / "flagship_modeB_promoted_circles.tsv"
+    mode_a_path = out_dir / "flagship_modeA_unfiltered_butina.tsv"
+    mode_b_path = out_dir / "flagship_modeB_promoted_butina.tsv"
     wf_path = out_dir / "flagship_filter_waterfall.tsv"
     fl_mode_a.to_csv(mode_a_path, sep="\t", index=False)
     fl_mode_b.to_csv(mode_b_path, sep="\t", index=False)
@@ -2169,7 +2102,6 @@ def run_preset_stage1(
         "pareto_rank",
         "cluster_id",
         "cluster_size",
-        "consec_rotb",
         "n_source_runs",
         "source_runs",
         "legend_label",
@@ -2229,24 +2161,24 @@ def run_preset_stage1(
         "# Stage-1 Clean Post-Processing & Stage-2 Handoff Summary",
         "",
         "## Architecture (Clean Two-Stage Design)",
-        "1. **Gate-1 Fast MedChem Pre-Filter (prevents dirty-center `#Circles` shadowing):**",
-        f"   `Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` ∧ `silly_walks ≤ 10% ({silly_desc})` (`consec_rotb > 3` diagnostic-only).",
+        "1. **Gate-1 Fast MedChem Pre-Filter (prevents dirty-center Taylor-Butina shadowing):**",
+        f"   `Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` ∧ `silly_walks ≤ 10% ({silly_desc})`.",
         "2. **Topology-Aware EGCG Separation:**",
         "   - **Class B (True Topological Hops):** `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (purely unbiased 2D similarity; 6,6-benzofused cores such as THQX/benzomorpholine are never banned by SMARTS).",
         "   - **Class A (Close EGCG-Graph Analogs):** Clean hits with `MACCS(EGCG) ≥ 0.50` or `GenMurk(EGCG) ≥ 0.55`.",
-        f"3. **Pareto-First `#Circles` (`ECFP4 < {cluster_sim:g}`) with Full Cluster Retention:**",
-        "   Exact uncensored 3D NDS (`ROCS`, `SA`, `QED`) runs inside each class; centroids are picked greedily in `(pareto_rank ASC, ROCS DESC)` order, and all non-centroid cluster members are retained in `*_all_clustered.tsv` as Stage-2 backups.",
+        f"3. **Pareto-First Taylor-Butina (`ECFP4 Tc ≥ {cluster_sim:g}`) with Full Cluster Retention:**",
+        "   Exact uncensored 3D NDS (`ROCS`, `SA`, `QED`) runs inside each class; Taylor-Butina clusters are represented by their best `(pareto_rank ASC, ROCS DESC)` member, and all non-representative cluster members are retained in `*_all_clustered.tsv` as Stage-2 backups.",
         "4. **Stage-2 Heavy Triage (Deferred — Ready to Plug In):**",
         "   Feed top `~50–100` Class B (and optional Class A) centroids from `k4_mmff_stage1_centroids.tsv` into `AiZynthFinder` + `molbloom` (ZINC20) + `Badapple 2.0`.",
         "",
         "## Funnel Counts",
         "",
-        "| Pool | Included Runs | Deduplicated Clean Hits | Class B True Hops (Hits → `#Circles` Series) | Class B Pareto Rank 1–2 Series | Class A Bioisosteres (Hits → `#Circles` Series) | Class A Pareto Rank 1–2 Series |",
+        "| Pool | Included Runs | Deduplicated Clean Hits | Class B True Hops (Hits → Taylor-Butina Series) | Class B Pareto Rank 1–2 Series | Class A Bioisosteres (Hits → Taylor-Butina Series) | Class A Pareto Rank 1–2 Series |",
         "| --- | --- | --- | --- | --- | --- | --- |",
         f"| Flagship single run | `{flagship_id}` | {len(fl_clustered)} | {fl_b_n} → **{fl_b_s}** | {int(((fl_cents['hop_class'] == 'Class_B_True_Hop') & (fl_cents['pareto_rank'] <= 2)).sum()) if not fl_cents.empty else 0} | {fl_a_n} → **{fl_a_s}** | {int(((fl_cents['hop_class'] == 'Class_A_Bioisostere') & (fl_cents['pareto_rank'] <= 2)).sum()) if not fl_cents.empty else 0} |",
         f"| Matched `K=4 MMFF94s fdef ε=0.10 +QED` | {len(matched_dirs)} runs ({', '.join(f'`{r}`' for r, _, _ in matched_dirs)}) | {len(k4_clustered)} | {k4_b_n} → **{k4_b_s}** | **{k4_b_r12}** | {k4_a_n} → **{k4_a_s}** | **{k4_a_r12}** |",
         "",
-        "## Top-24 Class B True Topological Hop Series (Pareto-First `#Circles`, Matched `K=4 MMFF94s` Pool)",
+        "## Top-24 Class B True Topological Hop Series (Pareto-First Taylor-Butina, Matched `K=4 MMFF94s` Pool)",
         "",
         _df_to_markdown(top_b_tbl),
         "",

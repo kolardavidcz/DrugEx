@@ -156,7 +156,7 @@ def commands_for(
 def post_analysis_commands(
     python: Path, output_root: Path, storage_output: Path, spec: dict[str, Any]
 ) -> list[list[str]]:
-    """Per-run report/figures and diversity (#Circles) commands for completed job outputs."""
+    """Per-run report/figures and diversity (Taylor-Butina) commands for completed job outputs."""
     if not spec.get("post_analysis", True):
         return []
     if spec.get("mode") == "rebuild":

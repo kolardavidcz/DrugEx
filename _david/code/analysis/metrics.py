@@ -7,9 +7,10 @@ and tests can import pure metrics without pulling in plotting or preset orchestr
 from __future__ import annotations
 
 import bisect
+import heapq
 import json
 import math
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
@@ -17,34 +18,25 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem, DataStructs, RDLogger
+from rdkit import Chem, RDLogger
 from rdkit.Chem import QED, FilterCatalog, MACCSkeys, rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from scipy import sparse
 
 from _david.code.analysis import _helpers
 from _david.code.rl.config import PROJECT_ROOT
+from _david.code.rl.telemetry import BUTINA_SIM_DEFAULT, butina_clusters, butina_summary
 
 RDLogger.DisableLog("rdApp.*")
 
 _SPARSE_MORGAN_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2)
 
-#: Calibrated unfolded ECFP4 Tanimoto threshold for #Circles (Papyrus p99=0.225, RL ROC AUC=0.960).
-UNFOLDED_CIRCLES_SIM = 0.30
-#: Calibrated unfolded Murcko ECFP4 Tanimoto threshold for #Scaffold-Circles (Brancale ROC AUC=0.843).
-SCAFFOLD_CIRCLES_SIM = 0.40
-#: Default number of seeded random permutations for order-invariant #Circles packing.
-CIRCLES_N_SHUFFLES = 20
+#: Unfolded ECFP4 Tanimoto similarity cutoff for sparse Taylor-Butina clustering.
+BUTINA_UNFOLDED_SIM = 0.30
+#: Unfolded Murcko-scaffold ECFP4 Tanimoto similarity cutoff for scaffold Taylor-Butina clustering.
+BUTINA_SCAFFOLD_SIM = 0.40
 
-# Exact RDKit CalcNumRotatableBonds(..., Strict) SMARTS: excludes rigid planar
-# amide/ester/thioamide/amidine bonds and symmetric terminal CX3/t-Bu groups.
-_ROTB_SMARTS = Chem.MolFromSmarts(
-    "[!$(*#*)&!D1&!$(C(F)(F)F)&!$(C(Cl)(Cl)Cl)&!$(C(Br)(Br)Br)"
-    "&!$(C([CH3])([CH3])[CH3])&!$([CD3](=[N,O,S])-!@[#7,O,S!D1])"
-    "&!$([#7,O,S!D1]-!@[CD3]=[N,O,S])&!$([CD3](=[N+])-!@[#7!D1])"
-    "&!$([#7!D1]-!@[CD3]=[N+])]-!@"
-    "[!$(*#*)&!D1&!$(C(F)(F)F)&!$(C(Cl)(Cl)Cl)&!$(C(Br)(Br)Br)&!$(C([CH3])([CH3])[CH3])]"
-)
+__all_reexports__ = (BUTINA_SIM_DEFAULT, butina_clusters, butina_summary)
 
 _MOTIF_SMARTS: dict[str, Chem.Mol] = {
     "catechol": Chem.MolFromSmarts("[#6;a]([OX2H]):[#6;a]([OX2H])"),
@@ -89,7 +81,7 @@ _FLAG_KEYS: tuple[str, ...] = (
 _FLAG_BIT: dict[str, int] = {k: 1 << i for i, k in enumerate(_FLAG_KEYS)}
 
 #: Compact per-worker cache (no Chem.Mol retained) keyed by (canonical, include_pains_c).
-#: Entry: [fp, sparse_keys_tuple, fused_cores_frozenset, consec_rotb, scaf, flags_mask, qed_opt, sa_opt]
+#: Entry: [fp, sparse_keys_tuple, fused_cores_frozenset, scaf, flags_mask, qed_opt, sa_opt]
 _MOL_INTRINSIC_CACHE: dict[tuple[str, bool], list[Any]] = {}
 #: Lazy per-worker topology-hop fingerprint cache populated ONLY for Gate-0 clean hits: (maccs_fp, gen_murcko_fp).
 _HOP_FP_CACHE: dict[str, tuple[Any, Any]] = {}
@@ -181,20 +173,19 @@ def murcko_sparse_keys(mol_or_smiles: Chem.Mol | str | None) -> tuple[str, set[i
     return bm_smi, sparse_morgan_keys(bm_mol)
 
 
-def sparse_sphere_exclusion(
+def butina_clusters_sparse_keys(
     key_sets: Sequence[set[int] | frozenset[int] | Sequence[int] | None],
     *,
-    sim_threshold: float = UNFOLDED_CIRCLES_SIM,
-    n_shuffles: int = CIRCLES_N_SHUFFLES,
-    seed: int = 42,
+    sim_threshold: float = BUTINA_UNFOLDED_SIM,
     chunk_size: int = 1024,
 ) -> dict[str, Any]:
-    """Exact CSR-accelerated sphere-exclusion (#Circles) over unfolded Morgan key sets.
+    """Exact CSR-accelerated Taylor-Butina clustering (Butina 1999, ``reordering=True``) on unfolded keys.
 
-    Builds the exact binary Tanimoto adjacency graph via chunked ``scipy.sparse.csr_matrix``
-    dot products (bit-for-bit identical to RDKit ``SparseBitVect`` Tanimoto comparisons) and
-    evaluates both deterministic input-order packing and ``n_shuffles`` seeded random
-    permutations to eliminate greedy order bias. ``None`` and empty key sets are skipped.
+    Builds the exact binary Tanimoto neighbor graph via chunked ``scipy.sparse.csr_matrix``
+    dot products (bit-for-bit identical to RDKit ``SparseBitVect`` Tanimoto distances) and runs
+    dynamic-degree lazy-heap Taylor-Butina clustering (bit-for-bit identical to
+    ``rdkit.ML.Cluster.Butina.ClusterData(..., isDistData=True, reordering=True)``).
+    ``None`` and empty key sets are skipped.
     """
     orig_idx: list[int] = []
     normalized: list[set[int]] = []
@@ -210,13 +201,28 @@ def sparse_sphere_exclusion(
     m = len(normalized)
     if m == 0:
         return {
-            "mean": 0.0,
-            "sd": 0.0,
-            "min": 0,
-            "max": 0,
-            "deterministic_count": 0,
-            "deterministic_indices": [],
+            "n_clusters": 0,
+            "n_series": 0,
+            "n_singletons": 0,
+            "singleton_frac": 0.0,
+            "top1_share": 0.0,
+            "top5_share": 0.0,
+            "clusters": (),
+            "centroids": [],
             "n_items": 0,
+        }
+    if m == 1:
+        clusters: tuple[tuple[int, ...], ...] = ((orig_idx[0],),)
+        return {
+            "n_clusters": 1,
+            "n_series": 0,
+            "n_singletons": 1,
+            "singleton_frac": 1.0,
+            "top1_share": 1.0,
+            "top5_share": 1.0,
+            "clusters": clusters,
+            "centroids": [orig_idx[0]],
+            "n_items": 1,
         }
 
     key_to_col: dict[int, int] = {}
@@ -238,7 +244,8 @@ def sparse_sphere_exclusion(
     mat = sparse.csr_matrix((data, (rows, cols)), shape=(m, n_cols), dtype=np.int32)
     mat_t = mat.T.tocsc()
 
-    adj: list[list[int]] = [[] for _ in range(m)]
+    dist_thresh = 1.0 - float(sim_threshold)
+    neighbors: list[list[int]] = [[i] for i in range(m)]
     step = max(1, int(chunk_size))
     for start in range(0, m, step):
         end = min(start + step, m)
@@ -249,75 +256,86 @@ def sparse_sphere_exclusion(
         c_idx = sub.col
         inter = sub.data
         denom = sizes[r_idx] + sizes[c_idx] - inter
-        # Exact float64 division matches RDKit SparseBitVect::TanimotoSimilarity
+        # Match RDKit Butina.ClusterData distance check (1.0 - Tanimoto <= 1.0 - sim_threshold).
         mask = (r_idx != c_idx) & (
-            inter.astype(np.float64) / denom.astype(np.float64) >= sim_threshold
+            1.0 - (inter.astype(np.float64) / denom.astype(np.float64)) <= dist_thresh
         )
         if np.any(mask):
             for u, v in zip(r_idx[mask].tolist(), c_idx[mask].tolist(), strict=True):
-                adj[u].append(v)
+                neighbors[u].append(v)
 
-    # Deterministic input-order greedy packing (matches sphere_exclusion_clusters order)
-    blocked = bytearray(m)
-    det_chosen: list[int] = []
-    for u in range(m):
-        if not blocked[u]:
-            det_chosen.append(orig_idx[u])
-            blocked[u] = 1
-            for v in adj[u]:
-                blocked[v] = 1
+    for nbrs in neighbors:
+        if len(nbrs) > 1:
+            nbrs.sort()
 
-    if n_shuffles <= 0:
-        cnt = len(det_chosen)
-        return {
-            "mean": float(cnt),
-            "sd": 0.0,
-            "min": cnt,
-            "max": cnt,
-            "deterministic_count": cnt,
-            "deterministic_indices": det_chosen,
-            "n_items": m,
-        }
+    deg = [len(nbrs) for nbrs in neighbors]
+    heap: list[tuple[int, int]] = [(-deg[i], -i) for i in range(m) if deg[i] > 1]
+    heapq.heapify(heap)
+    seen = [False] * m
+    cluster_list: list[tuple[int, ...]] = []
 
-    rng = np.random.default_rng(seed)
-    base = np.arange(m, dtype=np.int32)
-    shuf_counts: list[int] = []
-    for _ in range(n_shuffles):
-        perm = rng.permutation(base)
-        blocked = bytearray(m)
-        cnt = 0
-        for u in perm.tolist():
-            if not blocked[u]:
-                cnt += 1
-                blocked[u] = 1
-                for v in adj[u]:
-                    blocked[v] = 1
-        shuf_counts.append(cnt)
+    while heap:
+        neg_d, neg_idx = heapq.heappop(heap)
+        idx = -neg_idx
+        if seen[idx]:
+            continue
+        cur_d = deg[idx]
+        if cur_d <= 1:
+            continue
+        if -neg_d != cur_d:
+            heapq.heappush(heap, (-cur_d, neg_idx))
+            continue
 
+        members_local = [idx]
+        seen[idx] = True
+        for nbr in neighbors[idx]:
+            if not seen[nbr]:
+                members_local.append(nbr)
+                seen[nbr] = True
+        cluster_list.append(tuple(orig_idx[pt] for pt in members_local))
+
+        affected: set[int] = set()
+        for pt in members_local:
+            for nbr in neighbors[pt]:
+                if not seen[nbr]:
+                    deg[nbr] -= 1
+                    affected.add(nbr)
+        for pt in affected:
+            if deg[pt] > 1:
+                heapq.heappush(heap, (-deg[pt], -pt))
+
+    for idx in range(m - 1, -1, -1):
+        if not seen[idx]:
+            cluster_list.append((orig_idx[idx],))
+
+    clusters = tuple(cluster_list)
+    n_cl = len(clusters)
+    cl_sizes = [len(c) for c in clusters]
+    n_single = sum(1 for s in cl_sizes if s == 1)
+    n_series = n_cl - n_single
     return {
-        "mean": round(float(np.mean(shuf_counts)), 2),
-        "sd": round(float(np.std(shuf_counts, ddof=1)), 2) if len(shuf_counts) > 1 else 0.0,
-        "min": int(min(shuf_counts)),
-        "max": int(max(shuf_counts)),
-        "deterministic_count": len(det_chosen),
-        "deterministic_indices": det_chosen,
+        "n_clusters": n_cl,
+        "n_series": n_series,
+        "n_singletons": n_single,
+        "singleton_frac": round(n_single / n_cl, 4) if n_cl else 0.0,
+        "top1_share": round(cl_sizes[0] / m, 4) if cl_sizes else 0.0,
+        "top5_share": round(sum(cl_sizes[:5]) / m, 4) if cl_sizes else 0.0,
+        "clusters": clusters,
+        "centroids": [c[0] for c in clusters],
         "n_items": m,
     }
 
 
-def scaffold_circles_unfolded(
+def scaffold_butina_clusters(
     mols_or_canonicals: Sequence[Chem.Mol | str | None] = (),
     *,
-    sim_threshold: float = SCAFFOLD_CIRCLES_SIM,
-    n_shuffles: int = CIRCLES_N_SHUFFLES,
-    seed: int = 42,
+    sim_threshold: float = BUTINA_SCAFFOLD_SIM,
     scaffolds: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """Compute #Scaffold-Circles over unique non-empty Bemis-Murcko scaffolds (unfolded ECFP4).
+    """Compute Taylor-Butina clusters over unique cyclic Bemis-Murcko scaffolds (unfolded ECFP4).
 
-    Deduplicates unique cyclic Bemis-Murcko scaffolds before sphere-exclusion packing so
-    each distinct ring-system core receives equal weight in random shuffles and acyclic
-    molecules are excluded cleanly.
+    Deduplicates unique cyclic Bemis-Murcko scaffolds before clustering so each distinct
+    ring-system core enters once and acyclic molecules are excluded cleanly.
     """
     seen: set[str] = set()
     unique_scaf_keys: list[set[int]] = []
@@ -347,12 +365,7 @@ def scaffold_circles_unfolded(
             seen.add(bm_smi)
             unique_scaf_keys.append(keys)
 
-    res = sparse_sphere_exclusion(
-        unique_scaf_keys,
-        sim_threshold=sim_threshold,
-        n_shuffles=n_shuffles,
-        seed=seed,
-    )
+    res = butina_clusters_sparse_keys(unique_scaf_keys, sim_threshold=sim_threshold)
     res["unique_scaffolds"] = len(unique_scaf_keys)
     res["acyclic_count"] = acyclic_count
     return res
@@ -370,55 +383,6 @@ def alien_ecfp4_bit_ratio(
         return 0.0
     alien = sum(1 for k in keys if k not in known_keys)
     return alien / len(keys)
-
-
-def unfolded_substructure_count(mols: Sequence[Chem.Mol]) -> int:
-    """Count unique unfolded Morgan radius-2 keys (#Substructures, Özçelik 2025)."""
-    keys: set[int] = set()
-    for mol in mols:
-        if mol is None:
-            continue
-        fp = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol)
-        keys.update(fp.GetNonzeroElements().keys())
-    return len(keys)
-
-
-def sphere_exclusion_clusters(fps: Sequence[Any], sim_threshold: float = 0.40) -> list[int]:
-    """Greedy sphere-exclusion (#Circles): returns centroid indices with pairwise Tanimoto < sim_threshold."""
-    centroids: list[Any] = []
-    chosen: list[int] = []
-    for idx, fp in enumerate(fps):
-        if fp is None:
-            continue
-        if not centroids:
-            centroids.append(fp)
-            chosen.append(idx)
-            continue
-        sims = DataStructs.BulkTanimotoSimilarity(fp, centroids)
-        if not sims or max(sims) < sim_threshold:
-            centroids.append(fp)
-            chosen.append(idx)
-    return chosen
-
-
-def sediv_at_k(
-    fps: Sequence[Any],
-    k: int = 1000,
-    sim_threshold: float = 0.40,
-    seed: int = 42,
-) -> float | None:
-    """Sphere-exclusion diversity SEDiv@k (Thomas et al. 2024): clusters / min(n, k)."""
-    usable = [fp for fp in fps if fp is not None]
-    if not usable:
-        return None
-    if len(usable) > k:
-        rng = np.random.default_rng(seed)
-        idx = rng.choice(len(usable), size=k, replace=False)
-        sample = [usable[int(i)] for i in sorted(idx)]
-    else:
-        sample = usable
-    clusters = sphere_exclusion_clusters(sample, sim_threshold=sim_threshold)
-    return round(len(clusters) / len(sample), 4)
 
 
 def _scaled_shannon_entropy(counts: Sequence[int]) -> float | None:
@@ -547,57 +511,6 @@ def top_fused_core_metrics(mols: Sequence[Chem.Mol]) -> dict[str, Any]:
     return _top_fused_core_from_sets([frozenset(_fused_bicyclic_cores(m)) for m in valid_mols])
 
 
-def max_consecutive_rotatable_bonds(mol: Chem.Mol) -> int:
-    """Return the longest simple atom-chain of consecutive strict rotatable bonds."""
-    if mol is None or _ROTB_SMARTS is None:
-        return 0
-    matches = mol.GetSubstructMatches(_ROTB_SMARTS)
-    if not matches:
-        return 0
-    adj: dict[int, list[int]] = {}
-    seen_edges: set[tuple[int, int]] = set()
-    for a, b in matches:
-        edge = (a, b) if a < b else (b, a)
-        if edge in seen_edges:
-            continue
-        seen_edges.add(edge)
-        adj.setdefault(a, []).append(b)
-        adj.setdefault(b, []).append(a)
-
-    visited_global: set[int] = set()
-    best = 0
-    for start in adj:
-        if start in visited_global:
-            continue
-        q: deque[tuple[int, int]] = deque([(start, 0)])
-        seen = {start}
-        far_node, far_d = start, 0
-        while q:
-            u, d = q.popleft()
-            if d > far_d:
-                far_node, far_d = u, d
-            for v in adj[u]:
-                if v not in seen:
-                    seen.add(v)
-                    q.append((v, d + 1))
-        visited_global.update(seen)
-
-        q = deque([(far_node, 0)])
-        seen2 = {far_node}
-        diam = 0
-        while q:
-            u, d = q.popleft()
-            if d > diam:
-                diam = d
-            for v in adj[u]:
-                if v not in seen2:
-                    seen2.add(v)
-                    q.append((v, d + 1))
-        if diam > best:
-            best = diam
-    return best
-
-
 def medchem_flags(mol: Chem.Mol, *, include_pains_c: bool = True) -> dict[str, bool]:
     """Evaluate split PAINS (A+B credible vs optional C-tail), BRENK, and EGCG-lineage alerts."""
     if mol is None:
@@ -668,18 +581,18 @@ def _intrinsic_mol_entry(
     include_pains_c: bool = False,
     need_qed: bool = False,
     need_sa: bool = False,
-) -> tuple[Any, tuple[int, ...], frozenset[str], int, str, int, float | None, float | None] | None:
+) -> tuple[Any, tuple[int, ...], frozenset[str], str, int, float | None, float | None] | None:
     """Compute and cache compact intrinsic 2D features without retaining heavy ``Chem.Mol`` objects."""
     cache_key = (canonical, include_pains_c)
     cached = _MOL_INTRINSIC_CACHE.get(cache_key)
     if cached is not None:
-        if (need_qed and cached[6] is None) or (need_sa and cached[7] is None):
+        if (need_qed and cached[5] is None) or (need_sa and cached[6] is None):
             mol = Chem.MolFromSmiles(canonical)
             if mol is not None:
-                if need_qed and cached[6] is None:
-                    cached[6] = float(QED.qed(mol))
-                if need_sa and cached[7] is None:
-                    cached[7] = _clean_sa_raw(mol, None)
+                if need_qed and cached[5] is None:
+                    cached[5] = float(QED.qed(mol))
+                if need_sa and cached[6] is None:
+                    cached[6] = _clean_sa_raw(mol, None)
         return (
             cached[0],
             cached[1],
@@ -688,7 +601,6 @@ def _intrinsic_mol_entry(
             cached[4],
             cached[5],
             cached[6],
-            cached[7],
         )
     mol = Chem.MolFromSmiles(canonical)
     if mol is None:
@@ -696,7 +608,6 @@ def _intrinsic_mol_entry(
     fp = _helpers.morgan_fp(mol)
     s_keys = tuple(sparse_morgan_keys(mol))
     fused_cores = frozenset(_fused_bicyclic_cores(mol))
-    consec_rotb = max_consecutive_rotatable_bonds(mol)
     try:
         scaf = MurckoScaffold.MurckoScaffoldSmiles(mol=mol) or ""
     except Exception:
@@ -704,10 +615,10 @@ def _intrinsic_mol_entry(
     fl_mask = _flags_to_mask(medchem_flags(mol, include_pains_c=include_pains_c))
     qed_val = float(QED.qed(mol)) if need_qed else None
     sa_val = _clean_sa_raw(mol, None) if need_sa else None
-    entry = [fp, s_keys, fused_cores, consec_rotb, scaf, fl_mask, qed_val, sa_val]
+    entry = [fp, s_keys, fused_cores, scaf, fl_mask, qed_val, sa_val]
     if len(_MOL_INTRINSIC_CACHE) < _MAX_INTRINSIC_CACHE:
         _MOL_INTRINSIC_CACHE[cache_key] = entry
-    return (fp, s_keys, fused_cores, consec_rotb, scaf, fl_mask, qed_val, sa_val)
+    return (fp, s_keys, fused_cores, scaf, fl_mask, qed_val, sa_val)
 
 
 # ---------------------------------------------------------------------------

@@ -25,16 +25,6 @@ _MORGAN_FP_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048
 #: Default ECFP4 Tanimoto similarity threshold for Taylor-Butina clustering (distance <= 0.60).
 BUTINA_SIM_DEFAULT = 0.40
 
-# Exact RDKit CalcNumRotatableBonds(..., Strict) SMARTS: excludes rigid planar
-# amide/ester/thioamide/amidine bonds and symmetric terminal CX3/t-Bu groups.
-_ROTB_SMARTS = Chem.MolFromSmarts(
-    "[!$(*#*)&!D1&!$(C(F)(F)F)&!$(C(Cl)(Cl)Cl)&!$(C(Br)(Br)Br)"
-    "&!$(C([CH3])([CH3])[CH3])&!$([CD3](=[N,O,S])-!@[#7,O,S!D1])"
-    "&!$([#7,O,S!D1]-!@[CD3]=[N,O,S])&!$([CD3](=[N+])-!@[#7!D1])"
-    "&!$([#7!D1]-!@[CD3]=[N+])]-!@"
-    "[!$(*#*)&!D1&!$(C(F)(F)F)&!$(C(Cl)(Cl)Cl)&!$(C(Br)(Br)Br)&!$(C([CH3])([CH3])[CH3])]"
-)
-
 
 @dataclasses.dataclass(frozen=True)
 class ScorerSnapshot:
@@ -298,37 +288,6 @@ def butina_summary(
     }
 
 
-def _max_consecutive_rotatable_bonds(mol: Chem.Mol) -> int:
-    """Longest simple path of adjacent strict rotatable bonds (MolScore floppy-chain guard)."""
-    if mol is None or _ROTB_SMARTS is None:
-        return 0
-    matches = mol.GetSubstructMatches(_ROTB_SMARTS)
-    if not matches:
-        return 0
-    adj: dict[int, list[int]] = {}
-    for u, v in matches:
-        adj.setdefault(u, []).append(v)
-        adj.setdefault(v, []).append(u)
-    best = 0
-    visited: set[int] = set()
-
-    def _dfs(node: int, length: int) -> None:
-        nonlocal best
-        if length > best:
-            best = length
-        for nxt in adj.get(node, ()):
-            if nxt not in visited:
-                visited.add(nxt)
-                _dfs(nxt, length + 1)
-                visited.remove(nxt)
-
-    for start in adj:
-        visited.add(start)
-        _dfs(start, 0)
-        visited.remove(start)
-    return best
-
-
 @lru_cache(maxsize=1)
 def _medchem_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
     """Lazily build split RDKit ``PAINS_A``, ``PAINS_B``, and ``BRENK`` filter catalogs."""
@@ -406,8 +365,8 @@ def final_arm_diagnostics(
     """Fast end-of-run Taylor-Butina diversity and Gate-1 Clean MedChem audit.
 
     Clusters unique valid molecules and Gate-1 Clean Desired molecules (``QED >= qed_gate`` when
-    present, ``SA_raw <= sa_gate`` when present, ``not PAINS_A+B``, ``not BRENK``; floppy
-    ``consec_rotb > 3`` is tracked diagnostically only) via sparse Taylor-Butina (Butina 1999).
+    present, ``SA_raw <= sa_gate`` when present, ``not PAINS_A+B``, ``not BRENK``) via sparse
+    Taylor-Butina (Butina 1999).
     """
     _ = seed
     started = time.perf_counter()
@@ -479,7 +438,6 @@ def final_arm_diagnostics(
     n_pains_b = 0
     n_pains_ab = 0
     n_brenk = 0
-    n_floppy = 0
 
     for row in grouped.itertuples(index=False):
         mol = Chem.MolFromSmiles(str(row.Canonical))
@@ -491,12 +449,10 @@ def final_arm_diagnostics(
         hit_b = bool(catalogs["pains_b"].HasMatch(mol))
         hit_ab = hit_a or hit_b
         hit_brenk = bool(catalogs["brenk"].HasMatch(mol))
-        hit_floppy = _max_consecutive_rotatable_bonds(mol) > 3
         n_pains_a += int(hit_a)
         n_pains_b += int(hit_b)
         n_pains_ab += int(hit_ab)
         n_brenk += int(hit_brenk)
-        n_floppy += int(hit_floppy)
         if int(row.desired) == 1:
             n_desired += 1
             qed_ok = math.isnan(float(row.qed)) or float(row.qed) >= qed_gate
@@ -522,7 +478,6 @@ def final_arm_diagnostics(
         "pains_b_pct": round(100.0 * n_pains_b / denom, 2),
         "pains_ab_pct": round(100.0 * n_pains_ab / denom, 2),
         "brenk_pct": round(100.0 * n_brenk / denom, 2),
-        "floppy_gt3_pct": round(100.0 * n_floppy / denom, 2),
         "clean_desired_unique": len(clean_desired_fps),
         "clean_desired_butina_clusters": int(clean_butina["n_clusters"]),
         "clean_desired_butina_series": int(clean_butina["n_series"]),

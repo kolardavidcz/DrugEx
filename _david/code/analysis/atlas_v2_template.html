@@ -383,6 +383,8 @@
   [data-theme="dark"] .hop-b { color:#34d399; }
   .hop-a { background:rgba(245,158,11,.15); color:#b45309; border:1px solid rgba(245,158,11,.35); }
   [data-theme="dark"] .hop-a { color:#fbbf24; }
+  .hop-n { background:rgba(148,163,184,.16); color:#475569; border:1px solid rgba(148,163,184,.35); }
+  [data-theme="dark"] .hop-n { color:#94a3b8; }
   .flag-pill { display:inline-block; font-size:9px; font-weight:700; border-radius:4px; padding:1px 5px;
     background:rgba(244,63,94,.13); color:#be123c; border:1px solid rgba(244,63,94,.28); }
   [data-theme="dark"] .flag-pill { color:#fda4af; }
@@ -531,6 +533,8 @@
         <option value="cs:1.4:0.6">C:S 1.4:0.6</option>
         <option value="ca:0.7">Colour Cα = 0.7</option>
         <option value="ca:0.5">Colour Cα = 0.5</option>
+        <option value="ca:0.3">Colour Cα = 0.3</option>
+        <option value="ca:0.2">Colour Cα = 0.2</option>
       </select>
       <select id="slice-dissim" class="filter-pill-select" title="Filter by Phase-2 2D dissimilarity reward / β">
         <option value="">2D Dissim: All</option>
@@ -587,17 +591,17 @@
           <button type="button" class="seg-btn" data-emode="3d">3D Cube (Optional)</button>
         </div>
         <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-          <button type="button" class="btn sm" data-preset="tradeoff_2d_des_circ" title="2D trade-off: #Circles Desired (d=0.60) vs Desired Ratio (Size: ROCS Median)">2D: #Circles × Desired</button>
-          <button type="button" class="btn sm active" data-preset="tradeoff_2d_rocs_circ" title="2D trade-off: #Circles Desired (d=0.60) vs ROCS Median (Size: Desired Ratio)">2D: #Circles × ROCS</button>
-          <button type="button" class="btn sm" data-preset="tradeoff_2d_gain_circ" title="2D gain trade-off: #Circles Desired vs ROCS Improvement (Stop − Prior)">2D: #Circles × ΔROCS</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_des_circ" title="2D trade-off: #Butina Desired (Tc≥0.40) vs Desired Ratio (Size: ROCS Median)">2D: #Butina × Desired</button>
+          <button type="button" class="btn sm active" data-preset="tradeoff_2d_rocs_circ" title="2D trade-off: #Butina Desired (Tc≥0.40) vs ROCS Median (Size: Desired Ratio)">2D: #Butina × ROCS</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_gain_circ" title="2D gain trade-off: #Butina Desired vs ROCS Improvement (Stop − Prior)">2D: #Butina × ΔROCS</button>
           <button type="button" class="btn sm" data-preset="tradeoff_2d_gray" title="Gray 2D Pareto focus: dominated runs fade to neutral gray so Pareto winners pop">Gray 2D: Pareto Focus</button>
           <button type="button" class="btn sm" data-preset="dissim_2d_focus" title="Highlight &amp; color all runs by new 2D dissimilarity reward (murcko_ecfp4, rdkfp, β=0.2)">2D: 2D Dissim Focus</button>
-          <button type="button" class="btn sm" data-preset="tradeoff_2d_scaf" title="Murcko ring-core 2D trade-off: #Scaffold-Circles@0.40 vs ROCS Median">2D: #Scaf-Circles × ROCS</button>
-          <button type="button" class="btn sm" data-preset="hop_quality_2d" title="2D Clean Class-B true-hop circles vs Top true-hop ROCS">2D: True-Hop Pareto</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_scaf" title="Murcko ring-core 2D trade-off: #Scaf-Butina@0.40 vs ROCS Median">2D: #Scaf-Butina × ROCS</button>
+          <button type="button" class="btn sm" data-preset="hop_quality_2d" title="2D Clean Class-B true-hop Taylor-Butina clusters vs Top true-hop ROCS">2D: True-Hop Pareto</button>
           <button type="button" class="btn sm" data-preset="common_vs_native" title="Native ROCS vs Common Physical 3D Ruler with y=x zero-inflation line">Common 3D vs Native</button>
           <button type="button" class="btn sm" data-preset="clones_vs_hops" title="EGCG-lineage clone % vs Class-B true-hop %">EGCG Escape</button>
-          <button type="button" class="btn sm" data-preset="collapse_map" title="Uniqueness vs Desired Ratio (Size: #Circles Desired)">Collapse Map</button>
-          <button type="button" class="btn sm" data-preset="main_3d_rocs" title="Optional 3D Cube: Desired Ratio (X) × ROCS Median (Y) × #Circles Desired (Z)">3D Cube (Optional)</button>
+          <button type="button" class="btn sm" data-preset="collapse_map" title="Uniqueness vs Desired Ratio (Size: #Butina Desired)">Collapse Map</button>
+          <button type="button" class="btn sm" data-preset="main_3d_rocs" title="Optional 3D Cube: Desired Ratio (X) × ROCS Median (Y) × #Butina Desired (Z)">3D Cube (Optional)</button>
         </div>
       </div>
       <div class="map-controls">
@@ -618,7 +622,7 @@
             <option value="rocs_weights">ROCS C:S · α/β</option>
             <option value="max_conformers">Max Conformers C</option>
             <option value="dissim">2D Dissim · β</option>
-            <option value="clean_true_hop_circles">Cont: #Clean Hop Circ@0.30</option>
+            <option value="clean_true_hop_butina">Cont: #Clean Hop Butina@0.30</option>
             <option value="clean_pct">Cont: Gate-1 Clean %</option>
             <option value="true_hop_pct">Cont: Class-B Hop %</option>
             <option value="common_rocs_mean">Cont: Common 3D ROCS</option>
@@ -629,10 +633,10 @@
         <label>Size:
           <select id="map-size-by">
             <option value="desired">Desired Ratio (stop)</option>
-            <option value="circles_desired">#Circles Desired (d=0.60)</option>
-            <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (Murcko)</option>
+            <option value="butina_desired">#Butina Desired (Tc≥0.40)</option>
+            <option value="scaffold_butina_desired">#Scaf-Butina@0.40 (Murcko)</option>
             <option value="rocs">ROCS Median</option>
-            <option value="clean_true_hop_circles">#Clean Hop Circ@0.30</option>
+            <option value="clean_true_hop_butina">#Clean Hop Butina@0.30</option>
             <option value="clean_pct">Gate-1 Clean %</option>
             <option value="common_rocs_mean">Common 3D ROCS</option>
             <option value="uniform">Uniform</option>
@@ -684,12 +688,12 @@
       <h2>🏆 Top Ranked Models</h2>
       <label style="font-size:12px;font-weight:650;display:inline-flex;align-items:center;gap:6px;">Rank by:
         <select id="rank-criterion">
-          <option value="circles_desired">#Circles Desired (d=0.60)</option>
-          <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (Murcko)</option>
+          <option value="butina_desired">#Butina Desired (Tc≥0.40)</option>
+          <option value="scaffold_butina_desired">#Scaf-Butina@0.40 (Murcko)</option>
           <option value="rocs_median">ROCS Median (stop)</option>
           <option value="rocs_gain">ROCS Improvement (Stop − Prior)</option>
           <option value="desired">Desired Ratio (stop)</option>
-          <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
+          <option value="clean_true_hop_butina">#Clean True-Hop Butina@0.30</option>
           <option value="common_rocs_mean">Common 3D ROCS (Top-10 Mean)</option>
           <option value="clean_pct">Gate-1 MedChem Clean %</option>
         </select>
@@ -703,13 +707,13 @@
     <div class="trends-bar">
       <label style="font-weight:700;font-size:12px;display:inline-flex;align-items:center;gap:6px;">Outcome Metric:
         <select id="trend-metric-select">
-          <option value="circles_desired">#Circles Desired (d=0.60)</option>
-          <option value="scaffold_circles_desired">#Scaffold-Circles@0.40 (Murcko)</option>
+          <option value="butina_desired">#Butina Desired (Tc≥0.40)</option>
+          <option value="scaffold_butina_desired">#Scaf-Butina@0.40 (Murcko)</option>
           <option value="rocs">ROCS Median (stop)</option>
           <option value="rocs_gain">ROCS Improvement (Stop − Prior)</option>
           <option value="desired">Stop Desired Ratio</option>
           <option value="unique">Stop Uniqueness Ratio</option>
-          <option value="clean_true_hop_circles">#Clean True-Hop Circles@0.30</option>
+          <option value="clean_true_hop_butina">#Clean True-Hop Butina@0.30</option>
           <option value="clean_pct">Gate-1 MedChem Clean %</option>
           <option value="true_hop_pct">Class-B True-Hop %</option>
           <option value="egcg_clone_pct">EGCG-Lineage Clone % (lower better)</option>
@@ -922,9 +926,9 @@ const RANK_CRITERIA = {
     get: r => STOP(r).desired_ratio,
     fmt: v => num(v, 3),
   },
-  clean_true_hop_circles: {
-    label: '#Clean True-Hop Circles@0.30',
-    get: r => MEDCHEM(r).clean_true_hop_circles,
+  clean_true_hop_butina: {
+    label: '#Clean True-Hop Butina@0.30',
+    get: r => MEDCHEM(r).clean_true_hop_butina,
     fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
   clean_meaningful_scaffolds: {
@@ -947,25 +951,25 @@ const RANK_CRITERIA = {
     get: r => MEDCHEM(r).wetlab_near_hits,
     fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
-  circles_desired: {
-    label: '#Circles Desired (d=0.60)',
-    get: r => STOPDIV(r).circles_desired,
+  butina_desired: {
+    label: '#Butina Desired (Tc≥0.40)',
+    get: r => STOPDIV(r).butina_desired,
     fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
-  circles_all: {
-    label: '#Circles All (d=0.60)',
-    get: r => STOPDIV(r).circles_all,
+  butina_all: {
+    label: '#Butina All (Tc≥0.40)',
+    get: r => STOPDIV(r).butina_all,
     fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
-  circles_unfolded_desired: {
-    label: '#Circles Unf@0.30 (20-shuf)',
-    get: r => STOPDIV(r).circles_unfolded_desired,
-    fmt: v => v == null ? '—' : Number(v).toFixed(1),
+  butina_unfolded_desired: {
+    label: '#Butina Unf@0.30',
+    get: r => STOPDIV(r).butina_unfolded_desired,
+    fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
-  scaffold_circles_desired: {
-    label: '#Scaffold-Circles@0.40 (20-shuf)',
-    get: r => STOPDIV(r).scaffold_circles_desired,
-    fmt: v => v == null ? '—' : Number(v).toFixed(1),
+  scaffold_butina_desired: {
+    label: '#Scaf-Butina@0.40',
+    get: r => STOPDIV(r).scaffold_butina_desired,
+    fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
   edy: {
     label: 'EDY (Desired × Eff. Scaffolds)',
@@ -1240,7 +1244,7 @@ const state = {
   searchQuery: '',
   // Default to all full-scale judged runs (clean, concentrated, collapsed, unlearned — excludes pilot & incomplete)
   verdictsOn: new Set(['clean', 'concentrated', 'collapsed', 'unlearned']),
-  rankCriterion: 'circles_desired',
+  rankCriterion: 'butina_desired',
   top5ByCriterion: {},
   highlightGrayLow: false,
   highlightBlackAnchor: true,
@@ -1251,11 +1255,11 @@ const state = {
   onlyPhase2: false,
   dissimSlice: '',
   paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' },
-  tableKey: 'clean_true_hop_circles', tableDesc: true,
-  // 2D / 3D Explorer state (defaults to 2D #Circles Desired × ROCS Median; 3D Cube optional)
+  tableKey: 'clean_true_hop_butina', tableDesc: true,
+  // 2D / 3D Explorer state (defaults to 2D #Butina Desired × ROCS Median; 3D Cube optional)
   explorerMode: '2d',
   activeMapPreset: 'tradeoff_2d_rocs_circ',
-  mapX: 'circles_desired', mapY: 'rocs', mapZ: 'desired',
+  mapX: 'butina_desired', mapY: 'rocs', mapZ: 'desired',
   mapColor: 'reward',
   mapShape: 'family',
   mapSize: 'desired',
@@ -1269,7 +1273,7 @@ const state = {
   mapPinA: null, mapPinB: null,
   rotYaw: -0.68, rotPitch: 0.44, zoom3d: 1.0, show3dStems: true,
   // Hyperparameter Trends state
-  trendMetric: 'circles_desired',
+  trendMetric: 'butina_desired',
   trendIncludeAll: true,
   trendSelectedFactor: 'epsilon',
   trendHmRow: 'reward',
@@ -1295,6 +1299,8 @@ function passesGlobalFilters(r, { ignoreFamily = false, ignoreVerdict = false } 
   if (rws === 'cs:1.4:0.6' && _csRatio(r) !== '1.4:0.6') return false;
   if (rws === 'ca:0.7' && Number((r.axes || {}).rocs_color_alpha ?? 1) !== 0.7) return false;
   if (rws === 'ca:0.5' && Number((r.axes || {}).rocs_color_alpha ?? 1) !== 0.5) return false;
+  if (rws === 'ca:0.3' && Number((r.axes || {}).rocs_color_alpha ?? 1) !== 0.3) return false;
+  if (rws === 'ca:0.2' && Number((r.axes || {}).rocs_color_alpha ?? 1) !== 0.2) return false;
   const ds = state.dissimSlice || (state.onlyPhase2 ? 'phase2' : '');
   if (ds === 'any_dissim' && !_hasDissim(r)) return false;
   if (ds === 'murcko_ecfp4' && (r.axes || {}).dissim_fp !== 'murcko_ecfp4') return false;
@@ -1624,7 +1630,7 @@ function _treeStats(runs) {
   const desVals = judged.map(r => STOP(r).desired_ratio).filter(v => v != null);
   const edyVals = judged.map(r => EDY(r)).filter(v => v != null);
   const scafVals = judged.map(r => STOPDIV(r).effective_scaffolds).filter(v => v != null);
-  const circVals = judged.map(r => STOPDIV(r).circles_desired).filter(v => v != null);
+  const butinaVals = judged.map(r => STOPDIV(r).butina_desired).filter(v => v != null);
   const medals = runs.map(r => r.rank).filter(Boolean).sort((a, b) => a - b);
   return {
     runsCount: runs.length,
@@ -1636,7 +1642,7 @@ function _treeStats(runs) {
     medDesired: _median(desVals),
     medEDY: _median(edyVals),
     medEffScaf: _median(scafVals),
-    medCircles: _median(circVals),
+    medButina: _median(butinaVals),
     bestCrit: scores.length ? Math.max(...scores) : -Infinity,
     medals,
     hasSearchMatch: runs.some(matchSearch),
@@ -1873,7 +1879,7 @@ function drawNode(container, node, neighborMap) {
         <span style="width:8px;height:8px;border-radius:50%;background:${VCOLOR[r.verdict] || '#94a3b8'};flex-shrink:0;"></span>
         <span class="compact-name" title="${esc(r.run_id)}">${esc(r.label)}</span>
         ${anchorBadge}${medal}${star}
-        <span class="compact-vals">D:${num(s.desired_ratio)} C:${eff(div.circles_desired)}</span>`;
+        <span class="compact-vals">D:${num(s.desired_ratio)} B:${eff(div.butina_desired)}</span>`;
     } else {
       const grayNote = isGrayLow
         ? `<span class="gray-low-tag" title="1 change (${esc(r.beatenByOne.axis)}→${esc(r.beatenByOne.toVal)}) improves criterion by +${num(r.beatenByOne.delta, 3)}">↑1-step</span>`
@@ -1894,7 +1900,7 @@ function drawNode(container, node, neighborMap) {
         <div class="run-metrics">
           <div class="rm"><span>desired</span><b>${num(s.desired_ratio)}</b></div>
           <div class="rm"><span>unique</span><b class="${uniqCls}">${num(uniq)}</b></div>
-          <div class="rm"><span>#circ des</span><b>${eff(div.circles_desired)}</b></div>
+          <div class="rm"><span>#butina des</span><b>${eff(div.butina_desired)}</b></div>
           <div class="rm"><span>EDY</span><b>${num(EDY(r), 3)}</b></div>
         </div>`;
     }
@@ -1939,7 +1945,7 @@ function drawNode(container, node, neighborMap) {
       <div class="node-kpis">
         <span>n=<b>${node.runsCount}</b></span>
         <span>Des <b>${num(node.medDesired, 2)}</b></span>
-        <span>#C <b>${node.medCircles != null ? Math.round(node.medCircles).toLocaleString() : '—'}</b></span>
+        <span>#B <b>${node.medButina != null ? Math.round(node.medButina).toLocaleString() : '—'}</b></span>
       </div>${bar}`;
     el.addEventListener('mouseenter', () => updateBreadcrumb(node.trail, null, neighborMap));
     if (node.factorId !== 'root') {
@@ -1968,10 +1974,10 @@ function matchSearch(r) {
 
 // ----------------------------------------------------------------------------- COLLAPSE MAP VIEW
 const PARAM_ORDERS = {
-  epsilon: [0, 0.02, 0.05, 0.1, 0.2],
+  epsilon: [0, 0.02, 0.05, 0.1, 0.15, 0.2],
   scheme: ['PRCD', 'WS', 'HARR', 'PRTD'],
-  max_conformers: [10, 20, 30],
-  reference_conformers: [1, 4],
+  max_conformers: [5, 10, 20, 30, 40],
+  reference_conformers: [1, 4, 8, 10, 15, 16],
   minimize: ['false', 'true'],
   include_qed: ['false', 'true'],
   color_ff: ['default', 'fdef', 'oe_mills_dean'],
@@ -2062,25 +2068,25 @@ const MAP_FIELDS = {
     dir: 'none', includeZero: false, prec: 1,
   },
   // Chemical Diversity & Novelty
-  circles_desired: {
-    group: 'Chemical Diversity & Novelty', label: '#Circles Desired (d=0.60, Tc<0.40)', short: '#circ.des',
-    get: r => STOPDIV(r).circles_desired, priorGet: r => PRIORDIV(r).circles_desired,
+  butina_desired: {
+    group: 'Chemical Diversity & Novelty', label: '#Butina Desired (Tc≥0.40)', short: '#but.des',
+    get: r => STOPDIV(r).butina_desired, priorGet: r => PRIORDIV(r).butina_desired,
     dir: 'max', includeZero: true, prec: 0,
   },
-  circles_all: {
-    group: 'Chemical Diversity & Novelty', label: '#Circles All (d=0.60, Tc<0.40)', short: '#circ.all',
-    get: r => STOPDIV(r).circles_all, priorGet: r => PRIORDIV(r).circles_all,
+  butina_all: {
+    group: 'Chemical Diversity & Novelty', label: '#Butina All (Tc≥0.40)', short: '#but.all',
+    get: r => STOPDIV(r).butina_all, priorGet: r => PRIORDIV(r).butina_all,
     dir: 'max', includeZero: true, prec: 0,
   },
-  circles_unfolded_desired: {
-    group: 'Chemical Diversity & Novelty', label: '#Circles Unf@0.30 Desired (20-shuf)', short: '#unf@0.30',
-    get: r => STOPDIV(r).circles_unfolded_desired, priorGet: r => PRIORDIV(r).circles_unfolded_desired,
-    dir: 'max', includeZero: true, prec: 1, hideInDropdown: true,
+  butina_unfolded_desired: {
+    group: 'Chemical Diversity & Novelty', label: '#Butina Unf@0.30 Desired', short: '#unf@0.30',
+    get: r => STOPDIV(r).butina_unfolded_desired, priorGet: r => PRIORDIV(r).butina_unfolded_desired,
+    dir: 'max', includeZero: true, prec: 0, hideInDropdown: true,
   },
-  scaffold_circles_desired: {
-    group: 'Chemical Diversity & Novelty', label: '#Scaffold-Circles@0.40 Desired (20-shuf)', short: '#scaf@0.40',
-    get: r => STOPDIV(r).scaffold_circles_desired, priorGet: r => PRIORDIV(r).scaffold_circles_desired,
-    dir: 'max', includeZero: true, prec: 1,
+  scaffold_butina_desired: {
+    group: 'Chemical Diversity & Novelty', label: '#Scaf-Butina@0.40 Desired', short: '#scaf@0.40',
+    get: r => STOPDIV(r).scaffold_butina_desired, priorGet: r => PRIORDIV(r).scaffold_butina_desired,
+    dir: 'max', includeZero: true, prec: 0,
   },
   eff: {
     group: 'Chemical Diversity & Novelty', label: 'Effective Scaffolds (log scale)', short: 'eff.scaf',
@@ -2147,9 +2153,9 @@ const MAP_FIELDS = {
     get: r => CROSS(r).prior_echo_rate, fixed: [0, 1], dir: 'min', prec: 3, hideInDropdown: true,
   },
   // MedChem Quality, Scaffold Hopping & Common 3D Ruler
-  clean_true_hop_circles: {
-    group: 'MedChem, Hopping & Common 3D', label: '#Clean True-Hop Circles@0.30', short: '#cleanHop',
-    get: r => MEDCHEM(r).clean_true_hop_circles, dir: 'max', includeZero: true, prec: 0,
+  clean_true_hop_butina: {
+    group: 'MedChem, Hopping & Common 3D', label: '#Clean True-Hop Butina@0.30', short: '#cleanHop',
+    get: r => MEDCHEM(r).clean_true_hop_butina, dir: 'max', includeZero: true, prec: 0,
   },
   clean_meaningful_scaffolds: {
     group: 'MedChem, Hopping & Common 3D', label: '#Clean Meaningful Scaffolds (≥2 rings)', short: '#meanScaf',
@@ -2262,7 +2268,7 @@ const MAP_FIELDS = {
   },
   p_rocs_color_alpha: {
     group: 'Configuration Parameters', label: 'Param: ROCS Colour Tversky α', short: 'Cα',
-    get: r => String(Number((r.axes || {}).rocs_color_alpha ?? 1)), discrete: ['0.5', '0.7', '1'], dir: 'none',
+    get: r => String(Number((r.axes || {}).rocs_color_alpha ?? 1)), discrete: ['0.2', '0.3', '0.5', '0.7', '1'], dir: 'none',
     fmtCat: v => `Cα=${v}`,
   },
   p_rocs_weights: {
@@ -2285,123 +2291,123 @@ function populateMapAxisSelect(sel) {
 
 const MAP_PRESETS = {
   act1_3d_des_uniq_circ: {
-    mode: '3d', x: 'desired', y: 'unique', z: 'circles_desired',
+    mode: '3d', x: 'desired', y: 'unique', z: 'butina_desired',
     color: 'include_qed', shape: 'family', size: 'rocs', pair: 'none', refs: true, grayDom: false,
-    desc: 'Act 1 (3D Big Picture): Desired (X) × Uniqueness (Y) × #Circles Desired (Z), colored by Family (+QED vs SA+ROCS)',
+    desc: 'Act 1 (3D Big Picture): Desired (X) × Uniqueness (Y) × #Butina Desired (Z), colored by Family (+QED vs SA+ROCS)',
   },
   act1_2d_rocs_qed: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'include_qed', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Act 1 (2D): #Circles Desired vs ROCS Median, colored by Family (+QED vs SA+ROCS)',
+    desc: 'Act 1 (2D): #Butina Desired vs ROCS Median, colored by Family (+QED vs SA+ROCS)',
   },
   act2_3d_epsilon: {
-    mode: '3d', x: 'desired', y: 'rocs', z: 'circles_desired',
+    mode: '3d', x: 'desired', y: 'rocs', z: 'butina_desired',
     color: 'epsilon', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Act 2 (3D ε Ridge): Desired (X) × ROCS (Y) × #Circles (Z), colored by Exploration ε',
+    desc: 'Act 2 (3D ε Ridge): Desired (X) × ROCS (Y) × #Butina (Z), colored by Exploration ε',
   },
   act2_2d_reward: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'reward', shape: 'minimize', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Act 2 (2D Reward): #Circles Desired vs ROCS Median, colored by Reward Scheme (WS / PRCD / PRTD)',
+    desc: 'Act 2 (2D Reward): #Butina Desired vs ROCS Median, colored by Reward Scheme (WS / PRCD / PRTD)',
   },
   act2_2d_k_refs: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'geometry', shape: 'scheme', size: 'desired', pair: 'reference_conformers', refs: true, grayDom: false,
-    desc: 'Act 2 (2D K=1 → K=4): #Circles vs ROCS with matched K=1 → K=4 arrows',
+    desc: 'Act 2 (2D K sweep): #Butina vs ROCS with matched K arrows',
   },
   act2_2d_c_budget: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'max_conformers', shape: 'minimize', size: 'desired', pair: 'max_conformers', refs: true, grayDom: false,
-    desc: 'Act 2 (2D Conformer Budget): #Circles vs ROCS with matched C10 → C20 → C30 arrows',
+    desc: 'Act 2 (2D Conformer Budget): #Butina vs ROCS with matched C budget arrows',
   },
   act2_2d_color_ff: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'color_ff', shape: 'minimize', size: 'desired', pair: 'color_ff', refs: true, grayDom: false,
-    desc: 'Act 2 (2D Colour FF): #Circles vs ROCS comparing default, fdef, and oe_mills_dean',
+    desc: 'Act 2 (2D Colour FF): #Butina vs ROCS comparing default, fdef, and oe_mills_dean',
   },
   act3_2d_tversky_rocs: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'rocs_weights', shape: 'scheme', size: 'desired', pair: 'none', refs: true, grayDom: false,
     desc: 'Act 3 (2D Weights Contrast): ROCS C:S & Tversky α/β runs highlighted against faded 1:1 TanimotoCombo baselines',
   },
   act3_2d_tversky_3d: {
-    mode: '2d', x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_circles',
-    color: 'rocs_weights', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true, grayDom: false,
+    mode: '2d', x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_butina',
+    color: 'rocs_weights', shape: 'scheme', size: 'clean_true_hop_butina', pair: 'none', refs: true, grayDom: false,
     desc: 'Act 3 (2D Fair Ruler): Native vs Common Physical 3D ROCS — C:S & Tversky α/β vs 1:1 TanimotoCombo',
   },
   act4_2d_egcg_escape: {
-    mode: '2d', x: 'egcg_clone_pct', y: 'true_hop_pct', z: 'clean_true_hop_circles',
-    color: 'dissim', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true, grayDom: false, hiDissim: true,
+    mode: '2d', x: 'egcg_clone_pct', y: 'true_hop_pct', z: 'clean_true_hop_butina',
+    color: 'dissim', shape: 'scheme', size: 'clean_true_hop_butina', pair: 'none', refs: true, grayDom: false, hiDissim: true,
     desc: 'Act 4 (2D EGCG Escape): EGCG-Close % (lower better) vs Class-B True-Hop % (higher better), colored by 2D Dissim · β',
   },
   tradeoff_2d_des_circ: {
-    mode: '2d', x: 'circles_desired', y: 'desired', z: 'rocs',
+    mode: '2d', x: 'butina_desired', y: 'desired', z: 'rocs',
     color: 'reward', shape: 'family', size: 'rocs', pair: 'none', refs: true, grayDom: false,
-    desc: '2D trade-off: #Circles Desired (d=0.60) vs Desired Ratio (size = ROCS, ● SA+ROCS · ◆ +QED)',
+    desc: '2D trade-off: #Butina Desired (Tc≥0.40) vs Desired Ratio (size = ROCS, ● SA+ROCS · ◆ +QED)',
   },
   tradeoff_2d_rocs_circ: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: '2D trade-off: #Circles Desired (d=0.60) vs ROCS Median (size = Desired Ratio, ● SA+ROCS · ◆ +QED)',
+    desc: '2D trade-off: #Butina Desired (Tc≥0.40) vs ROCS Median (size = Desired Ratio, ● SA+ROCS · ◆ +QED)',
   },
   tradeoff_2d_gain_circ: {
-    mode: '2d', x: 'circles_desired', y: 'rocs_gain', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs_gain', z: 'desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: '2D gain trade-off: #Circles Desired vs ROCS Improvement (Stop − Prior)',
+    desc: '2D gain trade-off: #Butina Desired vs ROCS Improvement (Stop − Prior)',
   },
   tradeoff_2d_gray: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: true,
-    desc: 'Gray 2D Pareto focus: non-Pareto runs faded to neutral gray so Pareto ★ winners pop (#Circles × ROCS)',
+    desc: 'Gray 2D Pareto focus: non-Pareto runs faded to neutral gray so Pareto ★ winners pop (#Butina × ROCS)',
   },
   tradeoff_2d_des_gray: {
-    mode: '2d', x: 'circles_desired', y: 'desired', z: 'rocs',
+    mode: '2d', x: 'butina_desired', y: 'desired', z: 'rocs',
     color: 'reward', shape: 'family', size: 'rocs', pair: 'none', refs: true, grayDom: true,
-    desc: 'Gray 2D Pareto focus: non-Pareto runs faded to neutral gray (#Circles × Desired Ratio)',
+    desc: 'Gray 2D Pareto focus: non-Pareto runs faded to neutral gray (#Butina × Desired Ratio)',
   },
   dissim_2d_focus: {
-    mode: '2d', x: 'circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'butina_desired', y: 'rocs', z: 'desired',
     color: 'dissim', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false, hiDissim: true,
     desc: 'All runs colored & halo-highlighted by new 2D dissimilarity reward (murcko_ecfp4, rdkfp, β=0.2)',
   },
   tradeoff_2d_scaf: {
-    mode: '2d', x: 'scaffold_circles_desired', y: 'rocs', z: 'desired',
+    mode: '2d', x: 'scaffold_butina_desired', y: 'rocs', z: 'desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Murcko ring-core 2D trade-off: #Scaffold-Circles@0.40 vs ROCS Median',
+    desc: 'Murcko ring-core 2D trade-off: #Scaf-Butina@0.40 vs ROCS Median',
   },
   hop_quality_2d: {
-    mode: '2d', x: 'clean_true_hop_circles', y: 'true_hop_rocs_max', z: 'clean_pct',
+    mode: '2d', x: 'clean_true_hop_butina', y: 'true_hop_rocs_max', z: 'clean_pct',
     color: 'reward', shape: 'family', size: 'clean_pct', pair: 'none', refs: true, grayDom: false,
-    desc: '2D Clean Class-B true-hop circles vs peak true-hop ROCS (size = Gate-1 Clean %)',
+    desc: '2D Clean Class-B true-hop Taylor-Butina clusters vs peak true-hop ROCS (size = Gate-1 Clean %)',
   },
   main_3d_rocs: {
-    mode: '3d', x: 'desired', y: 'rocs', z: 'circles_desired',
+    mode: '3d', x: 'desired', y: 'rocs', z: 'butina_desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Optional 3D Cube: Desired Ratio (X) × ROCS Median (Y) × #Circles Desired (Z)',
+    desc: 'Optional 3D Cube: Desired Ratio (X) × ROCS Median (Y) × #Butina Desired (Z)',
   },
   main_3d_rocs_gain: {
-    mode: '3d', x: 'desired', y: 'rocs_gain', z: 'circles_desired',
+    mode: '3d', x: 'desired', y: 'rocs_gain', z: 'butina_desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Optional 3D Cube: Desired Ratio (X) × ΔROCS Improvement (Y) × #Circles Desired (Z)',
+    desc: 'Optional 3D Cube: Desired Ratio (X) × ΔROCS Improvement (Y) × #Butina Desired (Z)',
   },
   main_3d_scaf: {
-    mode: '3d', x: 'desired', y: 'rocs', z: 'scaffold_circles_desired',
+    mode: '3d', x: 'desired', y: 'rocs', z: 'scaffold_butina_desired',
     color: 'reward', shape: 'family', size: 'desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Optional 3D Cube: Desired Ratio (X) × ROCS Median (Y) × #Scaffold-Circles@0.40 (Z)',
+    desc: 'Optional 3D Cube: Desired Ratio (X) × ROCS Median (Y) × #Scaf-Butina@0.40 (Z)',
   },
   hop_quality: {
-    mode: '3d', x: 'clean_pct', y: 'true_hop_rocs_max', z: 'clean_true_hop_circles',
+    mode: '3d', x: 'clean_pct', y: 'true_hop_rocs_max', z: 'clean_true_hop_butina',
     color: 'reward', shape: 'minimize', size: 'clean_pct', pair: 'none', refs: true, grayDom: false,
-    desc: '3D True-Hop Pareto: Gate-1 Clean % (X) × Peak Hop ROCS (Y) × #Clean Hop Circles (Z)',
+    desc: '3D True-Hop Pareto: Gate-1 Clean % (X) × Peak Hop ROCS (Y) × #Clean Hop Butina (Z)',
   },
   common_vs_native: {
-    mode: '2d', x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_circles',
-    color: 'geometry', shape: 'scheme', size: 'clean_true_hop_circles', pair: 'none', refs: true, grayDom: false,
+    mode: '2d', x: 'native_rocs_mean', y: 'common_rocs_mean', z: 'clean_true_hop_butina',
+    color: 'geometry', shape: 'scheme', size: 'clean_true_hop_butina', pair: 'none', refs: true, grayDom: false,
     desc: 'Native scoring-function ROCS vs Common Physical 3D Ruler (below y=x = inflated)',
   },
   clean_vs_yield: {
     mode: '2d', x: 'desired', y: 'clean_pct', z: 'clean_meaningful_scaffolds',
-    color: 'include_qed', shape: 'family', size: 'clean_true_hop_circles', pair: 'none', refs: true, grayDom: false,
+    color: 'include_qed', shape: 'family', size: 'clean_true_hop_butina', pair: 'none', refs: true, grayDom: false,
     desc: 'Stop desired yield vs Gate-1 MedChem clean % (+QED vs SA+ROCS)',
   },
   clones_vs_hops: {
@@ -2410,9 +2416,9 @@ const MAP_PRESETS = {
     desc: 'EGCG-lineage clone % (lower better) vs Class-B true-hop % (higher better)',
   },
   collapse_map: {
-    mode: '2d', x: 'unique', y: 'desired', z: 'circles_desired',
-    color: 'verdict', shape: 'family', size: 'circles_desired', pair: 'none', refs: true, grayDom: false,
-    desc: 'Mode-collapse landscape: stop uniqueness vs desired ratio (size = #Circles Desired)',
+    mode: '2d', x: 'unique', y: 'desired', z: 'butina_desired',
+    color: 'verdict', shape: 'family', size: 'butina_desired', pair: 'none', refs: true, grayDom: false,
+    desc: 'Mode-collapse landscape: stop uniqueness vs desired ratio (size = #Butina Desired)',
   },
 };
 
@@ -2469,10 +2475,10 @@ function renderMap() {
     btn.onclick = () => {
       const prevMode = state.explorerMode;
       const nextMode = btn.dataset.emode;
-      const circleAxes = new Set(['circles_desired', 'scaffold_circles_desired', 'circles_all', 'clean_true_hop_circles']);
-      if (prevMode === '2d' && nextMode === '3d' && circleAxes.has(state.mapX) && !circleAxes.has(state.mapZ)) {
+      const butinaAxes = new Set(['butina_desired', 'scaffold_butina_desired', 'butina_all', 'clean_true_hop_butina']);
+      if (prevMode === '2d' && nextMode === '3d' && butinaAxes.has(state.mapX) && !butinaAxes.has(state.mapZ)) {
         [state.mapX, state.mapZ] = [state.mapZ, state.mapX];
-      } else if (prevMode === '3d' && nextMode === '2d' && circleAxes.has(state.mapZ) && !circleAxes.has(state.mapX)) {
+      } else if (prevMode === '3d' && nextMode === '2d' && butinaAxes.has(state.mapZ) && !butinaAxes.has(state.mapX)) {
         [state.mapX, state.mapZ] = [state.mapZ, state.mapX];
       }
       state.explorerMode = nextMode;
@@ -2650,7 +2656,7 @@ function _tooltipHtml(r) {
       <span>desired: <b>${num(s.desired_ratio, 3)}</b></span>
       <span>unique: <b>${num(s.unique_ratio, 3)}</b></span>
       <span>clean / hop: <b>${mc.clean_pct != null ? num(mc.clean_pct, 1) + '%' : '—'}</b> / <b>${mc.true_hop_pct != null ? num(mc.true_hop_pct, 1) + '%' : '—'}</b></span>
-      <span>#cleanHop / scaf: <b>${mc.clean_true_hop_circles ?? '—'}</b> / ${mc.clean_meaningful_scaffolds ?? '—'}</span>
+      <span>#cleanHop / scaf: <b>${mc.clean_true_hop_butina ?? '—'}</b> / ${mc.clean_meaningful_scaffolds ?? '—'}</span>
       <span>ROCS med: <b>${num(s.rocs_median, 3)}</b> <small>(prior ${num(p.rocs_median, 3)})</small></span>
       <span>${c3.common_rocs_mean != null ? `3D ruler: <b>${num(c3.common_rocs_mean, 3)}</b> <small>(${c3.rocs_inflation_gap >= 0 ? '+' : ''}${num(c3.rocs_inflation_gap, 3)})</small>` : `ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b>`}</span>
       <span>EDY: <b>${num(EDY(r), 4)}</b></span>
@@ -2757,20 +2763,20 @@ function drawScatter() {
     include_qed: { false: '#2563eb', true: '#f59e0b' },
     color_ff: { default: '#64748b', fdef: '#16a34a', oe_mills_dean: '#9333ea' },
     cs_ratio: { '1:1': '#cbd5e1', '1.2:0.8': '#2563eb', '1.4:0.6': '#ec4899' },
-    rocs_color_alpha: { '1': '#cbd5e1', '0.7': '#0ea5e9', '0.5': '#f59e0b' },
+    rocs_color_alpha: { '1': '#cbd5e1', '0.7': '#0ea5e9', '0.5': '#f59e0b', '0.3': '#ea580c', '0.2': '#dc2626' },
     rocs_weights: {
       '1:1 · Tanimoto': '#cbd5e1',
       'CS 1:1 · C(0.7,1)': '#0ea5e9', 'CS 1:1 · C(0.5,1)': '#0284c7',
       'CS 1.2:0.8': '#2563eb', 'CS 1.2:0.8 · C(0.7,1)': '#10b981', 'CS 1.2:0.8 · C(0.5,1)': '#059669',
       'CS 1.4:0.6': '#9333ea', 'CS 1.4:0.6 · C(0.7,1)': '#ec4899', 'CS 1.4:0.6 · C(0.5,1)': '#e11d48',
     },
-    max_conformers: { '10': '#0ea5e9', '20': '#8b5cf6', '30': '#e11d48' },
+    max_conformers: { '5': '#06b6d4', '10': '#0ea5e9', '20': '#8b5cf6', '30': '#ec4899', '40': '#e11d48' },
     alignment_shape_weight: { '0.1': '#0ea5e9', '0.2': '#10b981', '0.3': '#f59e0b', '0.5': '#6366f1' },
-    geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626' },
+    geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626', 'K8 · raw': '#10b981', 'K16 · raw': '#7c3aed' },
     dissim: { off: '#cbd5e1', 'β=0.2': '#f59e0b', murcko_ecfp4: '#0d9488', 'murcko_ecfp4 · β=0.2': '#ea580c', rdkfp: '#7c3aed', 'rdkfp · β=0.2': '#dc2626' },
   };
   const contGetters = {
-    clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
+    clean_true_hop_butina: r => MEDCHEM(r).clean_true_hop_butina,
     clean_meaningful_scaffolds: r => MEDCHEM(r).clean_meaningful_scaffolds,
     clean_pct: r => MEDCHEM(r).clean_pct,
     true_hop_pct: r => MEDCHEM(r).true_hop_pct,
@@ -2779,9 +2785,9 @@ function drawScatter() {
     rocs_inflation_gap: r => COMMON3D(r).rocs_inflation_gap,
     wetlab_near_hits: r => MEDCHEM(r).wetlab_near_hits,
     edy: EDY,
-    circles_desired: r => STOPDIV(r).circles_desired,
-    circles_unfolded_desired: r => STOPDIV(r).circles_unfolded_desired,
-    scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
+    butina_desired: r => STOPDIV(r).butina_desired,
+    butina_unfolded_desired: r => STOPDIV(r).butina_unfolded_desired,
+    scaffold_butina_desired: r => STOPDIV(r).scaffold_butina_desired,
     rocs: r => STOP(r).rocs_median,
     rocs_gain: ROCS_GAIN,
     desired: r => STOP(r).desired_ratio,
@@ -2828,16 +2834,16 @@ function drawScatter() {
     return 'circle';
   };
   const sizeGetters = {
-    clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
+    clean_true_hop_butina: r => MEDCHEM(r).clean_true_hop_butina,
     clean_meaningful_scaffolds: r => MEDCHEM(r).clean_meaningful_scaffolds,
     clean_pct: r => MEDCHEM(r).clean_pct,
     true_hop_pct: r => MEDCHEM(r).true_hop_pct,
     common_rocs_mean: r => COMMON3D(r).common_rocs_mean,
     wetlab_near_hits: r => MEDCHEM(r).wetlab_near_hits,
     edy: EDY,
-    circles_desired: r => STOPDIV(r).circles_desired,
-    circles_unfolded_desired: r => STOPDIV(r).circles_unfolded_desired,
-    scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
+    butina_desired: r => STOPDIV(r).butina_desired,
+    butina_unfolded_desired: r => STOPDIV(r).butina_unfolded_desired,
+    scaffold_butina_desired: r => STOPDIV(r).scaffold_butina_desired,
     rocs: r => STOP(r).rocs_median,
     desired: r => STOP(r).desired_ratio,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,
@@ -3127,7 +3133,7 @@ function drawScatter() {
           <span>desired: <b>${num(s.desired_ratio, 3)}</b></span>
           <span>unique: <b>${num(s.unique_ratio, 3)}</b></span>
           <span>clean / hop: <b>${mc.clean_pct != null ? num(mc.clean_pct, 1) + '%' : '—'}</b> / <b>${mc.true_hop_pct != null ? num(mc.true_hop_pct, 1) + '%' : '—'}</b></span>
-          <span>#cleanHop / scaf: <b>${mc.clean_true_hop_circles ?? '—'}</b> / ${mc.clean_meaningful_scaffolds ?? '—'}</span>
+          <span>#cleanHop / scaf: <b>${mc.clean_true_hop_butina ?? '—'}</b> / ${mc.clean_meaningful_scaffolds ?? '—'}</span>
           <span>ROCS med: <b>${num(s.rocs_median, 3)}</b> <small>(prior ${num(p.rocs_median, 3)})</small></span>
           <span>${c3.common_rocs_mean != null ? `3D ruler: <b>${num(c3.common_rocs_mean, 3)}</b> <small>(${c3.rocs_inflation_gap >= 0 ? '+' : ''}${num(c3.rocs_inflation_gap, 3)})</small>` : `ΔROCS: <b>${rg != null ? ((rg >= 0 ? '+' : '') + num(rg, 3)) : '—'}</b>`}</span>
           <span>EDY: <b>${num(EDY(r), 4)}</b></span>
@@ -3251,19 +3257,19 @@ function _resolveExplorerColorAndSize(validRuns) {
     include_qed: { false: '#2563eb', true: '#f59e0b' },
     color_ff: { default: '#64748b', fdef: '#16a34a', oe_mills_dean: '#9333ea' },
     cs_ratio: { '1:1': '#cbd5e1', '1.2:0.8': '#2563eb', '1.4:0.6': '#ec4899' },
-    rocs_color_alpha: { '1': '#cbd5e1', '0.7': '#0ea5e9', '0.5': '#f59e0b' },
+    rocs_color_alpha: { '1': '#cbd5e1', '0.7': '#0ea5e9', '0.5': '#f59e0b', '0.3': '#ea580c', '0.2': '#dc2626' },
     rocs_weights: {
       '1:1 · Tanimoto': '#cbd5e1',
       'CS 1:1 · C(0.7,1)': '#0ea5e9', 'CS 1:1 · C(0.5,1)': '#0284c7',
       'CS 1.2:0.8': '#2563eb', 'CS 1.2:0.8 · C(0.7,1)': '#10b981', 'CS 1.2:0.8 · C(0.5,1)': '#059669',
       'CS 1.4:0.6': '#9333ea', 'CS 1.4:0.6 · C(0.7,1)': '#ec4899', 'CS 1.4:0.6 · C(0.5,1)': '#e11d48',
     },
-    max_conformers: { '10': '#0ea5e9', '20': '#8b5cf6', '30': '#e11d48' },
-    geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626' },
+    max_conformers: { '5': '#06b6d4', '10': '#0ea5e9', '20': '#8b5cf6', '30': '#ec4899', '40': '#e11d48' },
+    geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626', 'K8 · raw': '#10b981', 'K16 · raw': '#7c3aed' },
     dissim: { off: '#cbd5e1', 'β=0.2': '#f59e0b', murcko_ecfp4: '#0d9488', 'murcko_ecfp4 · β=0.2': '#ea580c', rdkfp: '#7c3aed', 'rdkfp · β=0.2': '#dc2626' },
   };
   const contGetters = {
-    clean_true_hop_circles: r => MEDCHEM(r).clean_true_hop_circles,
+    clean_true_hop_butina: r => MEDCHEM(r).clean_true_hop_butina,
     clean_meaningful_scaffolds: r => MEDCHEM(r).clean_meaningful_scaffolds,
     clean_pct: r => MEDCHEM(r).clean_pct,
     true_hop_pct: r => MEDCHEM(r).true_hop_pct,
@@ -3272,8 +3278,8 @@ function _resolveExplorerColorAndSize(validRuns) {
     rocs_inflation_gap: r => COMMON3D(r).rocs_inflation_gap,
     wetlab_near_hits: r => MEDCHEM(r).wetlab_near_hits,
     desired: r => STOP(r).desired_ratio,
-    circles_desired: r => STOPDIV(r).circles_desired,
-    scaffold_circles_desired: r => STOPDIV(r).scaffold_circles_desired,
+    butina_desired: r => STOPDIV(r).butina_desired,
+    scaffold_butina_desired: r => STOPDIV(r).scaffold_butina_desired,
     edy: EDY,
     rocs: r => STOP(r).rocs_median,
     rocs_gain: ROCS_GAIN,
@@ -3322,7 +3328,7 @@ function drawScatter3D() {
   const canvas = $('scatter-3d-canvas');
   if (!canvas) return;
   const runs = DATA.runs.filter(r => passesGlobalFilters(r));
-  const specX = MAP_FIELDS[state.mapX] || MAP_FIELDS.clean_true_hop_circles;
+  const specX = MAP_FIELDS[state.mapX] || MAP_FIELDS.clean_true_hop_butina;
   const specY = MAP_FIELDS[state.mapY] || MAP_FIELDS.true_hop_rocs_max;
   const specZ = MAP_FIELDS[state.mapZ] || MAP_FIELDS.clean_pct;
 
@@ -3664,7 +3670,7 @@ function drawScatter3D() {
 
 // ----------------------------------------------------------------------------- BEST MODELS SHORTLIST
 function renderBestModelsShortlist() {
-  const crit = RANK_CRITERIA[state.rankCriterion] || RANK_CRITERIA.clean_true_hop_circles;
+  const crit = RANK_CRITERIA[state.rankCriterion] || RANK_CRITERIA.clean_true_hop_butina;
   const grid = $('best-models-grid');
   if (!grid) return;
   const eligible = DATA.runs
@@ -3701,7 +3707,7 @@ function renderBestModelsShortlist() {
       <div class="m-cfg">${esc(r.factors.reward)} · ε=${esc(r.factors.epsilon)} · ${esc(r.factors.geometry)} · ${esc(r.factors.budget)} · ${esc(r.factors.color)}${_isTverskyRun(r) ? ' · ' + esc(_rocsWeightsTag(r)) : ''}${r.factors.dissim && r.factors.dissim !== 'off' ? ' · ' + esc(r.factors.dissim) : ''}</div>
       <div class="m-kpis">
         <div class="m-kpi"><span>${esc(crit.label.split(' ')[0])}</span><b>${esc(crit.fmt(score))}</b></div>
-        <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_circles ?? '—'}</b></div>
+        <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_butina ?? '—'}</b></div>
         <div class="m-kpi"><span>Gate-1 / B</span><b>${mc.clean_pct != null ? num(mc.clean_pct, 0) + '%' : '—'} / ${mc.true_hop_pct != null ? num(mc.true_hop_pct, 0) + '%' : '—'}</b></div>
         <div class="m-kpi"><span>ROCS / Des</span><b>${num(s.rocs_median, 2)} / ${num(s.desired_ratio, 2)}</b></div>
       </div>
@@ -3739,19 +3745,19 @@ const MEETING_PAGES = [
     id: 'act1',
     shortTitle: '1. Trade-Off & MedChem',
     minutes: 12,
-    title: 'Act 1. Core Trade-Off (Desired × Uniqueness × #Circles) & MedChem Filters',
-    banner: 'Default clean backbone: K=4, C=20, fdef, 1:1 TanimotoCombo (81 Phase-1 full-scale runs: 58 +QED, 23 SA+ROCS — excludes pilot & incomplete). Start with the 3D big picture, then prove why +QED wins even on non-circular pharma filters.',
+    title: 'Act 1. Core Trade-Off (Desired × Uniqueness × #Butina) & MedChem Filters',
+    banner: 'Default clean backbone: K=4, C=20, fdef, 1:1 TanimotoCombo (excludes pilot & incomplete). Start with the 3D big picture, then prove why +QED wins even on non-circular pharma filters.',
     points: [
-      '<b>Why 3D shines here (<code>Desired × Uniqueness × Z:#Circles</code>, colored by QED):</b> In 2D (<code>Desired × Uniqueness</code>), a run with <code>unique=0.90</code> looks healthy even if all molecules are methyl/ethyl variants of one core. Putting <code>#Circles</code> on vertical <b>Z</b> exposes hidden series concentration immediately.',
+      '<b>Why 3D shines here (<code>Desired × Uniqueness × Z:#Butina</code>, colored by QED):</b> In 2D (<code>Desired × Uniqueness</code>), a run with <code>unique=0.90</code> looks healthy even if all molecules are methyl/ethyl variants of one core. Putting <code>#Butina</code> on vertical <b>Z</b> exposes hidden series concentration immediately.',
       '<b>Honest apples-to-oranges note on Desired Ratio:</b> <code>SA+ROCS</code> has 2 thresholds whereas <code>+QED</code> has 3, so <code>SA+ROCS</code> scores slightly higher raw <code>Desired</code> and <code>ROCS</code> (+0.04) simply by having one fewer constraint.',
-      '<b>MedChem Filters &amp; Non-Circular Proof for <code>+QED</code>:</b> v9 Atlas <code>Gate-1 Clean</code> checks <code>QED ≥ 0.50</code>, <code>SA ≤ 3.74</code>, <code>¬PAINS_AB</code>, and <code>¬BRENK</code> (<code>consec_rotb &gt; 3</code> is tracked diagnostically, not hard-excluded). Crucially, <code>+QED</code> still wins on <b>completely independent pharma filters</b> (zero QED gate): <code>PAINS_AB</code> <b>14.2% → 2.5%</b>, Novartis <code>NIBR</code> <b>9.8% → 1.1%</b> (9× lower), Eli Lilly Demerits <b>33.4% → 11.0%</b> (3× lower), and more surviving <code>!PAINS_AB ∧ !Glaxo ∧ !NIBR</code> circles (<b>982</b> vs <b>849</b>).',
+      '<b>MedChem Filters &amp; Non-Circular Proof for <code>+QED</code>:</b> v10 Atlas <code>Gate-1 Clean</code> checks <code>QED ≥ 0.50</code>, <code>SA ≤ 3.74</code>, <code>¬PAINS_AB</code>, and <code>¬BRENK</code>. Crucially, <code>+QED</code> still wins on <b>completely independent pharma filters</b> (zero QED gate): <code>PAINS_AB</code> <b>14.2% → 2.5%</b>, Novartis <code>NIBR</code> <b>9.8% → 1.1%</b> (9× lower), Eli Lilly Demerits <b>33.4% → 11.0%</b> (3× lower), and more surviving <code>!PAINS_AB ∧ !Glaxo ∧ !NIBR</code> clusters (<b>982</b> vs <b>849</b>).',
       '<b>Unbiased Class A vs Class B Hops (v8):</b> Pure 2D EGCG scaffold distance (<code>Murcko Tc ≥ 0.50</code> or <code>GenMurk Tc ≥ 0.70</code> → Class A; no 6,6-benzofused SMARTS ban, preserving Brancale THQX/benzomorpholine scaffolds).',
     ],
     actions: [
-      { label: '🧊 3D Big Picture: Desired × Uniqueness × Z:#Circles (Color: QED)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_3d_des_uniq_circ' } },
+      { label: '🧊 3D Big Picture: Desired × Uniqueness × Z:#Butina (Color: QED)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_3d_des_uniq_circ' } },
       { label: '🧪 2D MedChem: Gate-1 Clean % vs Yield (+QED vs SA+ROCS)', primary: true, cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'clean_vs_yield' } },
-      { label: '📊 2D: #Circles × ROCS (Color: QED)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_2d_rocs_qed' } },
-      { label: '🌫️ Gray 2D: Pareto Focus (#Circles × ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'tradeoff_2d_gray' } },
+      { label: '📊 2D: #Butina × ROCS (Color: QED)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act1_2d_rocs_qed' } },
+      { label: '🌫️ Gray 2D: Pareto Focus (#Butina × ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'tradeoff_2d_gray' } },
       { label: '📊 2D: True-Hop Pareto (#CleanHop × Hop ROCS)', cfg: { view: 'view-models', family: 'both', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'hop_quality_2d' } },
     ],
     liveTitle: 'Act 1 Snapshot on Clean Backbone (K=4 · C=20 · fdef · 1:1 TanimotoCombo · Phase-1 Clean Runs)',
@@ -3769,11 +3775,11 @@ const MEETING_PAGES = [
           n: rs.length,
           des: _median(rs.map(r => STOP(r).desired_ratio).filter(v => v != null)),
           rocs: _median(rs.map(r => STOP(r).rocs_median).filter(v => v != null)),
-          circ: _median(rs.map(r => STOPDIV(r).circles_desired).filter(v => v != null)),
+          butina: _median(rs.map(r => STOPDIV(r).butina_desired).filter(v => v != null)),
           pains: _median(rs.map(r => MEDCHEM(r).pains_ab_pct).filter(v => v != null)),
           brenk: _median(rs.map(r => MEDCHEM(r).brenk_pct).filter(v => v != null)),
           cleanPct: _median(rs.map(r => MEDCHEM(r).clean_pct).filter(v => v != null)),
-          cleanHop: _median(rs.map(r => MEDCHEM(r).clean_true_hop_circles).filter(v => v != null)),
+          cleanHop: _median(rs.map(r => MEDCHEM(r).clean_true_hop_butina).filter(v => v != null)),
         };
       };
       return _meetingMiniTable([statsFor('qed'), statsFor('rocs')], [
@@ -3781,7 +3787,7 @@ const MEETING_PAGES = [
         { label: 'n', num: true, render: x => x.n },
         { label: 'Desired', num: true, render: x => num(x.des, 2) },
         { label: 'ROCS', num: true, render: x => num(x.rocs, 3) },
-        { label: '#Circles', num: true, render: x => x.circ != null ? Math.round(x.circ) : '—' },
+        { label: '#Butina', num: true, render: x => x.butina != null ? Math.round(x.butina) : '—' },
         { label: 'PAINS_AB %', num: true, render: x => `<b>${num(x.pains, 1)}%</b>` },
         { label: 'BRENK %', num: true, render: x => `${num(x.brenk, 1)}%` },
         { label: 'Gate-1 Clean %', num: true, render: x => `<b>${num(x.cleanPct, 1)}%</b>` },
@@ -3796,14 +3802,14 @@ const MEETING_PAGES = [
     title: 'Act 2. Hyperparameter Properties — 1st Visualize, 2nd Matched-Pair Proof',
     banner: 'For every hyperparameter, inspect the visual distribution FIRST (releasing only that axis from K=4, C=20, fdef, 1:1), then verify the exact ceteris-paribus matched-pair trend SECOND.',
     points: [
-      '<b>Exploration <code>ε</code> (3D Cube wins here):</b> <code>Desired × ROCS × Z:#Circles</code> colored by <code>ε</code> shows the whole ridge at once: <code>ε ≤ 0.02</code> collapses to the floor, <code>ε = 0.05</code> climbs ROCS at low Z diversity, <b><code>ε = 0.10–0.15</code> peaks cleanly</b>, and <code>ε = 0.20</code> drops Desired yield to ~0.35.',
+      '<b>Exploration <code>ε</code> (3D Cube wins here):</b> <code>Desired × ROCS × Z:#Butina</code> colored by <code>ε</code> shows the whole ridge at once: <code>ε ≤ 0.02</code> collapses to the floor, <code>ε = 0.05</code> climbs ROCS at low Z diversity, <b><code>ε = 0.10–0.15</code> peaks cleanly</b>, and <code>ε = 0.20</code> drops Desired yield to ~0.35.',
       '<b>Reward Scheme (2D is sharper):</b> <code>WS</code> stalls at low ROCS (~0.78) and fails to learn at <code>ε=0.20</code>; <b><code>PRCD</code> and <code>PRTD (min/mean/mutual)</code></b> sit together on the Pareto frontier within seed noise (at <code>ε=0.15</code>, <code>PRCD</code> hit <b>493</b> and <code>PRTD(mean)</code> hit <b>475 #CleanHop / 502 #MeanScaf</b>).',
       '<b>MMFF94s Minimization (2D <code>y = x</code> is decisive):</b> Unminimized (<code>raw</code>) conformers look higher during training but drop up to <b>+0.080</b> below <code>y = x</code> on the shared MMFF94s 1:1 physical ruler.',
       '<b>Reference Conformers (<code>K=1 → K=4</code>), Conformer Budget (<code>C=10 → 20 → 30</code>) &amp; Colour FF (<code>default / fdef / oe_mills_dean</code>):</b> 2D arrow plots release one axis at a time — <code>K=4</code> consistently lifts 3D ROCS, <code>C=20</code> matches <code>C=30</code> at lower cost, and <code>fdef</code> fixes EGCG’s 8-OH polar double-counting (83% → 59%).',
     ],
     actions: [
       { label: '🧊 1st Visual (3D): Exploration ε Ridge', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act2_3d_epsilon' } },
-      { label: '📈 2nd Compare: Trends — Exploration ε', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'circles_desired', trendFactor: 'epsilon', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
+      { label: '📈 2nd Compare: Trends — Exploration ε', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'butina_desired', trendFactor: 'epsilon', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
       { label: '📊 1st Visual (2D): Reward Schemes (WS/PRCD/PRTD)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated', 'collapsed', 'unlearned'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'act2_2d_reward' } },
       { label: '📈 2nd Compare: Trends — Reward Scheme (ROCS)', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef' }, rocsWeightSlice: 'std', dissimSlice: 'off', trendMetric: 'rocs', trendFactor: 'reward', trendIncludeAll: true, hmRow: 'reward', hmCol: 'epsilon' } },
       { label: '📏 1st Visual (2D): MMFF94s Common 3D vs Native (y=x)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], only3D: true, rocsWeightSlice: 'std', dissimSlice: 'off', preset: 'common_vs_native' } },
@@ -3833,8 +3839,8 @@ const MEETING_PAGES = [
         { label: 'ε', num: true, render: r => `<b>${esc(r.factors.epsilon)}</b>` },
         { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
         { label: 'ROCS (Δ)', num: true, render: r => `${num(STOP(r).rocs_median, 3)} (${ROCS_GAIN(r) >= 0 ? '+' : ''}${num(ROCS_GAIN(r), 3)})` },
-        { label: '#Circles Des', num: true, render: r => `<b>${STOPDIV(r).circles_desired ?? '—'}</b>` },
-        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
+        { label: '#Butina Des', num: true, render: r => `<b>${STOPDIV(r).butina_desired ?? '—'}</b>` },
+        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_butina ?? '—'}</b>` },
         { label: 'Common 3D', num: true, render: r => num(COMMON3D(r).common_rocs_mean, 3) },
       ]);
     },
@@ -3846,15 +3852,15 @@ const MEETING_PAGES = [
     title: 'Act 3. ROCS C:S & Tversky α/β Weights (in Direct Contrast to Standard 1:1)',
     banner: 'All 8 asymmetric Tversky / colour-weighted runs (C:S ∈ {1:1, 1.2:0.8, 1.4:0.6} × Cα ∈ {1.0, 0.7, 0.5}) contrasted directly against the matched 1:1 TanimotoCombo backbone (K=4, C=20, fdef, opt, +QED).',
     points: [
-      '<b>Why we tested C:S &amp; Tversky Cα/Cβ:</b> EGCG has 8 phenolic −OH groups; lowering Colour Tversky <code>Cα</code> (0.7 / 0.5, keeping <code>Cβ = 1.0</code>) stops penalizing extra pharmacophores on larger scaffolds, while up-weighting Colour (<code>1.2:0.8</code>, <code>1.4:0.6</code>) emphasizes 3D pharmacophore match over pure shape.',
-      '<b>Why 2D + Common Physical 3D Ruler is essential here:</b> Changing <code>C:S</code> or <code>Cα</code> changes the native ROCS scale — only the shared <b>MMFF94s 1:1 Common Physical 3D Ruler</b> tests whether leads genuinely align better in 3D.',
+      '<b>Why we tested C:S &amp; Tversky Cα/Cβ:</b> EGCG has 8 phenolic −OH groups; lowering Colour Tversky <code>Cα</code> (0.7 / 0.5 / 0.3 / 0.2, keeping <code>Cβ = 1.0</code>, where <code>α</code> weights uncovered reference features and <code>β</code> weights uncovered candidate features) stops penalizing uncovered EGCG hydroxyls while keeping full penalty on unmatched candidate pharmacophores, and up-weighting Colour (<code>1.2:0.8</code>, <code>1.4:0.6</code>) emphasizes 3D pharmacophore match over pure shape.',
+      '<b>Why 2D + Common Physical 3D Ruler is essential here:</b> Changing <code>C:S</code> or <code>Cα</code> changes the native ROCS scale — only the shared <b>ETKDGv3 Butina K=4 C=20 fdef 1:1 Common Physical 3D Ruler</b> tests whether leads genuinely align better in 3D.',
       '<b>Verdict vs 1:1 rest:</b> Asymmetric runs stay 100% clean (8/8) and mild colour weighting (<code>1.2:0.8, Cα=0.7</code> → <b>1.111</b> Common 3D) performs competitively, but does <b>not</b> decisively beat standard <code>1:1 TanimotoCombo</code> — keeping <code>1:1</code> as the cleaner, non-overfitted default.',
     ],
     actions: [
-      { label: '🎨 1st Visual (2D): C:S & Tversky α/β vs Faded 1:1 Rest (#Circles × ROCS)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', preset: 'act3_2d_tversky_rocs' } },
+      { label: '🎨 1st Visual (2D): C:S & Tversky α/β vs Faded 1:1 Rest (#Butina × ROCS)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', preset: 'act3_2d_tversky_rocs' } },
       { label: '📏 2nd Fair Ruler (2D): Common 3D vs Native (C:S · α/β vs 1:1)', primary: true, cfg: { view: 'view-models', family: 'qed', verdicts: ['clean', 'concentrated'], paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, only3D: true, rocsWeightSlice: '', dissimSlice: 'off', preset: 'act3_2d_tversky_3d' } },
       { label: '🎛️ 3rd Grid: 3×3 C:S × Cα Heatmap (Common 3D ROCS)', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', trendMetric: 'common_rocs_mean', trendFactor: 'rocs_color_alpha', trendIncludeAll: false, hmRow: 'cs_ratio', hmCol: 'rocs_color_alpha' } },
-      { label: '🎛️ 3×3 C:S × Cα Heatmap (#Circles Desired)', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', trendMetric: 'circles_desired', trendFactor: 'rocs_color_alpha', trendIncludeAll: false, hmRow: 'cs_ratio', hmCol: 'rocs_color_alpha' } },
+      { label: '🎛️ 3×3 C:S × Cα Heatmap (#Butina Desired)', cfg: { view: 'view-trends', family: 'qed', paramFilters: { reference_conformers: '4', max_conformers: '20', color_ff: 'fdef', minimize: 'true' }, rocsWeightSlice: '', dissimSlice: 'off', trendMetric: 'butina_desired', trendFactor: 'rocs_color_alpha', trendIncludeAll: false, hmRow: 'cs_ratio', hmCol: 'rocs_color_alpha' } },
     ],
     liveTitle: 'All 8 ROCS C:S × Tversky α/β Runs vs Matched 1:1 TanimotoCombo Baseline (K4·C20·fdef·opt·ε=0.10)',
     liveRender: () => {
@@ -3866,8 +3872,8 @@ const MEETING_PAGES = [
         { label: 'Run', render: r => `<a href="#" onclick="showRunModalById('${esc(r.run_id)}');return false;" style="color:var(--brand-blue);font-weight:700;text-decoration:none;">${esc(r.run_id)}</a>` },
         { label: 'ROCS C:S · α/β', render: r => _isTverskyRun(r) ? `<b>${esc(_rocsWeightsTag(r))}</b>` : `<span class="dim">1:1 · Tanimoto (ref)</span>` },
         { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
-        { label: '#Circles Des', num: true, render: r => STOPDIV(r).circles_desired ?? '—' },
-        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
+        { label: '#Butina Des', num: true, render: r => STOPDIV(r).butina_desired ?? '—' },
+        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_butina ?? '—'}</b>` },
         { label: 'Native Top-10', num: true, render: r => num(COMMON3D(r).native_rocs_mean, 3) },
         { label: 'Common 3D', num: true, render: r => `<b>${num(COMMON3D(r).common_rocs_mean, 3)}</b>` },
         { label: '3D Gap', num: true, render: r => { const g = COMMON3D(r).rocs_inflation_gap; return g != null ? `${g >= 0 ? '+' : ''}${num(g, 3)}` : '—'; } },
@@ -3904,7 +3910,7 @@ const MEETING_PAGES = [
         { label: 'Desired', num: true, render: r => num(STOP(r).desired_ratio, 3) },
         { label: 'EGCG-Close %', num: true, render: r => MEDCHEM(r).egcg_clone_pct != null ? num(MEDCHEM(r).egcg_clone_pct, 1) + '%' : '—' },
         { label: 'Class-B Hop %', num: true, render: r => MEDCHEM(r).true_hop_pct != null ? num(MEDCHEM(r).true_hop_pct, 1) + '%' : '—' },
-        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_circles ?? '—'}</b>` },
+        { label: '#CleanHop', num: true, render: r => `<b>${MEDCHEM(r).clean_true_hop_butina ?? '—'}</b>` },
         { label: 'Common 3D', num: true, render: r => `<b>${num(COMMON3D(r).common_rocs_mean, 3)}</b>` },
       ]);
     },
@@ -3945,7 +3951,7 @@ const MEETING_PAGES = [
           </div>
           <h3 title="${esc(r.run_id)}">${esc(r.run_id)}</h3>
           <div class="m-kpis">
-            <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_circles ?? '—'}</b></div>
+            <div class="m-kpi"><span>#CleanHop</span><b>${mc.clean_true_hop_butina ?? '—'}</b></div>
             <div class="m-kpi"><span>Common 3D</span><b>${num(c3.common_rocs_mean, 3)}</b></div>
             <div class="m-kpi"><span>EGCG-Close</span><b>${mc.egcg_clone_pct != null ? num(mc.egcg_clone_pct, 1) + '%' : '—'}</b></div>
             <div class="m-kpi"><span>#MeanScaf</span><b>${mc.clean_meaningful_scaffolds ?? '—'}</b></div>
@@ -3956,7 +3962,7 @@ const MEETING_PAGES = [
       return `<div class="shortlist-grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr));">${cards}</div>
         <div class="meeting-decisions">
           <div class="meeting-decision-item"><b>Decision 1 — Lock production ensemble &amp; stop grid search?</b> Run 3–5 replicate seeds on <code>PRTD(mean) ε=0.15</code> + <code>PRCD ε=0.10/0.15 murcko_ecfp4</code> (<code>β=0.0</code>) and freeze hyperparameter tuning?</div>
-          <div class="meeting-decision-item"><b>Decision 2 — Final MedChem Gate-1 definition (v9):</b> <code>consec_rotb &gt; 3</code> is now diagnostic-only; confirm keeping strict <code>¬PAINS_AB ∧ ¬BRENK</code> vs non-circular <code>¬PAINS_AB ∧ ¬Glaxo ∧ ¬NIBR</code>.</div>
+          <div class="meeting-decision-item"><b>Decision 2 — Final MedChem Gate-1 definition (v10):</b> confirm keeping strict <code>¬PAINS_AB ∧ ¬BRENK</code> vs non-circular <code>¬PAINS_AB ∧ ¬Glaxo ∧ ¬NIBR</code>.</div>
           <div class="meeting-decision-item"><b>Decision 3 — Final candidate deliverable:</b> How many diverse Class-B scaffold series (e.g. 10–30 leads as SDF + 3D EGCG overlays + MedChem/SA cards) should we prepare for the Results chapter and Prof. Brancale?</div>
         </div>`;
     },
@@ -4086,21 +4092,21 @@ const TREND_FACTORS = [
   { key: 'minimize', label: 'Minimization (MMFF94s)', get: r => (r.axes || {}).minimize ? 'opt' : 'raw', order: ['raw', 'opt'] },
   { key: 'epsilon', label: 'Exploration ε', get: r => (r.axes || {}).epsilon == null ? '—' : String((r.axes || {}).epsilon), order: ['0', '0.02', '0.05', '0.1', '0.15', '0.2'] },
   { key: 'reward', label: 'Reward Scheme', get: r => (r.factors || {}).reward || '—', order: ['WS', 'PRCD', 'PRTD (min)', 'PRTD (mean)', 'PRTD (mutual)', 'HARR'] },
-  { key: 'reference_conformers', label: 'Ref Conformers K', get: r => (r.axes || {}).reference_conformers == null ? '—' : `K=${(r.axes || {}).reference_conformers}`, order: ['K=1', 'K=4'] },
-  { key: 'max_conformers', label: 'Conformer Budget C', get: r => (r.axes || {}).max_conformers == null ? '—' : `C=${(r.axes || {}).max_conformers}`, order: ['C=10', 'C=20', 'C=30'] },
+  { key: 'reference_conformers', label: 'Ref Conformers K', get: r => (r.axes || {}).reference_conformers == null ? '—' : `K=${(r.axes || {}).reference_conformers}`, order: ['K=1', 'K=4', 'K=8', 'K=10', 'K=15', 'K=16'] },
+  { key: 'max_conformers', label: 'Conformer Budget C', get: r => (r.axes || {}).max_conformers == null ? '—' : `C=${(r.axes || {}).max_conformers}`, order: ['C=5', 'C=10', 'C=20', 'C=30', 'C=40'] },
   { key: 'color_ff', label: 'Colour Force Field', get: r => String((r.axes || {}).color_ff || 'default'), order: ['default', 'fdef', 'oe_mills_dean'] },
   { key: 'alignment_shape_weight', label: 'Align Shape Weight w', get: r => String((r.axes || {}).alignment_shape_weight ?? 0.5), order: ['0.1', '0.2', '0.3', '0.4', '0.5'] },
   { key: 'cs_ratio', label: 'ROCS C:S Weight Ratio', get: r => {
       const cw = (r.axes || {}).rocs_color_weight ?? 1, sw = (r.axes || {}).rocs_shape_weight ?? 1;
       return `${Number(cw)}:${Number(sw)}`;
     }, order: ['1:1', '1.2:0.8', '1.4:0.6'] },
-  { key: 'rocs_color_alpha', label: 'ROCS Colour Tversky α', get: r => String(Number((r.axes || {}).rocs_color_alpha ?? 1)), order: ['0.5', '0.7', '1'] },
+  { key: 'rocs_color_alpha', label: 'ROCS Colour Tversky α', get: r => String(Number((r.axes || {}).rocs_color_alpha ?? 1)), order: ['0.2', '0.3', '0.5', '0.7', '1'] },
   { key: 'dissim', label: '2D Dissim · β', get: r => (r.factors || {}).dissim || 'off', order: ['off'] },
 ];
 
 const HM_FACTORS = [
   ...TREND_FACTORS,
-  { key: 'geometry', label: 'Geometry (K · opt/raw)', get: r => (r.factors || {}).geometry || '—', order: ['K1 · raw', 'K1 · opt', 'K4 · raw', 'K4 · opt'] },
+  { key: 'geometry', label: 'Geometry (K · opt/raw)', get: r => (r.factors || {}).geometry || '—', order: ['K1 · raw', 'K1 · opt', 'K4 · raw', 'K4 · opt', 'K8 · raw', 'K16 · raw'] },
 ];
 
 function _orderedLevels(vals, preferred) {
@@ -4121,7 +4127,7 @@ function renderTrends() {
     chkAll.onchange = () => { state.trendIncludeAll = chkAll.checked; renderTrends(); };
   }
 
-  const metricSpec = MAP_FIELDS[state.trendMetric] || MAP_FIELDS.clean_true_hop_circles;
+  const metricSpec = MAP_FIELDS[state.trendMetric] || MAP_FIELDS.clean_true_hop_butina;
   const lowerBetter = metricSpec.dir === 'min';
 
   // Use global filters (except optionally include collapsed/unlearned so ε=0 collapse is visible!)
@@ -4443,8 +4449,8 @@ function bindAccessibleTabs(container, onSelect) {
 }
 
 function renderLeadCard(m, idx, { isRaw = false } = {}) {
-  const hopCls = m.hop_class === 'B' ? 'hop-b' : 'hop-a';
-  const hopTxt = m.hop_class === 'B' ? 'Class B · True Hop' : 'Class A · EGCG-lin';
+  const hopCls = m.hop_class === 'B' ? 'hop-b' : (m.hop_class === 'A' ? 'hop-a' : 'hop-n');
+  const hopTxt = m.hop_class === 'B' ? 'Class B · True Hop' : (m.hop_class === 'A' ? 'Class A · EGCG-lin' : 'Acyclic');
   const flagsHtml = isRaw
     ? ((m.flags && m.flags.length)
         ? m.flags.map(f => `<span class="flag-pill">${esc(f)}</span>`).join(' ')
@@ -4458,7 +4464,7 @@ function renderLeadCard(m, idx, { isRaw = false } = {}) {
       ${MOL_SVG(m)}
       <div class="meta">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap;">
-          <span><b>#${idx + 1}</b> · ROCS <b>${num(m.rocs, 3)}</b>${m.common_rocs != null ? ` <span class="c3d-pill" title="Common MMFF94s K=4 C=20 fdef 1:1 TanimotoCombo">3D ${num(m.common_rocs, 3)}</span>` : ''}</span>
+          <span><b>#${idx + 1}</b> · ROCS <b>${num(m.rocs, 3)}</b>${m.common_rocs != null ? ` <span class="c3d-pill" title="Common ETKDGv3 Butina K=4 C=20 fdef 1:1 TanimotoCombo">3D ${num(m.common_rocs, 3)}</span>` : ''}</span>
           <button type="button" class="btn sm" style="padding:1px 6px;font-size:10px;" data-smiles="${esc(m.smiles)}" onclick="copyMolSmiles(this)">Copy</button>
         </div>
         <div class="mol-metrics-row">
@@ -4476,8 +4482,8 @@ function renderLeadCard(m, idx, { isRaw = false } = {}) {
 function renderScaffoldCard(s, idx, { extraBadge = '', showRunLink = false } = {}) {
   const scafSvg = SVG_BY_SMILES(s.smiles);
   const hitSvg = SVG_BY_SMILES(s.best_mol_smiles);
-  const hopCls = s.hop_class === 'B' ? 'hop-b' : 'hop-a';
-  const hopTxt = s.hop_class === 'B' ? 'Class B · True Hop' : 'Class A · EGCG-lin';
+  const hopCls = s.hop_class === 'B' ? 'hop-b' : (s.hop_class === 'A' ? 'hop-a' : 'hop-n');
+  const hopTxt = s.hop_class === 'B' ? 'Class B · True Hop' : (s.hop_class === 'A' ? 'Class A · EGCG-lin' : 'Acyclic');
   const wlHtml = (s.nearest_active_id && s.nearest_active_sim != null && s.nearest_active_sim >= 0.36)
     ? `<span class="wl-pill" title="Nearest held-out wet-lab NMNAT2 active (retrospective only; ≥ prior p99=0.36)">NMNAT2 ${esc(s.nearest_active_id)} Tc=${num(s.nearest_active_sim, 2)}</span>`
     : '';
@@ -4525,7 +4531,7 @@ function renderCrossEval() {
     .sort((a, b) => (COMMON3D(b).common_rocs_mean ?? -1) - (COMMON3D(a).common_rocs_mean ?? -1));
   if ($('ce-3d-subtitle')) {
     $('ce-3d-subtitle').textContent = scored3d.length
-      ? `${scored3d.length} runs scored on ${ceSum.ruler_spec || 'MMFF94s K=4 C=20 fdef 1:1 TanimotoCombo'} (${(ceSum.n_mols || 0).toLocaleString()} unique leads cached)`
+      ? `${scored3d.length} runs scored on ${ceSum.ruler_spec || 'ETKDGv3 Butina K=4 C=20 fdef 1:1 TanimotoCombo'} (${(ceSum.n_mols || 0).toLocaleString()} unique leads cached)`
       : 'No cross_eval_3d.tsv loaded yet — run python -m _david.code.analysis.cross_eval --representative';
   }
   if (!scored3d.length) {
@@ -4556,7 +4562,7 @@ function renderCrossEval() {
         <title>${esc(r.run_id)} (${esc(r.factors.reward)} · ${esc(r.factors.geometry)})\nNative: ${num(c3.native_rocs_mean, 3)} | Common 3D: ${num(c3.common_rocs_mean, 3)} | Gap: ${num(c3.rocs_inflation_gap, 3)}</title></circle>`;
     });
     svg += `<text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" font-size="9.5" fill="var(--text-muted)">Native Top-K Mean ROCS</text>`;
-    svg += `<text x="13" y="${(m.t + H - m.b) / 2}" text-anchor="middle" font-size="9.5" fill="var(--text-muted)" transform="rotate(-90 13 ${(m.t + H - m.b) / 2})">Common MMFF94s K4 C20 fdef ROCS</text>`;
+    svg += `<text x="13" y="${(m.t + H - m.b) / 2}" text-anchor="middle" font-size="9.5" fill="var(--text-muted)" transform="rotate(-90 13 ${(m.t + H - m.b) / 2})">Common 3D Ruler ROCS (ETKDGv3 Butina K4 C20 fdef)</text>`;
     svg += `<circle cx="${m.l + 10}" cy="${m.t + 10}" r="4" fill="#16a34a"/><text x="${m.l + 18}" y="${m.t + 13}" font-size="9" fill="var(--text-muted)">opt (MMFF94s)</text>`;
     svg += `<circle cx="${m.l + 105}" cy="${m.t + 10}" r="4" fill="#ea580c"/><text x="${m.l + 113}" y="${m.t + 13}" font-size="9" fill="var(--text-muted)">raw (unopt)</text>`;
     svg += `</svg>`;
@@ -4585,7 +4591,7 @@ function renderCrossEval() {
   // 3. Clean Scaffold Jaccard Overlap Heatmap + Greedy Ensemble Union Curve
   const overlapPool = baseRuns
     .filter(r => (r.verdict === 'clean' || r.verdict === 'concentrated') && (r.scaf_bag || []).length > 0)
-    .sort((a, b) => (MEDCHEM(b).clean_true_hop_circles ?? 0) - (MEDCHEM(a).clean_true_hop_circles ?? 0))
+    .sort((a, b) => (MEDCHEM(b).clean_true_hop_butina ?? 0) - (MEDCHEM(a).clean_true_hop_butina ?? 0))
     .slice(0, 14);
 
   if (overlapPool.length < 2) {
@@ -4799,14 +4805,14 @@ function updateCompareResult() {
     ['Stop Unique Ratio', num(sa.unique_ratio), num(sb.unique_ratio), Math.abs((sa.unique_ratio||0) - (sb.unique_ratio||0)) > 0.05, num((sa.unique_ratio||0) - (sb.unique_ratio||0))],
     ['Gate-1 Clean %', mca.clean_pct != null ? `${num(mca.clean_pct, 1)}%` : '—', mcb.clean_pct != null ? `${num(mcb.clean_pct, 1)}%` : '—', mca.clean_pct !== mcb.clean_pct, (mca.clean_pct != null && mcb.clean_pct != null) ? `${num(mca.clean_pct - mcb.clean_pct, 1)}%` : '—'],
     ['Class B True-Hop %', mca.true_hop_pct != null ? `${num(mca.true_hop_pct, 1)}%` : '—', mcb.true_hop_pct != null ? `${num(mcb.true_hop_pct, 1)}%` : '—', mca.true_hop_pct !== mcb.true_hop_pct, (mca.true_hop_pct != null && mcb.true_hop_pct != null) ? `${num(mca.true_hop_pct - mcb.true_hop_pct, 1)}%` : '—'],
-    ['#Clean True-Hop Circles@0.30', mca.clean_true_hop_circles ?? '—', mcb.clean_true_hop_circles ?? '—', mca.clean_true_hop_circles !== mcb.clean_true_hop_circles, (mca.clean_true_hop_circles != null && mcb.clean_true_hop_circles != null) ? (mca.clean_true_hop_circles - mcb.clean_true_hop_circles) : '—'],
+    ['#Clean True-Hop Butina@0.30', mca.clean_true_hop_butina ?? '—', mcb.clean_true_hop_butina ?? '—', mca.clean_true_hop_butina !== mcb.clean_true_hop_butina, (mca.clean_true_hop_butina != null && mcb.clean_true_hop_butina != null) ? (mca.clean_true_hop_butina - mcb.clean_true_hop_butina) : '—'],
     ['#Clean Meaningful Scaffolds (≥2r)', mca.clean_meaningful_scaffolds ?? '—', mcb.clean_meaningful_scaffolds ?? '—', mca.clean_meaningful_scaffolds !== mcb.clean_meaningful_scaffolds, (mca.clean_meaningful_scaffolds != null && mcb.clean_meaningful_scaffolds != null) ? (mca.clean_meaningful_scaffolds - mcb.clean_meaningful_scaffolds) : '—'],
     ['Common Physical 3D ROCS (Top-10)', num(c3a.common_rocs_mean, 3), num(c3b.common_rocs_mean, 3), c3a.common_rocs_mean !== c3b.common_rocs_mean, (c3a.common_rocs_mean != null && c3b.common_rocs_mean != null) ? num(c3a.common_rocs_mean - c3b.common_rocs_mean, 3) : '—'],
     ['3D Scoring Inflation Gap', num(c3a.rocs_inflation_gap, 3), num(c3b.rocs_inflation_gap, 3), c3a.rocs_inflation_gap !== c3b.rocs_inflation_gap, (c3a.rocs_inflation_gap != null && c3b.rocs_inflation_gap != null) ? num(c3a.rocs_inflation_gap - c3b.rocs_inflation_gap, 3) : '—'],
     ['Held-Out NMNAT2 Near-Hits', mca.wetlab_near_hits ?? '—', mcb.wetlab_near_hits ?? '—', mca.wetlab_near_hits !== mcb.wetlab_near_hits, (mca.wetlab_near_hits != null && mcb.wetlab_near_hits != null) ? (mca.wetlab_near_hits - mcb.wetlab_near_hits) : '—'],
-    ['#Circles Desired (d=0.60)', diva.circles_desired != null ? Math.round(diva.circles_desired).toLocaleString() : '—', divb.circles_desired != null ? Math.round(divb.circles_desired).toLocaleString() : '—', diva.circles_desired !== divb.circles_desired, diva.circles_desired != null && divb.circles_desired != null ? Math.round(diva.circles_desired - divb.circles_desired) : '—'],
-    ['#Circles Unf@0.30 (20-shuf)', diva.circles_unfolded_desired != null ? num(diva.circles_unfolded_desired, 1) : '—', divb.circles_unfolded_desired != null ? num(divb.circles_unfolded_desired, 1) : '—', diva.circles_unfolded_desired !== divb.circles_unfolded_desired, diva.circles_unfolded_desired != null && divb.circles_unfolded_desired != null ? num(diva.circles_unfolded_desired - divb.circles_unfolded_desired, 1) : '—'],
-    ['#Scaffold-Circles@0.40 (20-shuf)', diva.scaffold_circles_desired != null ? num(diva.scaffold_circles_desired, 1) : '—', divb.scaffold_circles_desired != null ? num(divb.scaffold_circles_desired, 1) : '—', diva.scaffold_circles_desired !== divb.scaffold_circles_desired, diva.scaffold_circles_desired != null && divb.scaffold_circles_desired != null ? num(diva.scaffold_circles_desired - divb.scaffold_circles_desired, 1) : '—'],
+    ['#Butina Desired (Tc≥0.40)', diva.butina_desired != null ? Math.round(diva.butina_desired).toLocaleString() : '—', divb.butina_desired != null ? Math.round(divb.butina_desired).toLocaleString() : '—', diva.butina_desired !== divb.butina_desired, diva.butina_desired != null && divb.butina_desired != null ? Math.round(diva.butina_desired - divb.butina_desired) : '—'],
+    ['#Butina Unf@0.30', diva.butina_unfolded_desired != null ? Math.round(diva.butina_unfolded_desired).toLocaleString() : '—', divb.butina_unfolded_desired != null ? Math.round(divb.butina_unfolded_desired).toLocaleString() : '—', diva.butina_unfolded_desired !== divb.butina_unfolded_desired, diva.butina_unfolded_desired != null && divb.butina_unfolded_desired != null ? Math.round(diva.butina_unfolded_desired - divb.butina_unfolded_desired) : '—'],
+    ['#Scaf-Butina@0.40', diva.scaffold_butina_desired != null ? Math.round(diva.scaffold_butina_desired).toLocaleString() : '—', divb.scaffold_butina_desired != null ? Math.round(divb.scaffold_butina_desired).toLocaleString() : '—', diva.scaffold_butina_desired !== divb.scaffold_butina_desired, diva.scaffold_butina_desired != null && divb.scaffold_butina_desired != null ? Math.round(diva.scaffold_butina_desired - divb.scaffold_butina_desired) : '—'],
     ['Effective Scaffolds', diva.effective_scaffolds ? Math.round(diva.effective_scaffolds).toLocaleString() : '—', divb.effective_scaffolds ? Math.round(divb.effective_scaffolds).toLocaleString() : '—', true, diva.effective_scaffolds && divb.effective_scaffolds ? Math.round(diva.effective_scaffolds - divb.effective_scaffolds) : '—'],
     ['Effective Desired Yield (EDY)', num(EDY(ra), 4), num(EDY(rb), 4), Math.abs((EDY(ra)||0) - (EDY(rb)||0)) > 0.001, num((EDY(ra)||0) - (EDY(rb)||0), 4)],
     ['Novelty vs Prior', num(ca.novelty_rate), num(cb.novelty_rate), Math.abs((ca.novelty_rate||0) - (cb.novelty_rate||0)) > 0.05, num((ca.novelty_rate||0) - (cb.novelty_rate||0))],
@@ -4934,17 +4940,17 @@ const COLS = [
     const cls = u == null ? '' : u < .35 ? 'cell-warn' : u >= .7 ? 'cell-good' : '';
     return `<span class="${cls}">${num(u)}</span>`;
   }, 1],
-  ['circles_desired','#Circ (Des)', r => {
-    const v = (((r.diversity||{}).arms||{}).stop||{}).circles_desired;
+  ['butina_desired','#Butina (Des)', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).butina_desired;
     return v != null ? Math.round(v).toLocaleString() : '—';
   }, 1],
-  ['circles_all','#Circ (All)', r => {
-    const v = (((r.diversity||{}).arms||{}).stop||{}).circles_all;
+  ['butina_all','#Butina (All)', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).butina_all;
     return v != null ? Math.round(v).toLocaleString() : '—';
   }, 1],
-  ['scaffold_circles_desired','#Scaf@0.40', r => {
-    const v = (((r.diversity||{}).arms||{}).stop||{}).scaffold_circles_desired;
-    return v != null ? Number(v).toFixed(1) : '—';
+  ['scaffold_butina_desired','#Scaf@0.40', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).scaffold_butina_desired;
+    return v != null ? Math.round(v).toLocaleString() : '—';
   }, 1],
   ['internal_div','Internal Div', r => num((((r.diversity||{}).arms||{}).stop||{}).internal_diversity), 1],
   ['novelty','Novelty', r => num(((r.diversity||{}).cross||{}).novelty_rate), 1],
@@ -4952,7 +4958,7 @@ const COLS = [
   ['rocs_gain','ΔROCS', r => { const g = ROCS_GAIN(r); return g == null ? '—' : ((g >= 0 ? '+' : '') + num(g, 3)); }, 1],
   ['clean_pct','Clean %', r => { const v = MEDCHEM(r).clean_pct; return v != null ? `${num(v, 1)}%` : '—'; }, 1],
   ['true_hop_pct','Hop %', r => { const v = MEDCHEM(r).true_hop_pct; return v != null ? `${num(v, 1)}%` : '—'; }, 1],
-  ['clean_true_hop_circles','#CleanHop', r => { const v = MEDCHEM(r).clean_true_hop_circles; return v != null ? Math.round(v).toLocaleString() : '—'; }, 1],
+  ['clean_true_hop_butina','#CleanHop', r => { const v = MEDCHEM(r).clean_true_hop_butina; return v != null ? Math.round(v).toLocaleString() : '—'; }, 1],
   ['clean_meaningful_scaffolds','#MeanScaf', r => { const v = MEDCHEM(r).clean_meaningful_scaffolds; return v != null ? Math.round(v).toLocaleString() : '—'; }, 1],
   ['common_rocs_mean','3D Ruler', r => num(COMMON3D(r).common_rocs_mean, 3), 1],
   ['rocs_inflation_gap','3D Gap', r => { const v = COMMON3D(r).rocs_inflation_gap; return v == null ? '—' : ((v >= 0 ? '+' : '') + num(v, 3)); }, 1],
@@ -4975,10 +4981,10 @@ function renderTable() {
       if (state.tableKey === 'rank') return r.rank ? (10 - r.rank) : (r.frontier ? 1 : -1);
       if (state.tableKey === 'desired_ratio') return s.desired_ratio ?? -1;
       if (state.tableKey === 'unique_ratio') return s.unique_ratio ?? -1;
-      if (state.tableKey === 'circles_desired') return div.circles_desired ?? -1;
-      if (state.tableKey === 'circles_all') return div.circles_all ?? -1;
-      if (state.tableKey === 'circles_unfolded_desired') return div.circles_unfolded_desired ?? -1;
-      if (state.tableKey === 'scaffold_circles_desired') return div.scaffold_circles_desired ?? -1;
+      if (state.tableKey === 'butina_desired') return div.butina_desired ?? -1;
+      if (state.tableKey === 'butina_all') return div.butina_all ?? -1;
+      if (state.tableKey === 'butina_unfolded_desired') return div.butina_unfolded_desired ?? -1;
+      if (state.tableKey === 'scaffold_butina_desired') return div.scaffold_butina_desired ?? -1;
       if (state.tableKey === 'eff_scaffolds') return div.effective_scaffolds ?? -1;
       if (state.tableKey === 'internal_div') return div.internal_diversity ?? -1;
       if (state.tableKey === 'scaffold_int_div') return div.scaffold_internal_diversity ?? -1;
@@ -4991,7 +4997,7 @@ function renderTable() {
       if (state.tableKey === 'rocs_gain') return ROCS_GAIN(r) ?? -999;
       if (state.tableKey === 'clean_pct') return MEDCHEM(r).clean_pct ?? -1;
       if (state.tableKey === 'true_hop_pct') return MEDCHEM(r).true_hop_pct ?? -1;
-      if (state.tableKey === 'clean_true_hop_circles') return MEDCHEM(r).clean_true_hop_circles ?? -1;
+      if (state.tableKey === 'clean_true_hop_butina') return MEDCHEM(r).clean_true_hop_butina ?? -1;
       if (state.tableKey === 'clean_meaningful_scaffolds') return MEDCHEM(r).clean_meaningful_scaffolds ?? -1;
       if (state.tableKey === 'common_rocs_mean') return COMMON3D(r).common_rocs_mean ?? -1;
       if (state.tableKey === 'rocs_inflation_gap') return COMMON3D(r).rocs_inflation_gap ?? -999;
@@ -5234,10 +5240,10 @@ function diversityBlock(run) {
   return `
     <h3>Chemical diversity <small class="dim">stop arm vs prior, unique valid molecules</small></h3>
     <div class="kv">
-      <div><span>#Circles desired (d=0.60)</span><b>${s.circles_desired != null ? Math.round(s.circles_desired).toLocaleString() : '—'} <small>(prior ${p.circles_desired != null ? Math.round(p.circles_desired).toLocaleString() : '—'})</small></b></div>
-      <div><span>#Circles all (d=0.60)</span><b>${s.circles_all != null ? Math.round(s.circles_all).toLocaleString() : '—'} <small>(prior ${p.circles_all != null ? Math.round(p.circles_all).toLocaleString() : '—'})</small></b></div>
-      <div><span>#Circles Unf@0.30 (20-shuf)</span><b>${s.circles_unfolded_desired != null ? num(s.circles_unfolded_desired, 1) : '—'} <small>(prior ${p.circles_unfolded_desired != null ? num(p.circles_unfolded_desired, 1) : '—'})</small></b></div>
-      <div><span>#Scaffold-Circles@0.40 (20-shuf)</span><b>${s.scaffold_circles_desired != null ? num(s.scaffold_circles_desired, 1) : '—'} <small>(prior ${p.scaffold_circles_desired != null ? num(p.scaffold_circles_desired, 1) : '—'})</small></b></div>
+      <div><span>#Butina desired (Tc≥0.40)</span><b>${s.butina_desired != null ? Math.round(s.butina_desired).toLocaleString() : '—'} <small>(prior ${p.butina_desired != null ? Math.round(p.butina_desired).toLocaleString() : '—'})</small></b></div>
+      <div><span>#Butina all (Tc≥0.40)</span><b>${s.butina_all != null ? Math.round(s.butina_all).toLocaleString() : '—'} <small>(prior ${p.butina_all != null ? Math.round(p.butina_all).toLocaleString() : '—'})</small></b></div>
+      <div><span>#Butina Unf@0.30</span><b>${s.butina_unfolded_desired != null ? Math.round(s.butina_unfolded_desired).toLocaleString() : '—'} <small>(prior ${p.butina_unfolded_desired != null ? Math.round(p.butina_unfolded_desired).toLocaleString() : '—'})</small></b></div>
+      <div><span>#Scaf-Butina@0.40</span><b>${s.scaffold_butina_desired != null ? Math.round(s.scaffold_butina_desired).toLocaleString() : '—'} <small>(prior ${p.scaffold_butina_desired != null ? Math.round(p.scaffold_butina_desired).toLocaleString() : '—'})</small></b></div>
       <div><span>effective molecules</span><b>${s.effective_molecules != null ? Math.round(s.effective_molecules).toLocaleString() : '—'} <small>(prior ${p.effective_molecules != null ? Math.round(p.effective_molecules).toLocaleString() : '—'})</small></b></div>
       <div><span>effective scaffolds</span><b>${s.effective_scaffolds != null ? Math.round(s.effective_scaffolds).toLocaleString() : '—'} <small>(prior ${p.effective_scaffolds != null ? Math.round(p.effective_scaffolds).toLocaleString() : '—'})</small></b></div>
       <div><span>internal diversity</span><b>${fmt(s.internal_diversity)} <small>(prior ${fmt(p.internal_diversity)})</small></b></div>
@@ -5272,7 +5278,7 @@ function showRunModal(r) {
   const pFilt = Math.max(0, 100 - pB - pA);
 
   const funnelHtml = nDes > 0 ? `
-    <h3>MedChem &amp; Scaffold-Hopping Quality Funnel <small class="dim">Gate-1 (v9): QED ≥ 0.50 · SA ≤ 3.74 · ¬PAINS-AB · ¬BRENK · RotB &gt; 3 diagnostic-only</small></h3>
+    <h3>MedChem &amp; Scaffold-Hopping Quality Funnel <small class="dim">Gate-1 (v10): QED ≥ 0.50 · SA ≤ 3.74 · ¬PAINS-AB · ¬BRENK</small></h3>
     <div class="funnel-bar" title="Clean Class B: ${pB.toFixed(1)}% · Clean Class A: ${pA.toFixed(1)}% · Filtered out: ${pFilt.toFixed(1)}%">
       <span style="width:${pB.toFixed(2)}%;background:#10b981;"></span>
       <span style="width:${pA.toFixed(2)}%;background:#f59e0b;"></span>
@@ -5286,11 +5292,10 @@ function showRunModal(r) {
     <div class="kv">
       <div><span>Unique Desired</span><b>${nDes.toLocaleString()}</b></div>
       <div><span>Gate-1 Clean</span><b>${(mc.clean_count ?? 0).toLocaleString()} <small>(${num(mc.clean_pct, 1)}%)</small></b></div>
-      <div><span>#Clean Hop Circ@0.30</span><b>${(mc.clean_true_hop_circles ?? 0).toLocaleString()}</b></div>
+      <div><span>#Clean Hop Butina@0.30</span><b>${(mc.clean_true_hop_butina ?? 0).toLocaleString()}</b></div>
       <div><span>#Meaningful Scafs</span><b>${(mc.clean_meaningful_scaffolds ?? 0).toLocaleString()}</b></div>
       <div><span>EGCG-Lineage %</span><b>${num(mc.egcg_clone_pct, 1)}%</b></div>
       <div><span>PAINS-AB / BRENK</span><b>${num(mc.pains_ab_pct, 1)}% / ${num(mc.brenk_pct, 1)}%</b></div>
-      <div><span>RotB &gt; 3</span><b>${num(mc.rotb_gt3_pct, 1)}%</b></div>
       <div><span>Med QED / SA</span><b>${num(mc.qed_median, 2)} / ${num(mc.sa_median, 2)}</b></div>
       <div><span>Held-Out NMNAT2 Hits</span><b>${(mc.wetlab_near_hits ?? 0).toLocaleString()} <small>${mc.wetlab_best_sim != null ? `(best ${num(mc.wetlab_best_sim, 2)})` : ''}</small></b></div>
       ${c3.common_rocs_mean != null ? `<div><span>Common 3D ROCS</span><b>${num(c3.common_rocs_mean, 3)} <small>(gap ${c3.rocs_inflation_gap >= 0 ? '+' : ''}${num(c3.rocs_inflation_gap, 3)})</small></b></div>` : ''}
@@ -5873,19 +5878,19 @@ function exportFilteredTable(isJson) {
     const a = document.createElement('a'); a.href = url; a.download = 'runs_filtered.json'; a.click();
     URL.revokeObjectURL(url);
   } else {
-    const headers = ['run_id','verdict','rank','state','scheme','budget','geometry','epsilon','color','desired','unique','circles_desired','circles_all','circles_unfolded_desired','scaffold_circles_desired','eff_scaffolds','internal_div','scaffold_int_div','sidechain_int_div','scaffold_entropy','edy','nn_p50','novelty','rocs','clean_pct','true_hop_pct','clean_true_hop_circles','clean_meaningful_scaffolds','common_rocs_mean','rocs_inflation_gap','peak_epoch','stop_epoch'];
+    const headers = ['run_id','verdict','rank','state','scheme','budget','geometry','epsilon','color','desired','unique','butina_desired','butina_all','butina_unfolded_desired','scaffold_butina_desired','eff_scaffolds','internal_div','scaffold_int_div','sidechain_int_div','scaffold_entropy','edy','nn_p50','novelty','rocs','clean_pct','true_hop_pct','clean_true_hop_butina','clean_meaningful_scaffolds','common_rocs_mean','rocs_inflation_gap','peak_epoch','stop_epoch'];
     const rows = runs.map(r => {
       const s = r.arms.stop || {}, div = ((r.diversity||{}).arms||{}).stop || {}, c = (r.diversity||{}).cross || {};
       const mc = MEDCHEM(r), c3 = COMMON3D(r);
       return [
         r.run_id, r.verdict, r.rank || '', r.state, r.factors.reward, r.factors.budget,
         r.factors.geometry, r.factors.epsilon, r.factors.color,
-        s.desired_ratio, s.unique_ratio, div.circles_desired, div.circles_all,
-        div.circles_unfolded_desired, div.scaffold_circles_desired, div.effective_scaffolds,
+        s.desired_ratio, s.unique_ratio, div.butina_desired, div.butina_all,
+        div.butina_unfolded_desired, div.scaffold_butina_desired, div.effective_scaffolds,
         div.internal_diversity, div.scaffold_internal_diversity,
         div.sidechain_internal_diversity, div.scaffold_entropy_ratio, EDY(r),
         div.nn_sim_p50, c.novelty_rate, s.rocs_median,
-        mc.clean_pct ?? '', mc.true_hop_pct ?? '', mc.clean_true_hop_circles ?? '',
+        mc.clean_pct ?? '', mc.true_hop_pct ?? '', mc.clean_true_hop_butina ?? '',
         mc.clean_meaningful_scaffolds ?? '', c3.common_rocs_mean ?? '', c3.rocs_inflation_gap ?? '',
         r.best_desired_epoch || '', r.stop_epoch || ''
       ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',');

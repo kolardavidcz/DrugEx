@@ -146,7 +146,7 @@ class DiversityProfile(unittest.TestCase):
         )
         self.assertEqual(thumb["stop"]["desired"], [0, 1, 0])
 
-    def test_circles_invariants_diverse_leads_and_v3_upgrade(self):
+    def test_butina_invariants_diverse_leads_and_v3_upgrade(self):
         # 5 molecules: 2 close benzene/toluene homologs + 3 distinct scaffolds, mixed Desired flags
         rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
         rows = [
@@ -160,11 +160,12 @@ class DiversityProfile(unittest.TestCase):
             Canonical=[Chem.MolToSmiles(Chem.MolFromSmiles(r[0])) for r in rows]
         )
         uniques = diversity.ArmUniques(df)
-        c_all, c_des = diversity._circles_for_arm(uniques)
-        self.assertLessEqual(c_des, c_all)
-        self.assertLessEqual(c_all, len(uniques))
+        b_arm = diversity._butina_for_arm(uniques)
+        self.assertLessEqual(b_arm["butina_desired"], b_arm["butina_all"])
+        self.assertLessEqual(b_arm["butina_all"], len(uniques))
         sc_summary, _ = scorecard.evaluate_arm("arm", df, return_clean_table=False)
-        self.assertEqual(c_all, sc_summary["circles_all"])
+        self.assertEqual(b_arm["butina_all"], sc_summary["butina_all"])
+        self.assertEqual(b_arm["butina_desired"], sc_summary["butina_desired"])
 
         diverse_top = collapse._best_desired_molecules(df, rocs_col, 1.0, count=5)
         self.assertEqual(diverse_top[0], collapse._lead_molecule(df, rocs_col, 1.0))
@@ -184,8 +185,8 @@ class DiversityProfile(unittest.TestCase):
                 "version": 3,
                 "sources": diversity._sources(run_dir),
                 "arms": {
-                    "prior": {"internal_diversity": 0.777},
-                    "stop": {"internal_diversity": 0.654},
+                    "prior": {"internal_diversity": 0.777, "circles_all": 999},
+                    "stop": {"internal_diversity": 0.654, "circles_desired": 888},
                 },
                 "cross": {"novelty_rate": 0.5},
                 "thumb": {"sentinel": 123},
@@ -198,16 +199,25 @@ class DiversityProfile(unittest.TestCase):
             self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
             self.assertEqual(upgraded["arms"]["stop"]["internal_diversity"], 0.654)
             self.assertEqual(upgraded["thumb"], {"sentinel": 123})
-            self.assertEqual(upgraded["arms"]["prior"]["circles_all"], c_all)
-            self.assertEqual(upgraded["arms"]["prior"]["circles_desired"], c_des)
-            stop_all, stop_des = diversity._circles_for_arm(diversity.ArmUniques(df.iloc[:4]))
-            self.assertEqual(upgraded["arms"]["stop"]["circles_all"], stop_all)
-            self.assertEqual(upgraded["arms"]["stop"]["circles_desired"], stop_des)
-            self.assertIn("circles_unfolded_desired", upgraded["arms"]["stop"])
-            self.assertIn("scaffold_circles_desired", upgraded["arms"]["stop"])
+            self.assertNotIn("circles_all", upgraded["arms"]["prior"])
+            self.assertNotIn("circles_desired", upgraded["arms"]["stop"])
+            self.assertEqual(upgraded["arms"]["prior"]["butina_all"], b_arm["butina_all"])
+            self.assertEqual(upgraded["arms"]["prior"]["butina_desired"], b_arm["butina_desired"])
+            stop_b = diversity._butina_for_arm(diversity.ArmUniques(df.iloc[:4]))
+            self.assertEqual(upgraded["arms"]["stop"]["butina_all"], stop_b["butina_all"])
+            self.assertEqual(upgraded["arms"]["stop"]["butina_desired"], stop_b["butina_desired"])
+            self.assertEqual(
+                upgraded["arms"]["stop"]["butina_unfolded_desired"],
+                stop_b["butina_unfolded_desired"],
+            )
+            self.assertEqual(
+                upgraded["arms"]["stop"]["scaffold_butina_desired"],
+                stop_b["scaffold_butina_desired"],
+            )
 
-    def test_sparse_unfolded_circles_parity_shuffles_scaffolds_and_v4_upgrade(self):
+    def test_sparse_unfolded_butina_parity_scaffolds_and_v5_upgrade(self):
         from rdkit.Chem import rdFingerprintGenerator
+        from rdkit.ML.Cluster import Butina
 
         smis = [
             "c1ccccc1C(=O)Nc1ccccc1",
@@ -225,33 +235,35 @@ class DiversityProfile(unittest.TestCase):
         rd_fps = [gen.GetSparseFingerprint(m) for m in mols]
         key_sets = [metrics.sparse_morgan_keys(m) for m in mols]
 
-        # 1. Exact bit-for-bit parity vs RDKit SparseBitVect deterministic packing (with chunking + None)
+        # 1. Exact bit-for-bit parity vs RDKit Butina.ClusterData(..., reordering=True) on SparseBitVect
         for thr in (0.30, 0.40):
-            rd_idx = metrics.sphere_exclusion_clusters(rd_fps, sim_threshold=thr)
-            res = metrics.sparse_sphere_exclusion(
-                [None, *key_sets, set()], sim_threshold=thr, n_shuffles=20, seed=7, chunk_size=3
+            dists: list[float] = []
+            for i in range(1, len(rd_fps)):
+                sims = DataStructs.BulkTanimotoSimilarity(rd_fps[i], rd_fps[:i])
+                dists.extend(1.0 - s for s in sims)
+            rd_clusters = Butina.ClusterData(
+                dists, len(rd_fps), 1.0 - thr, isDistData=True, reordering=True
             )
-            self.assertEqual([i - 1 for i in res["deterministic_indices"]], rd_idx)
-            self.assertEqual(res["deterministic_count"], len(rd_idx))
-            res_repeat = metrics.sparse_sphere_exclusion(
-                key_sets, sim_threshold=thr, n_shuffles=20, seed=7, chunk_size=3
+            res = metrics.butina_clusters_sparse_keys(
+                [None, *key_sets, set()], sim_threshold=thr, chunk_size=3
             )
-            self.assertEqual(res["mean"], res_repeat["mean"])
-            self.assertEqual(res["sd"], res_repeat["sd"])
+            shifted = tuple(tuple(idx - 1 for idx in cl) for cl in res["clusters"])
+            self.assertEqual(shifted, rd_clusters)
+            self.assertEqual(res["n_clusters"], len(rd_clusters))
 
-        # 2. Disjoint-clique invariance: 3 disconnected cliques -> exact mean=3.0, sd=0.0 across shuffles
+        # 2. Disjoint-clique invariance: 3 disconnected cliques -> exact 3 clusters, 3 series, 0 singletons
         cliques = [
             {1, 2, 3, 4}, {1, 2, 3, 5}, {1, 2, 3, 6},      # clique A (pairwise Tc=3/5=0.60)
             {101, 102, 103, 104}, {101, 102, 103, 105},     # clique B
             {201, 202, 203, 204}, {201, 202, 203, 205},     # clique C
         ]
-        c_res = metrics.sparse_sphere_exclusion(cliques, sim_threshold=0.50, n_shuffles=20, seed=42)
-        self.assertEqual(c_res["mean"], 3.0)
-        self.assertEqual(c_res["sd"], 0.0)
-        self.assertEqual(c_res["min"], 3)
-        self.assertEqual(c_res["max"], 3)
+        c_res = metrics.butina_clusters_sparse_keys(cliques, sim_threshold=0.50)
+        self.assertEqual(c_res["n_clusters"], 3)
+        self.assertEqual(c_res["n_series"], 3)
+        self.assertEqual(c_res["n_singletons"], 0)
+        self.assertAlmostEqual(c_res["top1_share"], round(3 / 7, 4))
 
-        # 3. #Scaffold-Circles: R-group analogs share 1 Murcko scaffold; acyclic molecules excluded
+        # 3. #Scaf-Butina: R-group analogs share 1 Murcko scaffold; acyclic molecules excluded
         r_group_analogs = [
             "Fc1ccc(C(=O)Nc2ccc(Cl)cc2)cc1",
             "COc1ccc(C(=O)Nc2ccc(C(F)(F)F)cc2)cc1",
@@ -259,64 +271,64 @@ class DiversityProfile(unittest.TestCase):
             "CCCCCC(=O)O",  # acyclic
             "CCCCCCCCN",    # acyclic
         ]
-        sc_res = metrics.scaffold_circles_unfolded(r_group_analogs, sim_threshold=0.40, n_shuffles=20)
+        sc_res = metrics.scaffold_butina_clusters(r_group_analogs, sim_threshold=0.40)
         self.assertEqual(sc_res["unique_scaffolds"], 1)
         self.assertEqual(sc_res["acyclic_count"], 2)
-        self.assertEqual(sc_res["mean"], 1.0)
-        self.assertEqual(sc_res["sd"], 0.0)
+        self.assertEqual(sc_res["n_clusters"], 1)
 
-        # 4. Incremental v4 -> v5 diversity cache upgrade preserves existing v4 fields
+        # 4. Incremental v5 -> v6 diversity cache upgrade preserves existing non-cluster fields and drops circles_*
         rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
         df = pd.DataFrame(
             [(s, 1, 1 if i < 6 else 0, 1.4 - 0.05 * i) for i, s in enumerate(smis)],
             columns=["SMILES", "Valid", "Desired", rocs_col],
         ).assign(Canonical=[Chem.MolToSmiles(m) for m in mols])
         with tempfile.TemporaryDirectory() as tmp:
-            run_dir = Path(tmp) / "run_v4"
+            run_dir = Path(tmp) / "run_v5"
             (run_dir / "cache_stats").mkdir(parents=True)
             df.to_csv(run_dir / diversity.PRIOR_ARM, sep="\t", index=False)
             df.iloc[:6].to_csv(run_dir / diversity.STOP_ARM, sep="\t", index=False)
-            v4_payload = {
-                "version": 4,
+            v5_payload = {
+                "version": 5,
                 "sources": diversity._sources(run_dir),
                 "arms": {
-                    "prior": {"internal_diversity": 0.812, "circles_all": 99, "circles_desired": 88},
-                    "stop": {"internal_diversity": 0.701, "circles_all": 77, "circles_desired": 66},
+                    "prior": {
+                        "internal_diversity": 0.812,
+                        "circles_all": 99,
+                        "circles_desired": 88,
+                        "scaffold_circles_desired": 44.0,
+                    },
+                    "stop": {
+                        "internal_diversity": 0.701,
+                        "circles_all": 77,
+                        "circles_desired": 66,
+                        "circles_unfolded_desired": 55.0,
+                    },
                 },
                 "cross": {"novelty_rate": 0.4},
                 "thumb": {"sentinel": 456},
             }
             (run_dir / "cache_stats" / "diversity.json").write_text(
-                json.dumps(v4_payload), encoding="utf-8"
+                json.dumps(v5_payload), encoding="utf-8"
             )
             upgraded = diversity.ensure_profile(run_dir)
             self.assertIsNotNone(upgraded)
             self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
-            self.assertEqual(upgraded["arms"]["stop"]["circles_desired"], 66)  # untouched v4 sentinel
+            self.assertEqual(upgraded["arms"]["stop"]["internal_diversity"], 0.701)
             self.assertEqual(upgraded["thumb"], {"sentinel": 456})
-            expected = diversity._calibrated_circles_for_arm(diversity.ArmUniques(df.iloc[:6]))
-            self.assertEqual(
-                upgraded["arms"]["stop"]["circles_unfolded_desired"],
-                expected["circles_unfolded_desired"],
-            )
-            self.assertEqual(
-                upgraded["arms"]["stop"]["scaffold_circles_desired"],
-                expected["scaffold_circles_desired"],
-            )
+            self.assertNotIn("circles_desired", upgraded["arms"]["stop"])
+            self.assertNotIn("circles_unfolded_desired", upgraded["arms"]["stop"])
+            self.assertNotIn("scaffold_circles_desired", upgraded["arms"]["prior"])
+            expected = diversity._butina_for_arm(diversity.ArmUniques(df.iloc[:6]))
+            for k, v in expected.items():
+                self.assertEqual(upgraded["arms"]["stop"][k], v)
 
 
 class Tier1Scorecard(unittest.TestCase):
-    def test_split_medchem_flags_and_consecutive_rotb(self):
+    def test_split_medchem_flags(self):
         fl_cat = metrics.medchem_flags(Chem.MolFromSmiles("Oc1ccc(C(=O)OCC)cc1O"))
         self.assertTrue(fl_cat["pains_b"] and fl_cat["pains_ab"] and fl_cat["catechol"] and fl_cat["ester"])
         fl_q = metrics.medchem_flags(Chem.MolFromSmiles("O=C1C=CC(=O)C=C1"))
         self.assertTrue(fl_q["pains_a"] and fl_q["pains_ab"])
-        self.assertEqual(metrics.max_consecutive_rotatable_bonds(Chem.MolFromSmiles("CCCCCC(=O)NC1CCCCC1")), 4)
-        self.assertEqual(metrics.max_consecutive_rotatable_bonds(Chem.MolFromSmiles("c1ccc2ccccc2c1")), 0)
-        self.assertEqual(metrics.max_consecutive_rotatable_bonds(Chem.MolFromSmiles("CCC(CC)(CC)CC")), 2)
-        self.assertEqual(
-            metrics.max_consecutive_rotatable_bonds(Chem.MolFromSmiles("O=C(NCc1ccccc1)c1ccccc1")), 2
-        )
 
         # 6,6-benzofused aliphatic C/N/O/S cores (aza-chromanes / Brancale-class NMNAT2 bioisosteres)
         for smi in (
@@ -408,10 +420,10 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertGreater(float(ci_df.loc[0, "mean_boot_win_pct"]), 95.0)
         self.assertEqual(float(win_df.loc[0, "vs_arm_a"]), 50.0)
 
-    def test_dual_mode_circles_member_promotion_and_waterfall_conservation(self):
-        # Circle 1: high-ROCS catechol (fails PAINS_B) + close clean O-methyl sibling (Tc >= 0.40) -> rescued!
-        # Circle 2: distinct clean benzamide -> centroid_clean
-        # Circle 3: standalone catechol with no clean sibling -> all_flagged
+    def test_dual_mode_butina_member_promotion_and_waterfall_conservation(self):
+        # Cluster 1: high-ROCS catechol (fails PAINS_B) + close clean O-methyl sibling (Tc >= 0.40) -> rescued!
+        # Cluster 2: distinct clean benzamide -> centroid_clean
+        # Cluster 3: standalone catechol with no clean sibling -> all_flagged
         dirty_cent = "Oc1cc(C(=O)Nc2ccc(F)cc2)ccc1O"
         clean_sib = "COc1cc(C(=O)Nc2ccc(F)cc2)ccc1OC"
         clean_other = "COc1ccc(C(=O)N2CCOCC2)cc1"
@@ -432,19 +444,19 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertEqual(len(mode_a), 4)
         n_a = int(mode_a["is_centroid"].sum())
         self.assertEqual(n_a, 3)
-        statuses = mode_b["circle_status"].value_counts().to_dict()
+        statuses = mode_b["cluster_status"].value_counts().to_dict()
         self.assertEqual(statuses.get("centroid_clean"), 1)
         self.assertEqual(statuses.get("member_promoted"), 1)
         self.assertEqual(statuses.get("all_flagged"), 1)
-        promoted = mode_b[mode_b["circle_status"] == "member_promoted"].iloc[0]
+        promoted = mode_b[mode_b["cluster_status"] == "member_promoted"].iloc[0]
         self.assertEqual(int(promoted["promoted_from_rank"]), 2)
         self.assertEqual(promoted["Canonical"], Chem.MolToSmiles(Chem.MolFromSmiles(clean_sib)))
         wf_map = dict(zip(wf["stage"], wf["count"], strict=True))
         self.assertEqual(
             wf_map["modeB_centroid_clean"]
             + wf_map["modeB_member_promoted"]
-            + wf_map["modeB_all_flagged_circles"],
-            wf_map["modeA_unfiltered_circles"],
+            + wf_map["modeB_all_flagged_clusters"],
+            wf_map["modeA_unfiltered_clusters"],
         )
 
     def test_diversity_cli_single_run_profiles_only_target_and_writes_fresh_cache(self):
@@ -472,8 +484,8 @@ class Tier1Scorecard(unittest.TestCase):
             cached = diversity.load_profile(run_a)
             self.assertIsNotNone(cached)
             self.assertEqual(cached["version"], diversity.DIVERSITY_VERSION)
-            self.assertIn("circles_unfolded_all", cached["arms"]["stop"])
-            self.assertIn("scaffold_circles_all", cached["arms"]["stop"])
+            self.assertIn("butina_unfolded_all", cached["arms"]["stop"])
+            self.assertIn("scaffold_butina_all", cached["arms"]["stop"])
             self.assertFalse((run_b / "cache_stats" / "diversity.json").exists())
 
     def test_dominated_volume_4d_exact_and_fast(self):
@@ -525,7 +537,7 @@ class Tier1Scorecard(unittest.TestCase):
         rows = [
             # Dirty high-ROCS PAINS (rhodanine) -> blocked from best_clean, shown with flags in best_desired
             ("O=C1NC(=S)SC1=Cc1ccccc1", 1.55),
-            # High-ROCS clean drug-like amide with consec_rotb=4 -> passes Gate-1 (diagnostic-only!)
+            # High-ROCS clean drug-like amide -> passes Gate-1
             ("Cc1cc(C(=O)NC(C)COc2cccnc2)no1", 1.50),
             # Clean Class A (full EGCG flavan-gallate skeleton: Murcko=1.0, GenMurk=1.0)
             ("O=C(OC1Cc2ccccc2OC1c1ccccc1)c1ccccc1", 1.45),
@@ -557,7 +569,7 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertEqual(mc["n_desired_unique"], len(rows))
         self.assertGreater(mc["sa_median"], 1.2)
         self.assertGreater(mc["pains_ab_pct"], 0.0)
-        self.assertGreater(mc["rotb_gt3_pct"], 0.0)
+        self.assertNotIn("rotb_gt3_pct", mc)
 
         # Dual-tab contract: best_clean has only Gate-1 clean leads, Class B prioritized ahead of Class A
         clean = res["best_clean"]
@@ -565,7 +577,7 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertGreaterEqual(len(clean), 5)
         self.assertTrue(all(c["clean"] for c in clean))
         self.assertTrue(all(c["sa"] > 1.2 for c in clean))
-        self.assertEqual(clean[0]["smiles"], can[1])  # consec_rotb > 3 is diagnostic-only (not hard-excluded!)
+        self.assertEqual(clean[0]["smiles"], can[1])
         self.assertEqual(clean[1]["smiles"], can[3])  # 6,6-benzofused THQX stays Class B!
         self.assertEqual(clean[1]["hop_class"], "B")
         self.assertEqual(clean[-1]["smiles"], can[2])  # full EGCG skeleton stays Class A
@@ -575,12 +587,12 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertNotIn(can[0], clean_smiles)  # PAINS rhodanine still blocked from best_clean
         self.assertIn(can[4], clean_smiles)
         self.assertNotIn(can[5], clean_smiles)
-        # Raw tab retains top dirty molecules with explicit filter-failure flags (and diagnostic RotB=4)
+        # Raw tab retains top dirty molecules with explicit filter-failure flags
         self.assertEqual(raw[0]["smiles"], can[0])
         self.assertTrue(any(f in raw[0]["flags"] for f in ("PAINS", "BRENK")))
         raw_by_smi = {m["smiles"]: m for m in raw}
         self.assertIn(can[1], raw_by_smi)
-        self.assertIn("RotB=4", raw_by_smi[can[1]]["flags"])
+        self.assertEqual(raw_by_smi[can[1]]["flags"], [])
 
         # Meaningful scaffolds: excludes single-ring cores (rings < 2) and aggregates multi-hit series
         scafs = res["scaffolds_top"]
@@ -599,7 +611,7 @@ class Tier1Scorecard(unittest.TestCase):
                     "verdict": "clean",
                     "axes": {"include_qed": True, "minimize": True, "scheme": "PRCD"},
                     "arms": {"stop": {"desired_ratio": 0.6}},
-                    "medchem": {"clean_true_hop_circles": 200, "true_hop_rocs_max": 1.2},
+                    "medchem": {"clean_true_hop_butina": 200, "true_hop_rocs_max": 1.2},
                     "best_clean": [
                         {"smiles": smi_shared, "rocs": 1.20},
                         {"smiles": smi_a, "rocs": 1.10},
@@ -610,7 +622,7 @@ class Tier1Scorecard(unittest.TestCase):
                     "verdict": "clean",
                     "axes": {"include_qed": True, "minimize": False, "scheme": "PRCD"},
                     "arms": {"stop": {"desired_ratio": 0.5}},
-                    "medchem": {"clean_true_hop_circles": 180, "true_hop_rocs_max": 1.3},
+                    "medchem": {"clean_true_hop_butina": 180, "true_hop_rocs_max": 1.3},
                     "best_clean": [
                         {"smiles": smi_shared, "rocs": 1.40},
                         {"smiles": smi_b, "rocs": 1.30},
@@ -706,7 +718,7 @@ class Tier1Scorecard(unittest.TestCase):
                         "true_hop_count": 320,
                         "true_hop_pct": 64.0,
                         "class_a_count": 80,
-                        "clean_true_hop_circles": 140,
+                        "clean_true_hop_butina": 140,
                         "clean_meaningful_scaffolds": 90,
                         "wetlab_near_hits": 12,
                     },
