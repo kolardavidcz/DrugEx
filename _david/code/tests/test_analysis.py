@@ -158,28 +158,28 @@ class DiversityProfile(unittest.TestCase):
         hats = [f"c1ccc(C{'C' * i})cc1" for i in range(1, 6)]
         p_hats = diversity.arm_profile(diversity.ArmUniques(self._frame([(s, 1, 1) for s in hats])))
         self.assertEqual(p_hats["scaffolds"], 1)
-        self.assertEqual(p_hats["scaffold_internal_diversity"], 0.0)
-        self.assertGreater(p_hats["sidechain_internal_diversity"], 0.0)
+        self.assertEqual(p_hats["scaffold_butina_desired"], 1)
+        self.assertNotIn("internal_diversity", p_hats)
+        self.assertNotIn("effective_desired_yield", p_hats)
 
         skeletons = ["c1ccccc1CC", "c1ccncc1CC", "c1ccc2ccccc2c1CC", "C1CCCCC1CC"]
         p_skel = diversity.arm_profile(
             diversity.ArmUniques(self._frame([(s, 1, 1) for s in skeletons]))
         )
         self.assertEqual(p_skel["scaffolds"], 4)
-        self.assertGreater(p_skel["scaffold_internal_diversity"], 0.0)
-        self.assertEqual(p_skel["sidechain_internal_diversity"], 0.0)
+        self.assertEqual(p_skel["scaffold_butina_desired"], 4)
 
-        # Pairwise + None fingerprint resilience
+        # None fingerprint resilience on thumbnail projection
         fp_a = analysis_helpers.morgan_fp(Chem.MolFromSmiles("c1ccccc1"))
         fp_b = analysis_helpers.morgan_fp(Chem.MolFromSmiles("c1ccncc1CC"))
         fp_c = analysis_helpers.morgan_fp(Chem.MolFromSmiles("C1CCCCC1CO"))
         mixed = [None, fp_a, None, fp_b, fp_c]
-        self.assertEqual(diversity._pairwise_profile(mixed), diversity._pairwise_profile([fp_a, fp_b, fp_c]))
         thumb = diversity._thumb_coordinates(
             types.SimpleNamespace(fingerprints=mixed, desired=[1, 0, 1, 1, 0]),
             types.SimpleNamespace(fingerprints=[fp_a], desired=[0]),
         )
         self.assertEqual(thumb["stop"]["desired"], [0, 1, 0])
+        self.assertEqual(thumb["method"], "PCA (ECFP4)")
 
     def test_butina_invariants_diverse_leads_and_v3_upgrade(self):
         # 5 molecules: 2 close benzene/toluene homologs + 3 distinct scaffolds, mixed Desired flags
@@ -232,11 +232,11 @@ class DiversityProfile(unittest.TestCase):
             upgraded = diversity.ensure_profile(run_dir)
             self.assertIsNotNone(upgraded)
             self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
-            self.assertEqual(upgraded["arms"]["stop"]["internal_diversity"], 0.654)
-            self.assertEqual(upgraded["cross"], {"novelty_rate": 0.5})
+            self.assertNotIn("internal_diversity", upgraded["arms"]["stop"])
+            self.assertNotIn("cross", upgraded)
             self.assertEqual(upgraded["thumb"]["method"], "t-SNE (ECFP4 Tanimoto)")
             self.assertIsNotNone(upgraded["thumb"]["ref"])
-            self.assertIn("sidechain_internal_diversity", upgraded["arms"]["stop"])
+            self.assertNotIn("sidechain_internal_diversity", upgraded["arms"]["stop"])
             self.assertNotIn("circles_all", upgraded["arms"]["prior"])
             self.assertNotIn("circles_desired", upgraded["arms"]["stop"])
             self.assertEqual(upgraded["arms"]["prior"]["butina_all"], b_arm["butina_all"])
@@ -351,11 +351,11 @@ class DiversityProfile(unittest.TestCase):
             upgraded = diversity.ensure_profile(run_dir)
             self.assertIsNotNone(upgraded)
             self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
-            self.assertEqual(upgraded["arms"]["stop"]["internal_diversity"], 0.701)
-            self.assertEqual(upgraded["cross"], {"novelty_rate": 0.4})
+            self.assertNotIn("internal_diversity", upgraded["arms"]["stop"])
+            self.assertNotIn("cross", upgraded)
             self.assertEqual(upgraded["thumb"]["method"], "t-SNE (ECFP4 Tanimoto)")
             self.assertIsNotNone(upgraded["thumb"]["ref"])
-            self.assertIn("sidechain_internal_diversity", upgraded["arms"]["stop"])
+            self.assertNotIn("sidechain_internal_diversity", upgraded["arms"]["stop"])
             self.assertNotIn("circles_desired", upgraded["arms"]["stop"])
             self.assertNotIn("circles_unfolded_desired", upgraded["arms"]["stop"])
             self.assertNotIn("scaffold_circles_desired", upgraded["arms"]["prior"])
@@ -743,6 +743,7 @@ class Tier1Scorecard(unittest.TestCase):
                     "axes": {
                         "scheme": "PRTD",
                         "prtd_distance_metric": "mean",
+                        "n_samples": 5000,
                         "epsilon": 0.1,
                         "minimize": True,
                         "reference_conformers": 4,
@@ -850,6 +851,7 @@ class Tier1Scorecard(unittest.TestCase):
             self.assertEqual(payload["scaffold_vocab"], [scaf_a])
             run_obj = payload["runs"][0]
             self.assertEqual(run_obj["scaf_bag"], [[0, 5, 1.22, 1]])
+            self.assertEqual(run_obj["factors"]["n_samples"], "N=5,000")
             self.assertEqual(run_obj["factors"]["dissim"], "murcko_ecfp4 · β=0.2")
             self.assertAlmostEqual(run_obj["common_3d"]["common_rocs_mean"], 1.15)
             self.assertAlmostEqual(run_obj["best_clean"][0]["common_rocs"], 1.15)
@@ -902,14 +904,7 @@ class Tier1Scorecard(unittest.TestCase):
             for c in cores:
                 self.assertIsNotNone(Chem.MolFromSmiles(c), c)
 
-        # 2. ReplaceCore sidechains preserve attachment context (acetyl != formylmethyl).
-        pair_df = pd.DataFrame(
-            {"Canonical": ["CC(=O)c1ccccc1", "O=CCc1ccccc1"], "Valid": [1, 1], "Desired": [1, 1]}
-        )
-        prof = diversity.arm_profile(diversity.ArmUniques(pair_df))
-        self.assertGreater(prof["sidechain_internal_diversity"], 0.0)
-
-        # 3. Unified classify_egcg_hop agrees identically across collapse & scorecard,
+        # 2. Unified classify_egcg_hop agrees identically across collapse & scorecard,
         #    and QED_raw overrides modified ClippedScore QED for Gate-1 Clean evaluation.
         rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
         rows = [

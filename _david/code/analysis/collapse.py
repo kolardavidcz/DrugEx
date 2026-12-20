@@ -54,7 +54,7 @@ from _david.code.analysis.metrics import (
     classify_egcg_hop,
 )
 from _david.code.rl.config import EGCG, PROJECT_ROOT
-from _david.code.rl.provenance import arm_is_complete, atomic_write_text
+from _david.code.rl.infra.provenance import arm_is_complete, atomic_write_text
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 10
+COLLAPSE_CACHE_VERSION = 11
 
 #: Unfolded radius-2 Morgan count generator (avoids folded bit-collision/size bias).
 _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
@@ -657,7 +657,6 @@ def _curate_stop_arm(
         med_qed = float(np.median([m[2]["qed"] for m in members]))
         m_sa = [m[2]["sa"] for m in members if math.isfinite(m[2]["sa"])]
         med_sa = float(np.median(m_sa)) if m_sa else math.nan
-        series_score = float(best_rocs) * (1.0 + 0.15 * math.log1p(n_hits))
         best_wl = max(members, key=lambda m: m[2]["nearest_active_sim"])
         scaf_summaries.append(
             {
@@ -669,7 +668,6 @@ def _curate_stop_arm(
                 "hop_class": best_cur["hop_class"],
                 "egcg_murcko": round(float(best_cur["egcg_murcko"]), 3),
                 "rings": int(best_cur["rings"]),
-                "series_score": round(series_score, 4),
                 "best_mol_smiles": best_smi,
                 "best_mol_rocs": round(float(best_rocs), 3),
                 "nearest_active_id": best_wl[2]["nearest_active_id"] or None,
@@ -683,11 +681,11 @@ def _curate_stop_arm(
 
     multi_hit = sorted(
         [s for s in scaf_summaries if s["n_hits"] >= 2],
-        key=lambda s: (-s["series_score"], -s["n_hits"], -s["best_rocs"], s["smiles"]),
+        key=lambda s: (-s["best_rocs"], -s["n_hits"], s["smiles"]),
     )
     single_hit = sorted(
         [s for s in scaf_summaries if s["n_hits"] == 1],
-        key=lambda s: (-s["series_score"], -s["best_rocs"], s["smiles"]),
+        key=lambda s: (-s["best_rocs"], s["smiles"]),
     )
 
     scaffolds_top: list[dict[str, Any]] = []
@@ -966,6 +964,10 @@ def _axes(config: dict[str, Any]) -> dict[str, Any]:
             "scheme",
             "prtd_distance_metric",
             "epsilon",
+            "n_samples",
+            "epochs",
+            "patience",
+            "min_epochs",
             "minimize",
             "reference_conformers",
             "max_conformers",
@@ -1171,7 +1173,6 @@ def _diversity_summary(
 
     stop_div = (profile.get("arms") or {}).get("stop") or {}
     prior_div = (profile.get("arms") or {}).get("prior") or {}
-    cross = profile.get("cross") or {}
     summary: dict[str, Any] = {
         "effective_molecules": stop_div.get("effective_molecules"),
         "prior_effective_molecules": prior_div.get("effective_molecules"),
@@ -1191,25 +1192,10 @@ def _diversity_summary(
         "scaffold_butina_desired": stop_div.get("scaffold_butina_desired"),
         "prior_scaffold_butina_all": prior_div.get("scaffold_butina_all"),
         "prior_scaffold_butina_desired": prior_div.get("scaffold_butina_desired"),
-        "internal_diversity": stop_div.get("internal_diversity"),
-        "scaffold_internal_diversity": stop_div.get("scaffold_internal_diversity"),
-        "sidechain_internal_diversity": stop_div.get("sidechain_internal_diversity"),
         "scaffold_entropy_ratio": stop_div.get("scaffold_entropy_ratio"),
-        "nn_sim_p50": stop_div.get("nn_sim_p50"),
-        "nn_sim_p90": stop_div.get("nn_sim_p90"),
-        "near_dup_rate": stop_div.get("near_dup_rate"),
-        "novelty_rate": cross.get("novelty_rate"),
-        "prior_echo_rate": cross.get("prior_echo_rate"),
-        "prior_sim_p50": cross.get("prior_sim_p50"),
     }
-    stop_arm = arms.get("stop") or {}
-    summary["effective_desired_yield"] = round(
-        (stop_arm.get("desired_ratio") or 0.0)
-        * (summary.get("effective_scaffolds") or 0.0)
-        / max(n_expected, 1),
-        4,
-    )
-    for key in ("thumb", "arms", "cross"):
+    _ = n_expected
+    for key in ("thumb", "arms"):
         if profile.get(key):
             summary[key] = profile[key]
     return summary
@@ -1538,30 +1524,10 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
                 "butina_unfolded_all": div.get("butina_unfolded_all"),
                 "scaffold_butina_desired": div.get("scaffold_butina_desired"),
                 "scaffold_butina_all": div.get("scaffold_butina_all"),
-                "internal_div": div.get("internal_diversity"),
-                "scaffold_internal_div": div.get("scaffold_internal_diversity"),
-                "sidechain_internal_div": div.get("sidechain_internal_diversity"),
                 "scaffold_entropy": div.get("scaffold_entropy_ratio"),
-                "edy": div.get("effective_desired_yield"),
                 "n_desired_unique": mc.get("n_desired_unique"),
-                "clean_count": mc.get("clean_count"),
-                "clean_pct": mc.get("clean_pct"),
-                "true_hop_count": mc.get("true_hop_count"),
-                "true_hop_pct": mc.get("true_hop_pct"),
-                "class_a_count": mc.get("class_a_count"),
-                "egcg_clone_pct": mc.get("egcg_clone_pct"),
-                "pains_ab_pct": mc.get("pains_ab_pct"),
-                "brenk_pct": mc.get("brenk_pct"),
                 "qed_median": mc.get("qed_median"),
                 "sa_median": mc.get("sa_median"),
-                "clean_rocs_median": mc.get("clean_rocs_median"),
-                "true_hop_rocs_max": mc.get("true_hop_rocs_max"),
-                "clean_true_hop_butina": mc.get("clean_true_hop_butina"),
-                "clean_meaningful_scaffolds": mc.get("clean_meaningful_scaffolds"),
-                "wetlab_active_sim_p90": mc.get("wetlab_active_sim_p90"),
-                "wetlab_near_hits": mc.get("wetlab_near_hits"),
-                "wetlab_best_sim": mc.get("wetlab_best_sim"),
-                "wetlab_best_id": mc.get("wetlab_best_id"),
             }
         )
     pd.DataFrame(rows).to_csv(path, sep="\t", index=False)

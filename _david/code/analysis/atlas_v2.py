@@ -30,12 +30,12 @@ from typing import Any
 import pandas as pd
 
 from _david.code.analysis._helpers import iter_run_dirs
-from _david.code.analysis.collapse import _depict, wetlab_actives_metadata
+from _david.code.analysis.collapse import _depict
 from _david.code.analysis.collapse import build as scan_build
 from _david.code.analysis.cross_eval import RULER_SPEC as CURRENT_RULER_SPEC
 from _david.code.analysis.diversity import load_profile
 from _david.code.rl.config import PROJECT_ROOT
-from _david.code.rl.provenance import atomic_write_text
+from _david.code.rl.infra.provenance import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +44,10 @@ TEMPLATE = Path(__file__).with_name("atlas_v2_template.html")
 
 #: The tree's floors, configured in default hierarchy.
 LAYERS: tuple[dict[str, str], ...] = (
+    {"id": "n_samples", "label": "samples / epoch"},
     {"id": "reward", "label": "reward scheme"},
     {"id": "budget", "label": "conformer budget"},
-    {"id": "geometry", "label": "geometry (refs · minimization)"},
+    {"id": "geometry", "label": "geometry (refs · engine)"},
     {"id": "epsilon", "label": "exploration ε"},
     {"id": "color", "label": "colour force field"},
     {"id": "shape_color", "label": "shape/colour weight"},
@@ -72,17 +73,15 @@ _HIER_KEYS = (
     "butina_unfolded_desired",
     "scaffold_butina_all",
     "scaffold_butina_desired",
-    "scaffold_internal_diversity",
-    "sidechain_internal_diversity",
     "scaffold_entropy_ratio",
-    "effective_desired_yield",
 )
 _VERDICT_KEYS = ("collapsed", "concentrated", "clean", "unlearned")
 
 
 def _factors(axes: dict[str, Any]) -> dict[str, str]:
-    """Fold the campaign's axes onto the tree's six floors as short strings."""
+    """Fold the campaign's axes onto the tree's floors as short strings."""
     epsilon = axes.get("epsilon")
+    n_samples = axes.get("n_samples")
     refs, cons = axes.get("reference_conformers"), axes.get("max_conformers")
     weight = axes.get("alignment_shape_weight")
     scheme = str(axes.get("scheme") or "—")
@@ -115,6 +114,7 @@ def _factors(axes: dict[str, Any]) -> dict[str, str]:
     if beta is not None and float(beta) > 0:
         dissim_bits.append(f"β={float(beta):g}")
     return {
+        "n_samples": "—" if n_samples is None else f"N={int(n_samples):,}",
         "reward": reward,
         "epsilon": "—" if epsilon is None else f"{epsilon:g}",
         "geometry": (
@@ -298,7 +298,7 @@ def _tree_run(
     profile = load_profile(run_dir or (OUTPUT_ROOT / record["run"]))
     summary = record.get("diversity") or {}
     source = profile or summary
-    diversity = {key: source[key] for key in ("arms", "cross", "thumb") if source.get(key)}
+    diversity = {key: source[key] for key in ("arms", "thumb") if source.get(key)}
     if diversity:
         stop_arm = diversity.setdefault("arms", {}).setdefault("stop", {})
         for key in _HIER_KEYS:
@@ -464,27 +464,14 @@ def _build_scaffold_index_and_campaign(
         all_slots,
         key=lambda s: (-s["n_runs"], -s["total_hits"], -s["best_rocs"], s["smiles"]),
     )[:30]
-    top_true_hops = sorted(
-        [s for s in all_slots if s["hop_class"] == "B" and s["best_mol_smiles"]],
-        key=lambda s: (
-            -(s["best_rocs"] * (1.0 + 0.15 * math.log1p(s["total_hits"]))),
-            -s["best_rocs"],
-            s["smiles"],
-        ),
-    )[:30]
-    wetlab_adjacent = sorted(
-        [
-            s
-            for s in all_slots
-            if s["nearest_active_sim"] is not None and float(s["nearest_active_sim"]) >= 0.36
-        ],
-        key=lambda s: (-float(s["nearest_active_sim"]), -s["best_rocs"], s["smiles"]),
+    top_rocs = sorted(
+        [s for s in all_slots if s["best_mol_smiles"]],
+        key=lambda s: (-s["best_rocs"], -s["total_hits"], s["smiles"]),
     )[:30]
 
     return vocab, {
         "consensus": _finalize(consensus),
-        "top_true_hops": _finalize(top_true_hops),
-        "wetlab_adjacent": _finalize(wetlab_adjacent),
+        "top_rocs": _finalize(top_rocs),
     }
 
 
@@ -549,13 +536,6 @@ def tree_payload(
         )
         if butina_vals:
             totals[f"{verdict}_butina_desired"] = butina_vals[len(butina_vals) // 2]
-    novelties = [
-        r["diversity"]["novelty_rate"]
-        for r in judged
-        if r["diversity"].get("novelty_rate") is not None
-    ]
-    if novelties:
-        totals["novelty_min"] = round(min(novelties), 3)
 
     families = []
     for family in FAMILIES:
@@ -578,7 +558,6 @@ def tree_payload(
         "totals": totals,
         "scaffold_vocab": scaffold_vocab,
         "campaign_scaffolds": campaign_scaffolds,
-        "wetlab_summary": wetlab_actives_metadata(),
         "cross_eval_summary": {
             "n_runs": len(run_3d_map),
             "n_mols": len(mol_3d_map),
