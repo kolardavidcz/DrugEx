@@ -33,7 +33,7 @@ ARTIFACTS = {
     "rl_fit.tsv": "Per-epoch training diagnostics",
     "rl_smiles.tsv": "Scored held-out evaluation samples by epoch",
     "rl_train_smiles.tsv": "Every molecule generated and scored during training epochs (FAIR)",
-    "eval_probes": "Per-epoch pure-agent eval probe SMILES (SEDiv@1k / #Substructures)",
+    "eval_probes": "Per-epoch pure-agent eval probe SMILES (Taylor-Butina diversity)",
     "rl_timing.tsv": "Per-epoch wall-clock stage breakdown",
     "reference.sdf": "Reference conformer bank",
     "config.json": "Resolved configuration and final summary",

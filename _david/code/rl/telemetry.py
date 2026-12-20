@@ -7,6 +7,7 @@ Self-contained inside ``_david.code.rl`` (pure RDKit + stdlib + NumPy/Pandas; ne
 from __future__ import annotations
 
 import dataclasses
+import heapq
 import math
 import os
 import time
@@ -21,7 +22,8 @@ from rdkit import Chem, DataStructs
 from rdkit.Chem import FilterCatalog, rdFingerprintGenerator
 
 _MORGAN_FP_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
-_SPARSE_MORGAN_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2)
+#: Default ECFP4 Tanimoto similarity threshold for Taylor-Butina clustering (distance <= 0.60).
+BUTINA_SIM_DEFAULT = 0.40
 
 # Exact RDKit CalcNumRotatableBonds(..., Strict) SMARTS: excludes rigid planar
 # amide/ester/thioamide/amidine bonds and symmetric terminal CX3/t-Bu groups.
@@ -189,19 +191,111 @@ def scorer_timings(env: Any) -> ScorerTimings | None:
     return None
 
 
-def _sphere_exclusion_count(fps: Sequence[Any], *, sim_threshold: float) -> int:
-    """Greedy sphere-exclusion (#Circles) centroid count at ``Tanimoto < sim_threshold``."""
-    centroids: list[Any] = []
-    for fp in fps:
-        if fp is None:
+def butina_clusters(
+    fps: Sequence[Any], *, sim_threshold: float = BUTINA_SIM_DEFAULT
+) -> tuple[tuple[int, ...], ...]:
+    """Exact sparse Taylor-Butina clustering (Butina 1999, ``reordering=True``) on Tanimoto distance.
+
+    Produces clusters bit-identical to ``rdkit.ML.Cluster.Butina.ClusterData(dists, n, 1 - sim_threshold,
+    isDistData=True, reordering=True)`` while storing only neighbor pairs with ``1 - Tanimoto <= dist_thresh``
+    and maintaining dynamic degrees with a lazy max-heap (``O(E log N)`` instead of ``O(K * N log N)``).
+    Indices in returned tuples correspond to positions in the input ``fps`` sequence (``None`` entries skipped).
+    """
+    valid_pos = [idx for idx, fp in enumerate(fps) if fp is not None]
+    n = len(valid_pos)
+    if n == 0:
+        return ()
+    if n == 1:
+        return ((valid_pos[0],),)
+
+    valid_fps = [fps[i] for i in valid_pos]
+    dist_thresh = 1.0 - float(sim_threshold)
+    # Match RDKit Butina.ClusterData neighbor order (ascending local index, self included).
+    neighbors: list[list[int]] = [[i] for i in range(n)]
+    for i in range(1, n):
+        sims = DataStructs.BulkTanimotoSimilarity(valid_fps[i], valid_fps[:i])
+        nbr_i = neighbors[i]
+        for j, sim in enumerate(sims):
+            if 1.0 - sim <= dist_thresh:
+                neighbors[j].append(i)
+                nbr_i.append(j)
+        # Keep ascending index order so cluster member lists match np.where(dist_matrix[i] <= distThresh).
+        nbr_i.sort()
+
+    # Exact degree tracking + lazy max-heap ordered by descending (unassigned_degree, local_idx).
+    deg = [len(nbrs) for nbrs in neighbors]
+    heap: list[tuple[int, int]] = [(-deg[i], -i) for i in range(n) if deg[i] > 1]
+    heapq.heapify(heap)
+    seen = [False] * n
+    clusters: list[tuple[int, ...]] = []
+
+    while heap:
+        neg_d, neg_idx = heapq.heappop(heap)
+        idx = -neg_idx
+        if seen[idx]:
             continue
-        if not centroids:
-            centroids.append(fp)
+        cur_d = deg[idx]
+        if cur_d <= 1:
             continue
-        sims = DataStructs.BulkTanimotoSimilarity(fp, centroids)
-        if not sims or max(sims) < sim_threshold:
-            centroids.append(fp)
-    return len(centroids)
+        if -neg_d != cur_d:
+            heapq.heappush(heap, (-cur_d, neg_idx))
+            continue
+
+        members_local = [idx]
+        seen[idx] = True
+        for nbr in neighbors[idx]:
+            if not seen[nbr]:
+                members_local.append(nbr)
+                seen[nbr] = True
+        clusters.append(tuple(valid_pos[m] for m in members_local))
+
+        # Decrement unassigned neighbor count for every unassigned neighbor of every newly claimed point.
+        affected: set[int] = set()
+        for m in members_local:
+            for nbr in neighbors[m]:
+                if not seen[nbr]:
+                    deg[nbr] -= 1
+                    affected.add(nbr)
+        for pt in affected:
+            if deg[pt] > 1:
+                heapq.heappush(heap, (-deg[pt], -pt))
+
+    # Remaining singletons in descending original index order (matching Butina.ClusterData).
+    for idx in range(n - 1, -1, -1):
+        if not seen[idx]:
+            clusters.append((valid_pos[idx],))
+    return tuple(clusters)
+
+
+def butina_summary(
+    fps: Sequence[Any], *, sim_threshold: float = BUTINA_SIM_DEFAULT
+) -> dict[str, Any]:
+    """Summarize Taylor-Butina cluster count, populated series (size >= 2), singletons, and top-cluster share."""
+    n_valid = sum(1 for fp in fps if fp is not None)
+    if n_valid == 0:
+        return {
+            "n_clusters": 0,
+            "n_series": 0,
+            "n_singletons": 0,
+            "singleton_frac": 0.0,
+            "top1_share": 0.0,
+            "top5_share": 0.0,
+            "top5_sizes": [],
+        }
+    clusters = butina_clusters(fps, sim_threshold=sim_threshold)
+    n_cl = len(clusters)
+    sizes = [len(c) for c in clusters]
+    n_single = sum(1 for s in sizes if s == 1)
+    n_series = n_cl - n_single
+    return {
+        "n_clusters": n_cl,
+        "n_series": n_series,
+        "n_singletons": n_single,
+        "singleton_frac": round(n_single / n_cl, 4) if n_cl else 0.0,
+        "top1_share": round(sizes[0] / n_valid, 4) if sizes else 0.0,
+        "top5_share": round(sum(sizes[:5]) / n_valid, 4) if sizes else 0.0,
+        "top5_sizes": sizes[:5],
+    }
 
 
 def _max_consecutive_rotatable_bonds(mol: Chem.Mol) -> int:
@@ -253,28 +347,29 @@ def _medchem_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
 
 
 def pure_agent_diversity(
-    smiles: Sequence[str], *, sim_threshold: float = 0.35
+    smiles: Sequence[str], *, sim_threshold: float = BUTINA_SIM_DEFAULT
 ) -> dict[str, float | int]:
-    """Compute pure-agent ``SEDiv@1k`` (distance ``0.65``) and ``#Substructures@1k`` (no 3D ROCS).
+    """Compute pure-agent Taylor-Butina diversity on per-epoch probe draws (no 3D ROCS).
 
-    ``agent_sediv_1k`` divides greedy sphere-exclusion clusters (ECFP4 2048-bit, Tanimoto
-    similarity cutoff ``sim_threshold = 0.35``, i.e. distance ``0.65`` per Thomas et al. 2024)
-    by ``len(smiles)`` so duplication or invalidity never inflates the score during collapse.
-    ``agent_substructures_1k`` counts unique unfolded Morgan radius-2 keys (Özçelik & Grisoni 2025).
+    Clusters unique valid molecules with density-ranked Taylor-Butina (ECFP4 2048-bit,
+    Tanimoto similarity cutoff ``sim_threshold = 0.40``, i.e. distance ``<= 0.60``).
+    ``agent_butina_ratio_1k`` divides cluster count by ``len(smiles)`` so duplication or
+    invalidity never inflates diversity during mode collapse.
     """
     n_total = len(smiles)
     if n_total == 0:
         return {
             "agent_valid_1k": 0.0,
             "agent_unique_1k": 0.0,
-            "agent_sediv_1k": 0.0,
-            "agent_substructures_1k": 0,
+            "agent_butina_clusters_1k": 0,
+            "agent_butina_ratio_1k": 0.0,
+            "agent_butina_series_1k": 0,
+            "agent_butina_top1_share_1k": 0.0,
         }
 
     n_valid = 0
     seen: set[str] = set()
     fps: list[Any] = []
-    substruct_keys: set[int] = set()
     for smi in smiles:
         if not isinstance(smi, str) or not smi or "." in smi:
             continue
@@ -287,16 +382,15 @@ def pure_agent_diversity(
             continue
         seen.add(canonical)
         fps.append(_MORGAN_FP_GEN.GetFingerprint(mol))
-        substruct_keys.update(
-            _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol).GetNonzeroElements().keys()
-        )
 
-    n_circles = _sphere_exclusion_count(fps, sim_threshold=sim_threshold)
+    summary = butina_summary(fps, sim_threshold=sim_threshold)
     return {
         "agent_valid_1k": round(n_valid / n_total, 4),
         "agent_unique_1k": round(len(seen) / n_total, 4),
-        "agent_sediv_1k": round(n_circles / n_total, 4),
-        "agent_substructures_1k": len(substruct_keys),
+        "agent_butina_clusters_1k": int(summary["n_clusters"]),
+        "agent_butina_ratio_1k": round(int(summary["n_clusters"]) / n_total, 4),
+        "agent_butina_series_1k": int(summary["n_series"]),
+        "agent_butina_top1_share_1k": float(summary["top1_share"]),
     }
 
 
@@ -304,17 +398,18 @@ def final_arm_diagnostics(
     table: pd.DataFrame,
     *,
     rocs_column: str | None = None,
-    circles_sim_60: float = 0.40,
-    circles_sim_65: float = 0.35,
-    sediv_k: int = 1000,
+    butina_sim: float = BUTINA_SIM_DEFAULT,
+    qed_gate: float = 0.50,
+    sa_gate: float = 3.74,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Fast end-of-run ``#Circles``, ``SEDiv@1k``, ``#Substructures``, and Gate-0 MedChem audit.
+    """Fast end-of-run Taylor-Butina diversity and Gate-1 Clean MedChem audit.
 
-    Runs in seconds on a 5,000-molecule stop arm; orders unique valid molecules by descending
-    3D ROCS score before greedy sphere exclusion and computes Gate-0 clean ``#Circles``
-    filter-first so PAINS/BRENK/floppy centers cannot shadow clean chemical series.
+    Clusters unique valid molecules and Gate-1 Clean Desired molecules (``QED >= qed_gate`` when
+    present, ``SA_raw <= sa_gate`` when present, ``not PAINS_A+B``, ``not BRENK``; floppy
+    ``consec_rotb > 3`` is tracked diagnostically only) via sparse Taylor-Butina (Butina 1999).
     """
+    _ = seed
     started = time.perf_counter()
     if table.empty or "Valid" not in table.columns:
         return {"n_unique_valid": 0, "elapsed_s": 0.0}
@@ -335,7 +430,11 @@ def final_arm_diagnostics(
 
     if rocs_column is None:
         rocs_column = next(
-            (col for col in valid.columns if "TanimotoCombo" in col or col == "ROCS"),
+            (
+                col
+                for col in valid.columns
+                if "TanimotoCombo" in col or "TverskyCombo" in col or col == "ROCS"
+            ),
             None,
         )
     valid["_desired"] = (
@@ -343,14 +442,30 @@ def final_arm_diagnostics(
         if "Desired" in valid.columns
         else 0
     )
-    if rocs_column and rocs_column in valid.columns:
-        valid["_rocs"] = pd.to_numeric(valid[rocs_column], errors="coerce").fillna(-math.inf)
-    else:
-        valid["_rocs"] = 0.0
+    valid["_rocs"] = (
+        pd.to_numeric(valid[rocs_column], errors="coerce").fillna(-math.inf)
+        if rocs_column and rocs_column in valid.columns
+        else 0.0
+    )
+    valid["_qed"] = (
+        pd.to_numeric(valid["QED"], errors="coerce").fillna(math.nan)
+        if "QED" in valid.columns
+        else math.nan
+    )
+    valid["_sa_raw"] = (
+        pd.to_numeric(valid["SA_raw"], errors="coerce").fillna(math.nan)
+        if "SA_raw" in valid.columns
+        else math.nan
+    )
 
     grouped = (
         valid.groupby("Canonical", sort=False)
-        .agg(desired=("_desired", "max"), rocs=("_rocs", "max"))
+        .agg(
+            desired=("_desired", "max"),
+            rocs=("_rocs", "max"),
+            qed=("_qed", "max"),
+            sa_raw=("_sa_raw", "min"),
+        )
         .reset_index()
         .sort_values(by=["rocs", "desired", "Canonical"], ascending=[False, False, True])
         .reset_index(drop=True)
@@ -359,7 +474,6 @@ def final_arm_diagnostics(
     catalogs = _medchem_catalogs()
     all_fps: list[Any] = []
     clean_desired_fps: list[Any] = []
-    substruct_keys: set[int] = set()
     n_desired = 0
     n_pains_a = 0
     n_pains_b = 0
@@ -373,9 +487,6 @@ def final_arm_diagnostics(
             continue
         fp = _MORGAN_FP_GEN.GetFingerprint(mol)
         all_fps.append(fp)
-        substruct_keys.update(
-            _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol).GetNonzeroElements().keys()
-        )
         hit_a = bool(catalogs["pains_a"].HasMatch(mol))
         hit_b = bool(catalogs["pains_b"].HasMatch(mol))
         hit_ab = hit_a or hit_b
@@ -388,42 +499,34 @@ def final_arm_diagnostics(
         n_floppy += int(hit_floppy)
         if int(row.desired) == 1:
             n_desired += 1
-            if not (hit_ab or hit_brenk or hit_floppy):
+            qed_ok = math.isnan(float(row.qed)) or float(row.qed) >= qed_gate
+            sa_ok = math.isnan(float(row.sa_raw)) or float(row.sa_raw) <= sa_gate
+            if qed_ok and sa_ok and not (hit_ab or hit_brenk):
                 clean_desired_fps.append(fp)
 
     n_unique = len(all_fps)
     denom = n_unique or 1
-    if n_unique > sediv_k:
-        rng = np.random.default_rng(seed)
-        sample_idx = sorted(int(i) for i in rng.choice(n_unique, size=sediv_k, replace=False))
-        sediv_sample = [all_fps[i] for i in sample_idx]
-    else:
-        sediv_sample = all_fps
-    sediv_val = (
-        round(_sphere_exclusion_count(sediv_sample, sim_threshold=circles_sim_65) / len(sediv_sample), 4)
-        if sediv_sample
-        else 0.0
-    )
+    all_butina = butina_summary(all_fps, sim_threshold=butina_sim)
+    clean_butina = butina_summary(clean_desired_fps, sim_threshold=butina_sim)
 
     return {
         "n_unique_valid": n_unique,
         "n_unique_desired": n_desired,
-        "circles_all_d60": _sphere_exclusion_count(all_fps, sim_threshold=circles_sim_60),
-        "circles_all_d65": _sphere_exclusion_count(all_fps, sim_threshold=circles_sim_65),
-        "sediv_1k_d65": sediv_val,
-        "substructures_all": len(substruct_keys),
+        "butina_sim": float(butina_sim),
+        "butina_clusters_all": int(all_butina["n_clusters"]),
+        "butina_series_all": int(all_butina["n_series"]),
+        "butina_ratio_all": round(int(all_butina["n_clusters"]) / denom, 4),
+        "butina_singleton_frac_all": float(all_butina["singleton_frac"]),
+        "butina_top1_share_all": float(all_butina["top1_share"]),
         "pains_a_pct": round(100.0 * n_pains_a / denom, 2),
         "pains_b_pct": round(100.0 * n_pains_b / denom, 2),
         "pains_ab_pct": round(100.0 * n_pains_ab / denom, 2),
         "brenk_pct": round(100.0 * n_brenk / denom, 2),
         "floppy_gt3_pct": round(100.0 * n_floppy / denom, 2),
         "clean_desired_unique": len(clean_desired_fps),
-        "clean_desired_circles_d60": _sphere_exclusion_count(
-            clean_desired_fps, sim_threshold=circles_sim_60
-        ),
-        "clean_desired_circles_d65": _sphere_exclusion_count(
-            clean_desired_fps, sim_threshold=circles_sim_65
-        ),
+        "clean_desired_butina_clusters": int(clean_butina["n_clusters"]),
+        "clean_desired_butina_series": int(clean_butina["n_series"]),
+        "clean_desired_butina_top1_share": float(clean_butina["top1_share"]),
         "elapsed_s": round(time.perf_counter() - started, 3),
     }
 

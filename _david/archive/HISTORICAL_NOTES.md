@@ -1,6 +1,9 @@
 # Retired / Superseded Historical Notes & Archived Docs
 
-> **Provenance archive only.** Consult this file when inspecting legacy runs in `_david/output/`, historical studies in `_david/results/studies/`, or source-paper errata. Live pipeline ground facts live in [`../BASE_FACTS.md`](../BASE_FACTS.md) and [`../code/rl/config.py`](../code/rl/config.py).
+> [!CAUTION] PROVENANCE ARCHIVE ONLY — DO NOT TAKE INSPIRATION FROM PAST RUNS
+> - **Never take design, hyperparameter, or methodological inspiration** from archived past runs (`_david/output/archive/`), archived reports (`_david/archive/old_reports/`), or any retired choice listed below.
+> - Every retired setting was deliberately changed for documented scientific or supervisor reasons — do not copy, revive, or extrapolate from legacy configs, scoring schemes, or archived run trends when designing new experiments.
+> - Consult this file strictly for audit provenance or source-paper errata. Design all new work exclusively from live [`../BASE_FACTS.md`](../BASE_FACTS.md) and [`../code/rl/config.py`](../code/rl/config.py).
 
 ## Stored Reference Errata & Zero-Context Provenance Notes
 
@@ -20,7 +23,8 @@
 - **[RETIRED 2026-12-19]** *`PRTD` (`ParetoTanimotoDistance`) reward scheme:* Dropped per supervisor feedback; active pure-`ETKDGv3` thesis runs use `PRCD` as the sole Pareto scheme. Historical `PRTD` runs remain archived under `_david/output/archive/`.
 - **[ARCHIVED 2026-12-19]** *Legacy `_david/output/` run split:* Moved all pre-pure-`ETKDGv3` runs into `_david/output/archive/` (`archive/MMFF94s/` for `m=1`, `archive/ETKDG_mmff_ref/` for legacy `m=0` runs whose `reference.sdf` used MMFF94s energies & 70 epochs, and `archive/incomplete/` + `_david/output/.pull_ignore` for failed runs). Default `analysis/` scans exclude `archive/` so live views stay pure-`ETKDGv3`; pass `--include-archive` to cross-check archived runs.
 - **[SUPERSEDED 2026-12-18 by pure `ETKDGv3`]** `2026-11-10` *`MMFF94s` (`dielectric = 78.4, dielectric_model = 1`) relaxation default:* Retired to [`code/mmff94s.py`](code/mmff94s.py) after supervisor feedback and the [`20261218_nmnat2_neutral_audit`](../results/studies/conformer/20261218_nmnat2_neutral_audit/REPORT.md). Whenever referencing historical `minimize=True` runs in thesis prose, keep `dielectric = 78.4, model = 1` labelled **uniform dielectric screening**, never an implicit solvent model.
-- **[SUPERSEDED 2026-12-18]** `2026-11-10` / `2026-11-17` *Farthest-point (Rule A) & ascending MMFF94s-energy (Rule B) reference-bank selection:* Replaced by unbiased `ETKDGv3` + greedy heavy-atom `RMSD > 0.5 Å` (McNutt 2023).
+- **[SUPERSEDED 2026-12-20 by `Butina(RMSD_pred)`]** `2026-12-18` *Sequential greedy heavy-atom `RMSD > 0.5 Å` reference-bank selection (`greedy_rmsd`, previously misattributed to McNutt 2023 which used UFF-energy sorting):* Replaced by density-ranked Taylor–Butina (`Butina 1999`, `reordering=True`) on `M = 250` unpruned `ETKDGv3` conformers at PubChem3D's `RMSD_pred` cutoff (`Bolton et al. 2011`; `0.6 Å` for EGCG).
+- **[SUPERSEDED 2026-12-18]** `2026-11-10` / `2026-11-17` *Farthest-point (Rule A) & ascending MMFF94s-energy (Rule B) reference-bank selection:* Retired alongside `MMFF94s` relaxation.
 - **[SUPERSEDED 2026-12-18]** `2026-11-12` *MMFF94s stereo-inversion drop inside `_relax`:* Archived in [`code/mmff94s.py`](code/mmff94s.py); pure `ETKDGv3` reference stereo checking remains in [`../code/rl/conformers.py`](../code/rl/conformers.py).
 - **[SUPERSEDED 2026-12-18 — v9 Gate-1]** *Hard `consec_rotb <= 3` MedChem exclusion:* Demoted to diagnostic-only (`DIAG_ROTB_THRESHOLD = 3`, `COLLAPSE_CACHE_VERSION = 9`) after [`Filter_Proof_Report.md`](../results/studies/filter_audit/Filter_Proof_Report.md) showed clean drug-like benzamides (`consec_rotb = 4`, `Lilly_demerits = 0`, `ROCS > 1.07`) were falsely excluded.
 - **[SUPERSEDED 2026-12-17]** *Class B 6,6-benzofused (`chromane_bioisostere`) SMARTS ban:* Removed from Class A/B separation; live Class A/B uses pure 2D EGCG scaffold distance (`Murcko Tc >= 0.50` or `GenMurk Tc >= 0.70`).

@@ -1,20 +1,20 @@
-"""Pure ETKDGv3 conformer chemistry: parallel embedding, stereo policy, and greedy-RMSD reference bank."""
+"""Pure ETKDGv3 conformer chemistry: parallel embedding, stereo policy, and Taylor-Butina reference bank."""
 
 from __future__ import annotations
 
 import logging
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 from rdkit import Chem
-from rdkit.Chem import rdMolAlign
+from rdkit.Chem import AllChem, rdMolAlign, rdMolDescriptors
+from rdkit.Chem.MolStandardize import rdMolStandardize
+from rdkit.ML.Cluster import Butina
 
 from _david.code.rl.config import Config
 from _david.code.rl.parallel import (
     parallel_embed,
-    read_sdf,
     resolve_workers,
     write_sdf,
 )
@@ -26,7 +26,39 @@ logger = logging.getLogger(__name__)
 PROTONATE = False
 CANONICALIZE_TAUTOMER = True
 CONFORMER_ENGINE = "ETKDGv3"
-REFERENCE_SELECTION = "greedy_rmsd"
+REFERENCE_SELECTION = "butina_rmsd_pred"
+# Disjoint from RDKitConformerGenerator's 0xc0ffee candidate seed and safe under seed * attempts < 2**31.
+REFERENCE_EMBED_SEED = 1_000_003
+_TAUTOMER_ENUMERATOR = rdMolStandardize.TautomerEnumerator()
+
+
+def pubchem3d_rmsd_cutoff(mol: Chem.Mol) -> float:
+    """PubChem3D size/flexibility-scaled exclusion radius ``RMSD_pred`` (Bolton et al. 2011).
+
+    Computes effective rotors ``er = N_R + N_NARA / 5`` and
+    ``RMSD_pred = max(0.4, round_0.2(0.219 + 0.0099 * N_NHA + 0.040 * er))`` on heavy atoms,
+    where ``N_NHA`` is heavy-atom count, ``N_R`` is strict rotatable bonds, and ``N_NARA`` is
+    non-aromatic sp3-hybridized ring atoms (Bolton et al. 2011, J. Cheminform. 3:4 Eq. 5 &
+    3:32 Eqs. 1–2; validated on 47,123 PDB ligands in Kim et al. 2013, J. Cheminform. 5:1).
+    """
+    heavy = Chem.RemoveHs(mol)
+    nha = heavy.GetNumHeavyAtoms()
+    rb = rdMolDescriptors.CalcNumRotatableBonds(heavy)
+    nara = sum(
+        1
+        for atom in heavy.GetAtoms()
+        if atom.IsInRing()
+        and not atom.GetIsAromatic()
+        and atom.GetHybridization() == Chem.HybridizationType.SP3
+    )
+    er = rb + nara / 5.0
+    raw = 0.219 + 0.0099 * nha + 0.040 * er
+    return round(max(0.4, round(raw / 0.2) * 0.2), 1)
+
+
+def resolve_reference_rmsd(mol: Chem.Mol, configured_rmsd: float) -> float:
+    """Resolve the reference-bank RMSD exclusion radius (``<= 0`` selects PubChem3D ``RMSD_pred``)."""
+    return pubchem3d_rmsd_cutoff(mol) if configured_rmsd <= 0.0 else float(configured_rmsd)
 
 
 def _stereo_key(mol: Chem.Mol) -> str | None:
@@ -128,69 +160,108 @@ class ETKDGConformerGenerator(RDKitConformerGenerator):
 
 
 def build_reference(cfg: Config, out_path: Path) -> list[Chem.Mol]:
-    """Build the pure-ETKDGv3 reference conformer bank via greedy heavy-atom RMSD diversity."""
+    """Build a pure-ETKDGv3 reference conformer bank via density-ranked Taylor-Butina clustering.
+
+    Embeds ``cfg.reference_attempts`` unpruned (``pruneRmsThresh=-1``) pure ETKDGv3 conformers
+    deterministically on 1 thread so cluster sizes reflect the true CSD torsion-angle density,
+    filters out any stereo-flipped embeddings, computes exact symmetry-aware heavy-atom pairwise
+    RMSDs (``GetAllConformerBestRMS``), and clusters via Taylor-Butina (Butina 1999,
+    ``reordering=True``) at PubChem3D's ``RMSD_pred`` cutoff (or ``cfg.reference_rmsd`` if ``> 0``).
+    Taking the top ``min(K, n_clusters)`` largest-cluster centroids is strictly nested
+    (``K = 1 ⊂ 4 ⊂ 8 ⊂ n_clusters``) and automatically shrinks rigid queries without ad-hoc guards.
+    """
     ref_mol = Chem.MolFromSmiles(cfg.reference_smiles)
     if ref_mol is None:
         raise RuntimeError(f"reference_smiles does not parse: {cfg.reference_smiles!r}")
     expected_stereo = Chem.MolToSmiles(ref_mol)
+    cutoff = resolve_reference_rmsd(ref_mol, cfg.reference_rmsd)
+    cutoff_src = "RMSD_pred" if cfg.reference_rmsd <= 0.0 else "explicit"
 
-    generator = ETKDGConformerGenerator(cfg, max_conformers=cfg.reference_attempts, timeout=0)
-    with tempfile.TemporaryDirectory() as tmp:
-        records = read_sdf(Path(generator.genConformers([cfg.reference_smiles], tmp)))
-    if not records:
+    work = Chem.Mol(ref_mol)
+    if CANONICALIZE_TAUTOMER:
+        try:
+            canon = _TAUTOMER_ENUMERATOR.Canonicalize(work)
+            if canon is not None and Chem.MolToSmiles(canon) == expected_stereo:
+                work = canon
+        except Exception:
+            pass
+    embedded = Chem.AddHs(work)
+    params = AllChem.ETKDGv3()
+    params.randomSeed = REFERENCE_EMBED_SEED
+    params.numThreads = 1
+    params.pruneRmsThresh = -1.0
+    conf_ids = list(
+        AllChem.EmbedMultipleConfs(
+            embedded, numConfs=int(cfg.reference_attempts), params=params
+        )
+    )
+    if not conf_ids:
         raise RuntimeError(f"no conformers generated for reference {cfg.reference_smiles!r}")
 
-    retained = [mol for mol in records if _stereo_key(mol) == expected_stereo]
-    if len(retained) != len(records):
+    retained: list[Chem.Mol] = []
+    for cid in conf_ids:
+        single = Chem.Mol(embedded, True)
+        single.AddConformer(embedded.GetConformer(int(cid)), assignId=True)
+        if _stereo_key(single) == expected_stereo:
+            retained.append(single)
+    if len(retained) != len(conf_ids):
         logger.warning(
             "reference embedding dropped %d conformers not matching %s",
-            len(records) - len(retained),
+            len(conf_ids) - len(retained),
             expected_stereo,
         )
     if not retained:
         raise RuntimeError(
-            f"none of {len(records)} reference conformers preserved stereochemistry {expected_stereo}"
-        )
-    if len(retained) < cfg.reference_conformers:
-        logger.warning(
-            "reference embedding produced %d/%d distinct conformers (fewer than requested %d)",
-            len(retained),
-            cfg.reference_attempts,
-            cfg.reference_conformers,
+            f"none of {len(conf_ids)} reference conformers preserved stereochemistry {expected_stereo}"
         )
 
-    # Unbiased ETKDGv3 embedding order + greedy heavy-atom RMSD diversity (McNutt 2023).
-    probes = [Chem.RemoveHs(Chem.Mol(mol)) for mol in retained]
-    kept = [0]
-    for idx in range(1, len(retained)):
-        if len(kept) >= cfg.reference_conformers:
-            break
-        if all(_rmsd(probes[idx], probes[k]) > cfg.reference_rmsd for k in kept):
-            kept.append(idx)
+    # Stack heavy-atom conformers into one Mol for C++ symmetry-aware pairwise RMSD lower triangle.
+    heavy_stack = Chem.RemoveHs(Chem.Mol(retained[0], True))
+    for single in retained:
+        heavy_single = Chem.RemoveHs(single)
+        heavy_stack.AddConformer(heavy_single.GetConformer(0), assignId=True)
+    n_ret = len(retained)
+    if n_ret == 1:
+        clusters: tuple[tuple[int, ...], ...] = ((0,),)
+        dists: list[float] = []
+    else:
+        dists = list(rdMolAlign.GetAllConformerBestRMS(heavy_stack, numThreads=1))
+        clusters = Butina.ClusterData(dists, n_ret, cutoff, isDistData=True, reordering=True)
 
+    kept = [int(cluster[0]) for cluster in clusters[: cfg.reference_conformers]]
+    kept_sizes = [len(cluster) for cluster in clusters[: cfg.reference_conformers]]
     bank = [Chem.Mol(retained[idx]) for idx in kept]
     if len(bank) < cfg.reference_conformers:
         logger.warning(
-            "reference bank capped at %d available conformers (> %.2f A RMSD; requested %d)",
+            "reference bank auto-capped at %d available Butina clusters (cutoff=%.2f A [%s]; requested %d)",
             len(bank),
-            cfg.reference_rmsd,
+            cutoff,
+            cutoff_src,
             cfg.reference_conformers,
         )
     write_sdf(out_path, bank)
+
+    probes = [Chem.RemoveHs(Chem.Mol(m)) for m in bank]
     pair_rmsds = [
-        _rmsd(probes[kept[a]], probes[kept[b]])
-        for a in range(len(kept))
-        for b in range(a + 1, len(kept))
+        _rmsd(probes[a], probes[b])
+        for a in range(len(probes))
+        for b in range(a + 1, len(probes))
     ]
     rmsd_span = (
         f"{min(pair_rmsds):.2f}-{max(pair_rmsds):.2f} A" if pair_rmsds else "single-pose"
     )
+    coverage_pct = 100.0 * sum(kept_sizes) / n_ret
     logger.info(
-        "reference bank (pure ETKDGv3 greedy_rmsd): %d stereo-valid embedded, %d kept at RMSD > %.2f A "
-        "(pairwise heavy-atom RMSD %s)",
-        len(retained),
+        "reference bank (pure ETKDGv3 %s, cutoff=%.2f A [%s]): %d stereo-valid embedded -> "
+        "%d Butina clusters, kept top %d (sizes=%s, %.1f%% pool coverage, pairwise RMSD %s)",
+        REFERENCE_SELECTION,
+        cutoff,
+        cutoff_src,
+        n_ret,
+        len(clusters),
         len(bank),
-        cfg.reference_rmsd,
+        kept_sizes,
+        coverage_pct,
         rmsd_span,
     )
     return bank

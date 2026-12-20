@@ -79,23 +79,26 @@ class Config:
     n_samples: int = 1000  # molecules scored per epoch for the policy gradient
     batch_size: int = 128  # molecules per policy-gradient step
     beta: float = 0.0  # reward baseline subtracted in the policy gradient
+
+    n_prior: int = 10000  # prior molecules sampled to calibrate thresholds
+    n_final: int = 10000  # molecules sampled from the final policy checkpoint
+
     sa_reward_zero: float = 5.0  # raw SA >= this maps to desirability 0.0
     sa_reward_one: float = 3.0  # raw SA <= this maps to desirability 1.0
     fixed_thresholds: tuple[float, ...] = ()  # explicit thresholds overriding percentile calibration
     threshold_percentile: float = 90.0  # prior percentile used to calibrate ROCS threshold
-    threshold_from_reference: tuple[str, ...] = ("SA",)  # objectives calibrated to reference
     qed_threshold: float = 0.5  # [0, 1] Desired threshold on QED (matches Gate-1 Clean floor)
-    n_prior: int = 5000  # prior molecules sampled to calibrate thresholds
-    n_final: int = 10000  # molecules sampled from the final policy checkpoint
-    monitor_sample_size: int = 1000  # pure-agent draws per epoch for SEDiv@1k + #Substructures (0 = off)
+    threshold_from_reference: tuple[str, ...] = ("SA",)  # objectives calibrated to reference
 
-    # Conformer & reference-bank protocol (pure ETKDGv3 + greedy heavy-atom RMSD > 0.5 A)
+    monitor_sample_size: int = 1000  # pure-agent draws per epoch for Taylor-Butina diversity (0 = off)
+
+    # Conformer & reference-bank protocol (pure ETKDGv3 + Taylor-Butina on PubChem3D RMSD_pred)
     max_isomers: int = 4  # enumerated unassigned stereoisomers cap
     max_heavy_atoms: int = 45  # candidates above this are skipped (score 0)
     max_rotatable_bonds: int = 15  # candidates above this are skipped (score 0)
-    timeout: int = 30  # per-isomer ETKDG timeout in seconds (0 = unlimited)
-    reference_attempts: int = 200  # initial ETKDGv3 conformers embedded for the reference
-    reference_rmsd: float = 0.5  # angstrom; heavy-atom RMSD cutoff against kept poses
+    timeout: int = 60  # per-isomer ETKDG timeout in seconds (0 = unlimited)
+    reference_attempts: int = 250  # unpruned ETKDGv3 conformers embedded for Taylor-Butina density
+    reference_rmsd: float = 0.0  # angstrom; <= 0 uses PubChem3D RMSD_pred (Bolton 2011), > 0 overrides
 
     # Execution
     seed: int = 42  # Python / NumPy / PyTorch seed
@@ -147,6 +150,12 @@ class Config:
             raise ValueError("sa_reward_one must be below sa_reward_zero")
         if self.monitor_sample_size < 0:
             raise ValueError("monitor_sample_size must be non-negative")
+        if self.reference_attempts < 1 or self.reference_conformers < 1:
+            raise ValueError("reference_attempts and reference_conformers must be positive")
+        if not math.isfinite(self.reference_rmsd) or self.reference_rmsd < 0.0:
+            raise ValueError(
+                f"reference_rmsd must be finite and >= 0 (0 = auto RMSD_pred), got {self.reference_rmsd!r}"
+            )
         if self.dissim_fp not in DISSIM_FPS:
             raise ValueError(
                 f"unknown dissim_fp {self.dissim_fp!r}; expected one of {DISSIM_FPS}"

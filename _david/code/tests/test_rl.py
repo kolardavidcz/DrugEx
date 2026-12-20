@@ -31,7 +31,7 @@ from _david.code.rl import (
 from _david.code.rl import (
     run as runner,
 )
-from _david.code.rl.config import PROJECT_ROOT, Config
+from _david.code.rl.config import EGCG, PROJECT_ROOT, Config
 from _david.code.rl.provenance import STOP_ARM
 from drugex.training.environment import DrugExEnvironment
 from drugex.training.rewards import ParetoCrowdingDistance
@@ -148,6 +148,46 @@ class Conformers(unittest.TestCase):
             ):
                 conformers.build_reference(cfg, Path(directory) / "bad.sdf")
             self.assertTrue(any("reference embedding dropped" in msg for msg in logs.output))
+
+    def test_pubchem3d_rmsd_pred_and_butina_auto_shrink_and_nesting(self):
+        # Verify PubChem3D RMSD_pred across rigid, moderate, and flexible archetypes (Bolton 2011).
+        cases = [
+            ("Cn1cnc2c1c(=O)n(C)c(=O)n2C", 0.4),  # Caffeine (rigid)
+            ("CC(=O)Oc1ccccc1C(=O)O", 0.4),  # Aspirin
+            (EGCG, 0.6),  # EGCG (33 HA, 3 rotB, 3 sp3 ring atoms)
+            ("O=C(CCCN1CCC(O)(c2ccc(Cl)cc2)CC1)c1ccc(F)cc1", 0.8),  # Haloperidol (6 rotB)
+        ]
+        for smi, expected_cut in cases:
+            mol = Chem.MolFromSmiles(smi)
+            self.assertEqual(conformers.pubchem3d_rmsd_cutoff(mol), expected_cut)
+
+        # Rigid molecule must auto-shrink to 1 conformer even when K=4 is requested.
+        with tempfile.TemporaryDirectory() as directory:
+            caff_cfg = replace(
+                small(),
+                reference_smiles="Cn1cnc2c1c(=O)n(C)c(=O)n2C",
+                reference_attempts=20,
+                reference_conformers=4,
+                reference_rmsd=0.0,
+            )
+            caff_bank = conformers.build_reference(caff_cfg, Path(directory) / "caff.sdf")
+            self.assertEqual(len(caff_bank), 1)
+
+            # Nesting invariant: top K=1 centroid must be bit-identical to first centroid of K=3.
+            flex_cfg1 = replace(
+                small(),
+                reference_smiles="C[C@H](O)CC(=O)Nc1ccccc1",
+                reference_attempts=30,
+                reference_conformers=1,
+                reference_rmsd=0.0,
+            )
+            flex_cfg3 = replace(flex_cfg1, reference_conformers=3)
+            b1 = conformers.build_reference(flex_cfg1, Path(directory) / "f1.sdf")
+            b3 = conformers.build_reference(flex_cfg3, Path(directory) / "f3.sdf")
+            self.assertGreaterEqual(len(b3), 2)
+            np.testing.assert_allclose(
+                b1[0].GetConformer().GetPositions(), b3[0].GetConformer().GetPositions(), atol=0
+            )
 
     def test_parallel_embedding_is_identical_to_serial(self):
         smiles = [
@@ -906,7 +946,43 @@ class FailFastErrorPropagation(unittest.TestCase):
 
 
 class TelemetryAndMonitorTests(unittest.TestCase):
-    def test_pure_agent_monitor_logs_sediv_and_preserves_torch_rng(self):
+    def test_sparse_butina_matches_rdkit_clusterdata_bit_for_bit(self):
+        from rdkit import DataStructs
+        from rdkit.Chem import rdFingerprintGenerator
+        from rdkit.ML.Cluster import Butina
+
+        from _david.code.rl.telemetry import butina_clusters
+
+        smis = [
+            "CCO",
+            "CCCO",
+            "CCCCO",
+            "c1ccccc1",
+            "Cc1ccccc1",
+            "CCc1ccccc1",
+            "c1ccccc1O",
+            "Cc1ccccc1O",
+            "CC(=O)Oc1ccccc1C(=O)O",
+            "CC(=O)Nc1ccc(O)cc1",
+            "CN1C=NC2=C1C(=O)N(C(=O)N2C)C",
+            "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+            "COc1ccc2nc(S(=O)Cc3ncc(C)c(OC)c3C)[nH]c2c1",
+            "O=C(O)c1ccccc1O",
+            "O=C(O)c1ccc(O)cc1",
+        ]
+        mgen = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
+        fps = [mgen.GetFingerprint(Chem.MolFromSmiles(s)) for s in smis]
+        n = len(fps)
+        dists = []
+        for i in range(1, n):
+            sims = DataStructs.BulkTanimotoSimilarity(fps[i], fps[:i])
+            dists.extend([1.0 - s for s in sims])
+        for sim_t in (0.25, 0.40, 0.60):
+            expected = Butina.ClusterData(dists, n, 1.0 - sim_t, isDistData=True, reordering=True)
+            actual = butina_clusters(fps, sim_threshold=sim_t)
+            self.assertEqual(actual, expected)
+
+    def test_pure_agent_monitor_logs_butina_and_preserves_torch_rng(self):
         pool = ["CCO", "c1ccccc1", "CC(=O)Oc1ccccc1C(=O)O", "INVALID_SMILES", "CCO.Cl", "CCO"]
 
         class _StubAgent:
@@ -952,12 +1028,14 @@ class TelemetryAndMonitorTests(unittest.TestCase):
         for col in (
             "agent_valid_1k",
             "agent_unique_1k",
-            "agent_sediv_1k",
-            "agent_substructures_1k",
+            "agent_butina_clusters_1k",
+            "agent_butina_ratio_1k",
+            "agent_butina_series_1k",
+            "agent_butina_top1_share_1k",
         ):
             self.assertIn(col, fit.columns)
         self.assertGreater(float(fit.loc[0, "agent_valid_1k"]), 0.0)
-        self.assertGreater(int(fit.loc[0, "agent_substructures_1k"]), 0)
+        self.assertGreater(int(fit.loc[0, "agent_butina_clusters_1k"]), 0)
 
     def test_training_telemetry_logs_all_raw_draws_and_stage_timings(self):
         from drugex.training.explorers.sequence_explorer import SequenceExplorer
@@ -1067,7 +1145,8 @@ class TelemetryAndMonitorTests(unittest.TestCase):
             self.assertLess(abs(float(row["unaccounted_s"])), 0.25)
             self.assertGreaterEqual(float(row["fair_log_s"]), 0.0)
             self.assertGreaterEqual(float(row["pg_backward_s"]), 0.0)
-        self.assertIn("agent_sediv_1k", fit_log.columns)
+        self.assertIn("agent_butina_clusters_1k", fit_log.columns)
+        self.assertIn("agent_butina_ratio_1k", fit_log.columns)
         # Wrapped methods must be restored cleanly after training exits.
         self.assertEqual(env.getRewards, orig_get_rewards)
         self.assertEqual(env.getScores, orig_get_scores)

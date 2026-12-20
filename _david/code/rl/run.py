@@ -30,7 +30,12 @@ from _david.code.rl.config import (
     Config,
     parse_dataclass_overrides,
 )
-from _david.code.rl.conformers import CONFORMER_ENGINE, REFERENCE_SELECTION, build_reference
+from _david.code.rl.conformers import (
+    CONFORMER_ENGINE,
+    REFERENCE_SELECTION,
+    build_reference,
+    resolve_reference_rmsd,
+)
 from _david.code.rl.objectives import (
     build_environment,
     build_scorers,
@@ -195,13 +200,14 @@ def write_arm(
         div = final_arm_diagnostics(table, seed=seed if seed is not None else 42)
         ratios["diversity"] = div
         logger.info(
-            "%s diversity: circles_d60=%s clean_des_circles_d60=%s sediv1k=%s substruct=%s "
+            "%s diversity: butina_all=%s (series=%s, top1=%.1f%%) clean_des_butina=%s (series=%s) "
             "pains_ab=%.1f%% brenk=%.1f%% (%.2fs)",
             path.name,
-            div.get("circles_all_d60"),
-            div.get("clean_desired_circles_d60"),
-            div.get("sediv_1k_d65"),
-            div.get("substructures_all"),
+            div.get("butina_clusters_all"),
+            div.get("butina_series_all"),
+            100.0 * float(div.get("butina_top1_share_all", 0.0)),
+            div.get("clean_desired_butina_clusters"),
+            div.get("clean_desired_butina_series"),
             float(div.get("pains_ab_pct", 0.0)),
             float(div.get("brenk_pct", 0.0)),
             float(div.get("elapsed_s", 0.0)),
@@ -225,7 +231,7 @@ def _save_model(state: Any, path: Path) -> None:
 
 
 class _MetricsMonitor(FileMonitor):
-    """``FileMonitor`` that suppresses ``rl.pkg`` and optionally logs pure-agent ``SEDiv@1k``.
+    """``FileMonitor`` that suppresses ``rl.pkg`` and optionally logs pure-agent Taylor-Butina diversity.
 
     Pure-agent probe draws execute inside ``torch.random.fork_rng`` + ``torch.no_grad`` so
     per-epoch diversity monitoring never perturbs the RL training RNG stream.
@@ -1036,9 +1042,16 @@ def _pipeline(
             st.clear_samples()
         objectives = env.getScorerKeys()
 
+        ref_mol_for_rmsd = Chem.MolFromSmiles(cfg.reference_smiles)
+        ref_rmsd_resolved = (
+            resolve_reference_rmsd(ref_mol_for_rmsd, cfg.reference_rmsd)
+            if ref_mol_for_rmsd is not None
+            else float(cfg.reference_rmsd)
+        )
         resolved.update(
             conformer_engine=CONFORMER_ENGINE,
             reference_selection=REFERENCE_SELECTION,
+            reference_rmsd_resolved=ref_rmsd_resolved,
             reference_conformers_actual=len(references),
             force_field=None,
             minimize=False,
@@ -1056,6 +1069,7 @@ def _pipeline(
             prior_cache=cache_status,
             reference_conformers=len(references),
             reference_selection=REFERENCE_SELECTION,
+            reference_rmsd_resolved=ref_rmsd_resolved,
             reference_sha256=digest(run_dir / "reference.sdf"),
         )
 
