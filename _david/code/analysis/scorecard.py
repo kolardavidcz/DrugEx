@@ -48,11 +48,12 @@ from _david.code.analysis.metrics import (
     BUTINA_SIM_DEFAULT,
     BUTINA_UNFOLDED_SIM,
     DEFAULT_SILLY_REF_PATH,
+    HOP_EGCG_GEN_GATE,
+    HOP_EGCG_MURCKO_GATE,
     _clean_sa_raw,
     _filter_catalogs,
     _flags_to_mask,
     _fused_bicyclic_cores,
-    _generic_murcko_fp,
     _hop_fps,
     _intrinsic_mol_entry,
     _scaled_shannon_entropy,
@@ -63,6 +64,7 @@ from _david.code.analysis.metrics import (
     butina_clusters,
     butina_clusters_sparse_keys,
     butina_summary,
+    classify_egcg_hop,
     exact_hv_3d,
     fast_pareto_mask_3d,
     fast_pareto_ranks_3d,
@@ -219,9 +221,8 @@ def evaluate_arm(
     group: str = "other",
     qed_gate: float = 0.50,
     sa_gate: float = 3.74,
-    hop_ecfp4_gate: float = 0.30,
-    hop_maccs_gate: float = 0.50,
-    hop_gen_murcko_gate: float = 0.55,
+    hop_murcko_gate: float = HOP_EGCG_MURCKO_GATE,
+    hop_gen_murcko_gate: float = HOP_EGCG_GEN_GATE,
     silly_gate: float = 0.10,
     known_ecfp4_keys: frozenset[int] | None = None,
     cluster_sim: float = BUTINA_SIM_DEFAULT,
@@ -266,9 +267,10 @@ def evaluate_arm(
         "desired": ("Desired", "max"),
         "rocs": ("_rocs", "max"),
     }
-    if "QED" in valid_df.columns:
-        valid_df["QED"] = pd.to_numeric(valid_df["QED"], errors="coerce")
-        agg_spec["qed"] = ("QED", "first")
+    qed_source = "QED_raw" if "QED_raw" in valid_df.columns else ("QED" if "QED" in valid_df.columns else None)
+    if qed_source is not None:
+        valid_df["_qed_raw"] = pd.to_numeric(valid_df[qed_source], errors="coerce")
+        agg_spec["qed"] = ("_qed_raw", "first")
     if sa_source is not None:
         valid_df[sa_source] = pd.to_numeric(valid_df[sa_source], errors="coerce")
         agg_spec["sa_raw"] = (sa_source, "first")
@@ -283,7 +285,6 @@ def evaluate_arm(
     ref_mol = Chem.MolFromSmiles(reference_smiles)
     ref_fp = _helpers.morgan_fp(ref_mol) if ref_mol is not None else None
     ref_maccs = MACCSkeys.GenMACCSKeys(ref_mol) if ref_mol is not None else None
-    ref_gen_fp = _generic_murcko_fp(ref_mol) if ref_mol is not None else None
 
     fps: list[Any] = []
     sparse_key_sets: list[tuple[int, ...]] = []
@@ -377,8 +378,11 @@ def evaluate_arm(
     clean_indices: list[int] = []
     true_hop_indices: list[int] = []
     bioisostere_indices: list[int] = []
+    acyclic_clean_indices: list[int] = []
     maccs_by_idx: dict[int, float] = {}
+    murcko_by_idx: dict[int, float] = {}
     gen_by_idx: dict[int, float] = {}
+    hop_label_by_idx: dict[int, str] = {}
     for idx in range(n_unique):
         fm = flag_masks[idx]
         base_ok = (
@@ -389,34 +393,35 @@ def evaluate_arm(
             and sa_vals[idx] <= sa_gate
             and not (fm & pains_ab_bit)
             and not (fm & brenk_bit)
-            and ecfp4_ref_vals[idx] < hop_ecfp4_gate
         )
         if not base_ok:
             continue
         if known_ecfp4_keys is not None and alien_ratios[idx] > silly_gate:
             continue
         clean_indices.append(idx)
-        maccs_fp, gen_murcko_fp = _hop_fps(canonicals[idx])
+        maccs_fp, _ = _hop_fps(canonicals[idx])
         sim_maccs = (
             float(DataStructs.TanimotoSimilarity(ref_maccs, maccs_fp))
             if (ref_maccs is not None and maccs_fp is not None)
             else 0.0
         )
-        sim_gen = (
-            float(DataStructs.TanimotoSimilarity(ref_gen_fp, gen_murcko_fp))
-            if (ref_gen_fp is not None and gen_murcko_fp is not None)
-            else 0.0
+        hop_info = classify_egcg_hop(
+            canonicals[idx],
+            reference_smiles=reference_smiles,
+            murcko_gate=hop_murcko_gate,
+            gen_gate=hop_gen_murcko_gate,
         )
         maccs_by_idx[idx] = sim_maccs
-        gen_by_idx[idx] = sim_gen
-        is_true_hop = (
-            sim_maccs < hop_maccs_gate
-            and sim_gen < hop_gen_murcko_gate
-        )
-        if is_true_hop:
+        murcko_by_idx[idx] = float(hop_info["ref_murcko_sim"])
+        gen_by_idx[idx] = float(hop_info["ref_gen_sim"])
+        hop_cls = str(hop_info["hop_class"])
+        hop_label_by_idx[idx] = str(hop_info["hop_label"])
+        if hop_cls == "B":
             true_hop_indices.append(idx)
-        else:
+        elif hop_cls == "A":
             bioisostere_indices.append(idx)
+        else:
+            acyclic_clean_indices.append(idx)
 
     clean_fps = [fps[i] for i in clean_indices]
     clean_clusters_raw = butina_clusters(clean_fps, sim_threshold=cluster_sim)
@@ -452,7 +457,6 @@ def evaluate_arm(
     hv_3d_clean_non_chromane = exact_hv_3d(nc_clean_pts_3d)
     hv_3d_true_hop = exact_hv_3d(true_hop_pts_3d)
     pareto_front_clean = int(fast_pareto_mask_3d(clean_pts_3d).sum()) if len(clean_pts_3d) else 0
-    true_hop_set = set(true_hop_indices)
 
     leads_rows: list[dict[str, Any]] = []
     for rank, idx in enumerate(clean_series_indices, start=1):
@@ -466,9 +470,10 @@ def evaluate_arm(
                 "QED": round(qed_vals[idx], 4),
                 "SA_raw": round(sa_vals[idx], 4),
                 "ECFP4_EGCG": round(ecfp4_ref_vals[idx], 4),
+                "Murcko_EGCG": round(murcko_by_idx.get(idx, 0.0), 4),
                 "MACCS_EGCG": round(maccs_by_idx.get(idx, 0.0), 4),
                 "GenMurk_EGCG": round(gen_by_idx.get(idx, 0.0), 4),
-                "hop_class": "Class_B_True_Hop" if idx in true_hop_set else "Class_A_Bioisostere",
+                "hop_class": hop_label_by_idx.get(idx, "Class_B_True_Hop"),
                 "alien_ecfp4_pct": round(100.0 * alien_ratios[idx], 2) if known_ecfp4_keys is not None else None,
                 "top_fused_core": fused_lbl,
             }
@@ -488,13 +493,14 @@ def evaluate_arm(
             "sa_norm": clean_pts_3d[:, 1].tolist() if len(clean_pts_3d) else [],
             "qed_norm": clean_pts_3d[:, 2].tolist() if len(clean_pts_3d) else [],
             "ECFP4_EGCG": [ecfp4_ref_vals[i] for i in clean_indices],
+            "Murcko_EGCG": [murcko_by_idx.get(i, 0.0) for i in clean_indices],
             "MACCS_EGCG": [maccs_by_idx.get(i, 0.0) for i in clean_indices],
             "GenMurk_EGCG": [gen_by_idx.get(i, 0.0) for i in clean_indices],
             "alien_ecfp4_ratio": [alien_ratios[i] for i in clean_indices],
             "chromane": [bool(flag_masks[i] & chromane_bit) for i in clean_indices],
             "egcg_lineage": [bool(flag_masks[i] & egcg_lineage_mask) for i in clean_indices],
             "hop_class": [
-                "Class_B_True_Hop" if i in true_hop_set else "Class_A_Bioisostere"
+                hop_label_by_idx.get(i, "Class_B_True_Hop")
                 for i in clean_indices
             ],
         }
@@ -537,6 +543,7 @@ def evaluate_arm(
         "pains_ab_pct": _pct("pains_ab"),
         "pains_c_only_pct": _pct("pains_c_only") if include_pains_c else None,
         "brenk_pct": _pct("brenk"),
+        "glaxo_pct": _pct("glaxo"),
         "catechol_pct": _pct("catechol"),
         "ortho_dioxy_pct": _pct("ortho_dioxy"),
         "pyrogallol_pct": _pct("pyrogallol"),
@@ -554,6 +561,7 @@ def evaluate_arm(
         "bioisostere_series": bioisostere_series_count,
         "true_hop_hits": len(true_hop_indices),
         "true_hop_series": true_hop_series_count,
+        "acyclic_clean_hits": len(acyclic_clean_indices),
         "pareto_front_clean": pareto_front_clean,
         "hv_3d_all": hv_3d_all,
         "hv_3d_clean": hv_3d_clean,
@@ -1262,14 +1270,15 @@ def run_preset_all(
     since: str = SINCE,
     workers: int | None = None,
     include_pains_c: bool = False,
+    include_archive: bool = False,
     silly_ref_path: Path | None = DEFAULT_SILLY_REF_PATH,
 ) -> pd.DataFrame:
-    """Evaluate all complete non-pilot RL runs since ``since``, with pooled Pareto & bootstrap CIs."""
+    """Evaluate all complete non-pilot RL runs since ``since`` (active pure-ETKDGv3 by default)."""
     use_silly = silly_ref_path if (silly_ref_path is not None and silly_ref_path.is_file()) else None
     tasks: list[tuple[int, str, str, str, str, Path, bool, Path | None]] = []
     run_configs: list[tuple[Config, bool]] = []
 
-    for run_dir in _helpers.iter_run_dirs(output_root, include_archive=True):
+    for run_dir in _helpers.iter_run_dirs(output_root, include_archive=include_archive):
         rdate = _helpers.run_date(run_dir.name)
         if not rdate or rdate < since:
             continue
@@ -1764,8 +1773,9 @@ def select_dual_mode_series(
 
     sa_col = "SA_raw" if "SA_raw" in work.columns else ("Raw_SA" if "Raw_SA" in work.columns else None)
     agg: dict[str, tuple[str, str]] = {"ROCS": ("_rocs", "max")}
-    if "QED" in work.columns:
-        work["_qed"] = pd.to_numeric(work["QED"], errors="coerce")
+    qed_col = "QED_raw" if "QED_raw" in work.columns else ("QED" if "QED" in work.columns else None)
+    if qed_col is not None:
+        work["_qed"] = pd.to_numeric(work[qed_col], errors="coerce")
         agg["QED"] = ("_qed", "first")
     if sa_col is not None:
         work["_sa"] = pd.to_numeric(work[sa_col], errors="coerce")
@@ -2220,6 +2230,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Also scan the 409-filter PAINS_C tail (~2.5x slower).",
     )
+    parser.add_argument(
+        "--include-archive",
+        action="store_true",
+        help="Also include archived legacy/MMFF94s runs under output/archive/.",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     default_dir = (
         PROJECT_ROOT / "_david" / "results" / "stage1_candidates"
@@ -2233,6 +2248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             out_dir,
             workers=args.workers,
             include_pains_c=args.with_pains_c,
+            include_archive=args.include_archive,
         )
         print(f"[ok] Evaluated {len(df)} complete runs -> {out_dir / 'all_runs_scorecard.tsv'}")
     elif args.preset == "stage1":

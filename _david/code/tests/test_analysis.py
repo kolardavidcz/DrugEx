@@ -233,7 +233,10 @@ class DiversityProfile(unittest.TestCase):
             self.assertIsNotNone(upgraded)
             self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
             self.assertEqual(upgraded["arms"]["stop"]["internal_diversity"], 0.654)
-            self.assertEqual(upgraded["thumb"], {"sentinel": 123})
+            self.assertEqual(upgraded["cross"], {"novelty_rate": 0.5})
+            self.assertEqual(upgraded["thumb"]["method"], "t-SNE (ECFP4 Tanimoto)")
+            self.assertIsNotNone(upgraded["thumb"]["ref"])
+            self.assertIn("sidechain_internal_diversity", upgraded["arms"]["stop"])
             self.assertNotIn("circles_all", upgraded["arms"]["prior"])
             self.assertNotIn("circles_desired", upgraded["arms"]["stop"])
             self.assertEqual(upgraded["arms"]["prior"]["butina_all"], b_arm["butina_all"])
@@ -349,7 +352,10 @@ class DiversityProfile(unittest.TestCase):
             self.assertIsNotNone(upgraded)
             self.assertEqual(upgraded["version"], diversity.DIVERSITY_VERSION)
             self.assertEqual(upgraded["arms"]["stop"]["internal_diversity"], 0.701)
-            self.assertEqual(upgraded["thumb"], {"sentinel": 456})
+            self.assertEqual(upgraded["cross"], {"novelty_rate": 0.4})
+            self.assertEqual(upgraded["thumb"]["method"], "t-SNE (ECFP4 Tanimoto)")
+            self.assertIsNotNone(upgraded["thumb"]["ref"])
+            self.assertIn("sidechain_internal_diversity", upgraded["arms"]["stop"])
             self.assertNotIn("circles_desired", upgraded["arms"]["stop"])
             self.assertNotIn("circles_unfolded_desired", upgraded["arms"]["stop"])
             self.assertNotIn("scaffold_circles_desired", upgraded["arms"]["prior"])
@@ -883,6 +889,54 @@ class Tier1Scorecard(unittest.TestCase):
                 js_path.write_text(scripts[0], encoding="utf-8")
                 proc = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_rdkit_fused_cores_replacecore_sidechains_and_unified_hop_class(self):
+        # 1. Exocyclic-carbonyl heterocycles and N-linked rings must yield 100% parseable SMILES.
+        for smi, expected_core in [
+            ("O=c1ccc2ccccc2o1", "O=c1ccc2ccccc2o1"),  # coumarin
+            ("Cc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1", "O=c1[nH]cnc2ccccc12"),  # quinazolinone
+            ("c1ccc2c(c1)ncn2Cc1ccccc1", "c1ccc2[nH]cnc2c1"),  # N-benzylbenzimidazole
+        ]:
+            cores = analysis_helpers.fused_bicyclic_cores(Chem.MolFromSmiles(smi))
+            self.assertIn(expected_core, cores)
+            for c in cores:
+                self.assertIsNotNone(Chem.MolFromSmiles(c), c)
+
+        # 2. ReplaceCore sidechains preserve attachment context (acetyl != formylmethyl).
+        pair_df = pd.DataFrame(
+            {"Canonical": ["CC(=O)c1ccccc1", "O=CCc1ccccc1"], "Valid": [1, 1], "Desired": [1, 1]}
+        )
+        prof = diversity.arm_profile(diversity.ArmUniques(pair_df))
+        self.assertGreater(prof["sidechain_internal_diversity"], 0.0)
+
+        # 3. Unified classify_egcg_hop agrees identically across collapse & scorecard,
+        #    and QED_raw overrides modified ClippedScore QED for Gate-1 Clean evaluation.
+        rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
+        rows = [
+            ("O=C(OC1Cc2ccccc2OC1c1ccccc1)c1ccccc1", 1.35, 0.4286, 0.50),  # Class A, raw QED=0.50
+            ("O=C(c1ccccc1)N1CCOc2ccc(F)cc21", 1.25, 0.4286, 0.50),  # Class B, raw QED=0.50
+            ("CCCC(=O)NCC(=O)NC", 1.20, 0.4286, 0.50),  # Class N (acyclic), raw QED=0.50
+        ]
+        df = pd.DataFrame(
+            {
+                "SMILES": [r[0] for r in rows],
+                "Canonical": [Chem.MolToSmiles(Chem.MolFromSmiles(r[0])) for r in rows],
+                "Valid": [1, 1, 1],
+                "Desired": [1, 1, 1],
+                rocs_col: [r[1] for r in rows],
+                "QED": [r[2] for r in rows],  # modified ClippedScore (< 0.50)
+                "QED_raw": [r[3] for r in rows],  # raw Bickerton QED (== 0.50 -> passes!)
+                "SA_raw": [2.8, 2.5, 2.2],
+            }
+        )
+        collapse._CURATE_MOL_CACHE.clear()
+        col_res = collapse._curate_stop_arm(df, rocs_col, 1.0)["medchem"]
+        sc_sum, _ = scorecard.evaluate_arm("unified", df, return_clean_table=False)
+        self.assertEqual(col_res["clean_count"], 3)
+        self.assertEqual(sc_sum["clean_hits"], 3)
+        self.assertEqual(col_res["class_a_count"], sc_sum["bioisostere_hits"])
+        self.assertEqual(col_res["true_hop_count"], sc_sum["true_hop_hits"])
+        self.assertEqual(sc_sum["acyclic_clean_hits"], 1)
 
 
 if __name__ == "__main__":

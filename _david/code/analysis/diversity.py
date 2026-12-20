@@ -22,8 +22,9 @@ computes the generative-modelling diversity repertoire on the unique valid molec
   the reward a run buys is actually distinct chemistry rather than one series;
 - **prior echo and novelty** — each stop-arm molecule's closest prior molecule: reward
   bought by re-describing the prior (echo) versus by finding new space (novelty);
-- **a 2-D PCA thumbnail** of stop and prior unique molecules, fitted on both: the
-  chemical-space picture of what training moved, for the atlases to draw.
+- **a 2-D exact-Tanimoto t-SNE thumbnail** (Orlov et al. 2024; SVD PCA fallback below 10
+  molecules) of stop, prior, and the true reference ligand on one shared distance space,
+  for the atlases to draw.
 
 Each profile lands in ``<run>/cache_stats/diversity.json``, keyed to the size and mtime
 of the arm tables it was computed from: fresh profiles are skipped on re-run, and the
@@ -48,6 +49,7 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem.Scaffolds import MurckoScaffold
+from sklearn.manifold import TSNE
 
 from _david.code.analysis._helpers import iter_run_dirs, morgan_fp
 from _david.code.analysis._helpers import read_table as _read_table
@@ -60,23 +62,23 @@ from _david.code.analysis.metrics import (
     scaffold_butina_clusters,
     sparse_morgan_keys,
 )
-from _david.code.rl.config import PROJECT_ROOT
+from _david.code.rl.config import EGCG, PROJECT_ROOT
 from _david.code.rl.provenance import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
 #: Bump when the profile's meaning changes, so every cache invalidates at once.
-DIVERSITY_VERSION = 6
+DIVERSITY_VERSION = 7
 
 #: A neighbour this close is the same finding twice; a prior match this close is an echo.
 NEAR_DUP_SIM = 0.90
 PRIOR_ECHO_SIM = 0.95
 NOVEL_SIM = 0.60
 
-#: Morgan fingerprint geometry and the thumbnail's point budget.
+#: Morgan fingerprint geometry and the thumbnail's point budget per arm.
 FINGERPRINT_RADIUS = 2
 FINGERPRINT_BITS = 2048
-THUMB_POINTS = 600
+THUMB_POINTS = 400
 
 STOP_ARM = "final_desired_ratio_at_stop.tsv"
 PRIOR_ARM = "prior.tsv"
@@ -147,13 +149,14 @@ class ArmUniques:
         return len(self.canonicals)
 
     @cached_property
+    def mols(self) -> list[Chem.Mol | None]:
+        """Cached RDKit molecules parsed once per unique canonical SMILES."""
+        return [Chem.MolFromSmiles(canonical) if canonical else None for canonical in self.canonicals]
+
+    @cached_property
     def fingerprints(self) -> list[Any]:
         """Cached Morgan fingerprints of the unique canonicals, in the same order."""
-        fps = []
-        for canonical in self.canonicals:
-            mol = Chem.MolFromSmiles(canonical)
-            fps.append(morgan_fp(mol) if mol is not None else None)
-        return fps
+        return [morgan_fp(mol) if mol is not None else None for mol in self.mols]
 
 
 def _entropy_shannon(weights: list[int] | np.ndarray) -> float | None:
@@ -166,10 +169,12 @@ def _entropy_shannon(weights: list[int] | np.ndarray) -> float | None:
     return float(np.exp(-(shares * np.log(shares)).sum()))
 
 
-def _scaffold_counts(canonicals: list[str]) -> Counter[str]:
+def _scaffold_counts(
+    canonicals: list[str], mols: list[Chem.Mol | None] | None = None
+) -> Counter[str]:
     counts: Counter[str] = Counter()
-    for canonical in canonicals:
-        mol = Chem.MolFromSmiles(canonical)
+    parsed = mols if mols is not None else [Chem.MolFromSmiles(c) for c in canonicals]
+    for mol in parsed:
         if mol is None:
             continue
         try:
@@ -182,33 +187,33 @@ def _scaffold_counts(canonicals: list[str]) -> Counter[str]:
 
 
 def _sidechain_mol(mol: Chem.Mol, scaffold: Chem.Mol) -> Chem.Mol | None:
-    """The substituents left when the Murcko scaffold's atoms are cut away.
+    """Substituent fragments with unlabeled attachment points ``[*]`` left after cutting ``scaffold``.
 
-    ``RWMol.RemoveAtom`` leaves ``RingInfo`` uninitialised, so the fragment is handed to
-    :func:`Chem.FastFindRings` before it can be fingerprinted. Molecules that *are* their
-    scaffold (benzene, no substituents) have no side chain and are skipped.
+    Uses RDKit C++ :func:`Chem.ReplaceCore` so attachment context (e.g. ``*C(C)=O`` acetyl vs
+    ``*CC=O`` formylmethyl, or ``*C`` methyl vs free methane) is preserved instead of turning
+    single-atom substituents into disconnected hydrides. Molecules equal to their scaffold
+    (e.g. unsubstituted benzene) yield zero atoms and return ``None``.
     """
-    if scaffold is None or not scaffold.GetNumAtoms():
+    if mol is None or scaffold is None or not scaffold.GetNumAtoms():
         return None
-    match = mol.GetSubstructMatch(scaffold)
-    if len(match) < scaffold.GetNumAtoms():
+    side = Chem.ReplaceCore(mol, scaffold, labelByIndex=False)
+    if side is None or not side.GetNumAtoms():
         return None
-    editable = Chem.RWMol(mol)
-    for index in sorted(match, reverse=True):
-        editable.RemoveAtom(index)
-    side = editable.GetMol()
-    if not side.GetNumAtoms():
-        return None
+    for atom in side.GetAtoms():
+        if atom.GetAtomicNum() == 0:
+            atom.SetIsotope(0)
     Chem.FastFindRings(side)
     return side
 
 
-def _hierarchical_fingerprints(canonicals: list[str]) -> tuple[list[Any], list[Any]]:
+def _hierarchical_fingerprints(
+    canonicals: list[str], mols: list[Chem.Mol | None] | None = None
+) -> tuple[list[Any], list[Any]]:
     """Morgan fingerprints of each molecule's Murcko scaffold and of its side chains."""
     scaffold_fps: list[Any] = []
     sidechain_fps: list[Any] = []
-    for canonical in canonicals:
-        mol = Chem.MolFromSmiles(canonical)
+    parsed = mols if mols is not None else [Chem.MolFromSmiles(c) for c in canonicals]
+    for mol in parsed:
         if mol is None:
             continue
         try:
@@ -221,7 +226,7 @@ def _hierarchical_fingerprints(canonicals: list[str]) -> tuple[list[Any], list[A
             side = _sidechain_mol(mol, scaffold)
             if side is not None:
                 sidechain_fps.append(morgan_fp(side))
-        except Exception:  # pragma: no cover - an uninitialised RingInfo must not kill the run
+        except Exception:  # pragma: no cover - malformed fragment must not kill the run
             continue
     return scaffold_fps, sidechain_fps
 
@@ -288,48 +293,107 @@ def _cross_profile(stop_fps: list[Any], prior_fps: list[Any]) -> dict[str, Any]:
     }
 
 
-def _thumb_coordinates(stop: ArmUniques, prior: ArmUniques) -> dict[str, Any] | None:
-    """2-D PCA of stop and prior unique molecules, fitted on both, subsampled for the atlas.
+def _thumb_coordinates(
+    stop: Any,
+    prior: Any,
+    *,
+    reference_smiles: str = EGCG,
+) -> dict[str, Any] | None:
+    """2-D exact-Tanimoto t-SNE (Orlov et al. 2024) of stop, prior, and true reference ligand.
 
-    Fitting on the union keeps both clouds on shared axes, and pairing ``(fp, desired)``
-    before filtering out unparseable entries preserves strict label alignment.
+    Subsamples each arm deterministically first (up to ``THUMB_POINTS`` molecules per arm) and
+    embeds the true reference ligand into the exact same pairwise ECFP4 Tanimoto distance
+    matrix so the atlas displays genuine 2D distance from ``reference_smiles`` rather than an
+    estimated centroid. Falls back to SVD PCA when the combined pool has fewer than 10 items.
     """
     stop_pairs = [
-        (fp, flag)
+        (fp, int(flag))
         for fp, flag in zip(stop.fingerprints, stop.desired, strict=True)
         if fp is not None
     ]
     prior_pairs = [
-        (fp, flag)
+        (fp, int(flag))
         for fp, flag in zip(prior.fingerprints, prior.desired, strict=True)
         if fp is not None
     ]
-    fps = [fp for fp, _ in stop_pairs] + [fp for fp, _ in prior_pairs]
-    n_stop = len(stop_pairs)
-    if len(fps) < 3:
+    if len(stop_pairs) + len(prior_pairs) < 3:
         return None
-    matrix = np.zeros((len(fps), FINGERPRINT_BITS), dtype=np.float32)
-    for row, fp in enumerate(fps):
-        DataStructs.ConvertToNumpyArray(fp, matrix[row])
-    centered = matrix - matrix.mean(axis=0)
-    _, singular, right = np.linalg.svd(centered, full_matrices=False)
-    projections = centered @ right[:2].T
-    explained = singular[:2] ** 2 / max((singular**2).sum(), 1e-12)
 
-    def subsample(points: np.ndarray, desired: list[int], budget: int) -> dict[str, Any]:
-        step = max(1, len(points) // budget)
-        picked = points[::step]
-        flags = desired[::step]
+    stop_step = max(1, len(stop_pairs) // THUMB_POINTS)
+    prior_step = max(1, len(prior_pairs) // THUMB_POINTS)
+    sub_stop = stop_pairs[::stop_step]
+    sub_prior = prior_pairs[::prior_step]
+
+    ref_mol = Chem.MolFromSmiles(reference_smiles) if reference_smiles else None
+    ref_fp = morgan_fp(ref_mol) if ref_mol is not None else None
+
+    fps = [fp for fp, _ in sub_stop] + [fp for fp, _ in sub_prior]
+    n_stop = len(sub_stop)
+    n_prior = len(sub_prior)
+    if ref_fp is not None:
+        fps.append(ref_fp)
+    n_all = len(fps)
+
+    def _pack(coords: np.ndarray, flags: list[int]) -> dict[str, Any]:
         return {
-            "x": [round(float(x), 2) for x in picked[:, 0]],
-            "y": [round(float(y), 2) for y in picked[:, 1]],
+            "x": [round(float(x), 2) for x in coords[:, 0]],
+            "y": [round(float(y), 2) for y in coords[:, 1]],
             "desired": [int(d) for d in flags],
         }
 
+    if n_all >= 10:
+        dist = np.zeros((n_all, n_all), dtype=np.float32)
+        for i in range(n_all - 1):
+            sims = np.asarray(
+                DataStructs.BulkTanimotoSimilarity(fps[i], fps[i + 1 :]), dtype=np.float32
+            )
+            d_row = np.clip(1.0 - sims, 0.0, 1.0)
+            dist[i, i + 1 :] = d_row
+            dist[i + 1 :, i] = d_row
+        perp = float(min(30, max(5, (n_all - 1) // 3)))
+        coords = TSNE(
+            n_components=2,
+            metric="precomputed",
+            init="random",
+            learning_rate="auto",
+            perplexity=perp,
+            random_state=42,
+        ).fit_transform(dist)
+        ref_pt = (
+            {"x": round(float(coords[-1, 0]), 2), "y": round(float(coords[-1, 1]), 2)}
+            if ref_fp is not None
+            else None
+        )
+        return {
+            "method": "t-SNE (ECFP4 Tanimoto)",
+            "perplexity": int(perp),
+            "explained": None,
+            "ref": ref_pt,
+            "stop": _pack(coords[:n_stop], [d for _, d in sub_stop]),
+            "prior": _pack(coords[n_stop : n_stop + n_prior], [d for _, d in sub_prior]),
+        }
+
+    matrix = np.zeros((n_all, FINGERPRINT_BITS), dtype=np.float32)
+    for row, fp in enumerate(fps):
+        DataStructs.ConvertToNumpyArray(fp, matrix[row])
+    fit_mat = matrix[: n_stop + n_prior]
+    mean_vec = fit_mat.mean(axis=0)
+    centered_fit = fit_mat - mean_vec
+    _, singular, right = np.linalg.svd(centered_fit, full_matrices=False)
+    axes = right[:2].T
+    projections = (matrix - mean_vec) @ axes
+    explained = singular[:2] ** 2 / max((singular**2).sum(), 1e-12)
+    ref_pt = (
+        {"x": round(float(projections[-1, 0]), 2), "y": round(float(projections[-1, 1]), 2)}
+        if ref_fp is not None
+        else None
+    )
     return {
+        "method": "PCA (ECFP4)",
         "explained": [round(float(v), 4) for v in explained],
-        "stop": subsample(projections[:n_stop], [d for _, d in stop_pairs], THUMB_POINTS),
-        "prior": subsample(projections[n_stop:], [d for _, d in prior_pairs], THUMB_POINTS),
+        "ref": ref_pt,
+        "stop": _pack(projections[:n_stop], [d for _, d in sub_stop]),
+        "prior": _pack(projections[n_stop : n_stop + n_prior], [d for _, d in sub_prior]),
     }
 
 
@@ -363,8 +427,7 @@ def _butina_for_arm(
     des_keys: list[set[int]] = []
     all_scafs: list[str] = []
     des_scafs: list[str] = []
-    for can, des_flag in zip(uniques.canonicals, uniques.desired, strict=True):
-        mol = Chem.MolFromSmiles(can)
+    for mol, des_flag in zip(uniques.mols, uniques.desired, strict=True):
         if mol is None:
             continue
         keys = sparse_morgan_keys(mol)
@@ -400,11 +463,13 @@ def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
     """Compute all per-arm diversity statistics over ``uniques``."""
     effective = _entropy_shannon(uniques.counts)
     effective_molecules = round(effective, 1) if effective is not None else None
-    scaffolds = _scaffold_counts(uniques.canonicals)
+    scaffolds = _scaffold_counts(uniques.canonicals, mols=uniques.mols)
     effective_scaffolds = (
         round(_entropy_shannon(list(scaffolds.values())), 1) if scaffolds else None
     )
-    scaffold_fps, sidechain_fps = _hierarchical_fingerprints(uniques.canonicals)
+    scaffold_fps, sidechain_fps = _hierarchical_fingerprints(
+        uniques.canonicals, mols=uniques.mols
+    )
     butina_stats = _butina_for_arm(uniques)
     total_draws = float(sum(uniques.counts))
     desired = float(sum(1 for flag in uniques.desired if flag == 1))
@@ -432,6 +497,23 @@ def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
     return profile
 
 
+def _reference_smiles(run: Path) -> str:
+    """Resolve ``run``'s reference SMILES from ``config.json``, defaulting to ``EGCG``."""
+    cfg_path = run / "config.json"
+    if cfg_path.is_file():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(cfg, dict)
+                and isinstance(cfg.get("reference_smiles"), str)
+                and cfg["reference_smiles"]
+            ):
+                return cfg["reference_smiles"]
+        except (OSError, json.JSONDecodeError):
+            pass
+    return EGCG
+
+
 def profile_run(run: Path) -> dict[str, Any] | None:
     """Compute the full diversity profile of one run, or ``None`` if no readable prior arm."""
     prior_frame = _read_table(run / PRIOR_ARM)
@@ -440,6 +522,7 @@ def profile_run(run: Path) -> dict[str, Any] | None:
     if prior_frame.empty:
         return None
 
+    ref_smiles = _reference_smiles(run)
     prior = ArmUniques(prior_frame)
     stop = ArmUniques(stop_frame)
     profile: dict[str, Any] = {
@@ -449,7 +532,7 @@ def profile_run(run: Path) -> dict[str, Any] | None:
     if len(stop):
         profile["arms"]["stop"] = arm_profile(stop)
         profile["cross"] = _cross_profile(stop.fingerprints, prior.fingerprints)
-        profile["thumb"] = _thumb_coordinates(stop, prior)
+        profile["thumb"] = _thumb_coordinates(stop, prior, reference_smiles=ref_smiles)
     return profile
 
 
@@ -476,7 +559,7 @@ def load_profile(run: Path) -> dict[str, Any] | None:
 
 
 def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
-    """Return a fresh v6 diversity profile for ``run``, upgrading fresh v3/v4/v5 caches in-place."""
+    """Return a fresh v7 diversity profile for ``run``, upgrading fresh v3–v6 caches in-place."""
     if not force:
         fresh = load_profile(run)
         if fresh is not None:
@@ -490,18 +573,27 @@ def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
         old_ver = data.get("version") if isinstance(data, dict) else None
         if (
             isinstance(data, dict)
-            and old_ver in (3, 4, 5)
+            and old_ver in (3, 4, 5, 6)
             and (data.get("sources") or {}) == sources
             and isinstance(data.get("arms"), dict)
             and "prior" in data["arms"]
         ):
-            for arm_name, filename in (("prior", PRIOR_ARM), ("stop", STOP_ARM)):
+            prior = ArmUniques(_read_table(run / PRIOR_ARM))
+            stop_path = run / STOP_ARM
+            stop = ArmUniques(_read_table(stop_path)) if stop_path.is_file() else ArmUniques(pd.DataFrame())
+            for arm_name, arm_u in (("prior", prior), ("stop", stop)):
                 arm_dict = data["arms"].get(arm_name)
-                arm_path = run / filename
-                if isinstance(arm_dict, dict) and arm_path.is_file():
-                    for legacy_key in [k for k in list(arm_dict) if "circles" in k]:
-                        arm_dict.pop(legacy_key, None)
-                    arm_dict.update(_butina_for_arm(ArmUniques(_read_table(arm_path))))
+                if isinstance(arm_dict, dict) and len(arm_u):
+                    if old_ver < 6:
+                        for legacy_key in [k for k in list(arm_dict) if "circles" in k]:
+                            arm_dict.pop(legacy_key, None)
+                        arm_dict.update(_butina_for_arm(arm_u))
+                    _, side_fps = _hierarchical_fingerprints(arm_u.canonicals, mols=arm_u.mols)
+                    arm_dict["sidechain_internal_diversity"] = _mean_pairwise_diversity(side_fps)
+            if len(stop):
+                data["thumb"] = _thumb_coordinates(
+                    stop, prior, reference_smiles=_reference_smiles(run)
+                )
             data["version"] = DIVERSITY_VERSION
             atomic_write_text(cache, json.dumps(data))
             return data

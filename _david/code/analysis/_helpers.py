@@ -18,7 +18,6 @@ from rdkit import Chem, DataStructs
 from rdkit.Chem import (
     QED,
     Descriptors,
-    Lipinski,
     rdDepictor,
     rdFingerprintGenerator,
     rdFMCS,
@@ -118,34 +117,67 @@ def clean_sa_raw(mol: Chem.Mol | None, stored_val: float | None = None) -> float
         return math.nan
 
 
-def fused_bicyclic_cores(mol: Chem.Mol, *, fallback_largest: bool = False) -> set[str]:
-    """Canonical SMILES of fused/bridged ring-system components (``>= 8`` ring atoms).
+def stereo_center_counts(mol: Chem.Mol | None) -> tuple[int, int]:
+    """Return ``(total_atom_stereocenters, unspecified_atom_stereocenters)`` via RDKit C++."""
+    if mol is None:
+        return 0, 0
+    total = int(rdMolDescriptors.CalcNumAtomStereoCenters(mol))
+    unspec = int(rdMolDescriptors.CalcNumUnspecifiedAtomStereoCenters(mol))
+    return total, unspec
 
-    When ``fallback_largest=True`` and no component reaches 8 ring atoms, falls back to the
-    single largest ring component (matching Figure 07's scaffold-space summary).
+
+def fused_bicyclic_cores(mol: Chem.Mol, *, fallback_largest: bool = False) -> set[str]:
+    """Canonical sanitized SMILES of fused/bridged ring-system cores (``>= 8`` ring atoms).
+
+    Extracts the Bemis-Murcko scaffold (preserving exocyclic ``=O``/``=N``/``=S`` double bonds
+    required for heteroaromatic valence on coumarins, quinazolinones, flavones, and lactams)
+    and cleaves only acyclic single linker bonds via :func:`Chem.FragmentOnBonds`. When
+    ``fallback_largest=True`` and no ring system reaches 8 ring atoms, falls back to the
+    single largest ring system (matching Figure 07's scaffold-space summary).
     """
-    rings = [set(ring) for ring in mol.GetRingInfo().AtomRings()]
-    merged: list[set[int]] = []
-    for ring in rings:
-        overlapping = [comp for comp in merged if comp & ring]
-        if not overlapping:
-            merged.append(set(ring))
-        else:
-            combined = set(ring).union(*overlapping)
-            merged = [comp for comp in merged if not (comp & ring)] + [combined]
-    cores: set[str] = set()
-    for comp in merged:
-        if len(comp) >= 8:
-            try:
-                cores.add(Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(comp), canonical=True))
-            except Exception:
-                continue
-    if fallback_largest and not cores and merged:
-        largest = max(merged, key=len)
+    if mol is None:
+        return set()
+    try:
+        bm = MurckoScaffold.GetScaffoldForMol(mol)
+    except Exception:
+        bm = None
+    if bm is None or bm.GetNumAtoms() == 0:
+        return set()
+
+    cut_bonds = [
+        bond.GetIdx()
+        for bond in bm.GetBonds()
+        if not bond.IsInRing() and bond.GetBondType() == Chem.BondType.SINGLE
+    ]
+    fragmented = (
+        Chem.FragmentOnBonds(bm, cut_bonds, addDummies=False) if cut_bonds else bm
+    )
+    try:
+        raw_frags = Chem.GetMolFrags(fragmented, asMols=True, sanitizeFrags=False)
+    except Exception:
+        return set()
+
+    ring_systems: list[tuple[int, str]] = []
+    for frag in raw_frags:
+        work = Chem.Mol(frag)
         try:
-            cores.add(Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(largest), canonical=True))
+            Chem.SanitizeMol(work)
         except Exception:
-            pass
+            continue
+        n_ring_atoms = sum(1 for atom in work.GetAtoms() if atom.IsInRing())
+        if n_ring_atoms <= 0:
+            continue
+        try:
+            smi = Chem.MolToSmiles(work, canonical=True)
+        except Exception:
+            continue
+        if smi:
+            ring_systems.append((n_ring_atoms, smi))
+
+    cores = {smi for n_ra, smi in ring_systems if n_ra >= 8}
+    if fallback_largest and not cores and ring_systems:
+        _, largest_smi = max(ring_systems, key=lambda item: item[0])
+        cores.add(largest_smi)
     return cores
 
 
@@ -242,11 +274,11 @@ def reference_properties(
         "ROCS": 2.00,
         "MW": float(Descriptors.MolWt(mol)),
         "HAC": float(mol.GetNumHeavyAtoms()),
-        "RotB": float(Lipinski.NumRotatableBonds(mol)),
+        "RotB": float(rdMolDescriptors.CalcNumRotatableBonds(mol)),
         "cLogP": float(Descriptors.MolLogP(mol)),
         "TPSA": float(rdMolDescriptors.CalcTPSA(mol)),
         "Fsp3": float(rdMolDescriptors.CalcFractionCSP3(mol)),
-        "Rings": float(Lipinski.RingCount(mol)),
+        "Rings": float(rdMolDescriptors.CalcNumRings(mol)),
         "QED": float(QED.qed(mol)),
         "SA_raw": sa_raw,
         "SA": sa_mod,
@@ -282,11 +314,11 @@ def _describe_smiles(smi: str, ref_key: str, ref_fp: Any) -> tuple[Any, ...]:
         can,
         float(Descriptors.MolWt(mol)),
         float(mol.GetNumHeavyAtoms()),
-        float(Lipinski.NumRotatableBonds(mol)),
+        float(rdMolDescriptors.CalcNumRotatableBonds(mol)),
         float(Descriptors.MolLogP(mol)),
         float(rdMolDescriptors.CalcTPSA(mol)),
         float(rdMolDescriptors.CalcFractionCSP3(mol)),
-        float(Lipinski.RingCount(mol)),
+        float(rdMolDescriptors.CalcNumRings(mol)),
         float(QED.qed(mol)),
         raw_s,
         sim,
@@ -374,7 +406,10 @@ def enrich_descriptors(
     df["TPSA"] = tpsa_l
     df["Fsp3"] = fsp3_l
     df["Rings"] = rings_l
-    if "QED" not in df.columns:
+    if "QED_raw" in df.columns:
+        df["Raw_QED"] = pd.to_numeric(df["QED_raw"], errors="coerce")
+        df["QED"] = df["Raw_QED"]
+    elif "QED" not in df.columns:
         df["QED"] = qed_l
     else:
         df["QED"] = pd.to_numeric(df["QED"], errors="coerce")

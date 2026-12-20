@@ -47,8 +47,11 @@ from _david.code.analysis._helpers import (
     run_date,
 )
 from _david.code.analysis.metrics import (
+    HOP_EGCG_GEN_GATE,
+    HOP_EGCG_MURCKO_GATE,
     _clean_sa_raw,
     butina_clusters_sparse_keys,
+    classify_egcg_hop,
 )
 from _david.code.rl.config import EGCG, PROJECT_ROOT
 from _david.code.rl.provenance import arm_is_complete, atomic_write_text
@@ -85,11 +88,9 @@ _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
 #: Curated wet-lab NMNAT2 reference table (held-out retrospective validation ONLY).
 WETLAB_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv"
 
-#: Gate-1 MedChem & hop calibration constants (aligned with scorecard.py & unfolded EGCG calibration).
+#: Gate-1 MedChem & hop calibration constants (aligned with scorecard.py & metrics.py).
 CLEAN_QED_GATE = 0.50
 CLEAN_SA_GATE = 3.74
-HOP_EGCG_MURCKO_GATE = 0.50
-HOP_EGCG_GEN_GATE = 0.70
 LEAD_UNFOLDED_SIM_GATE = 0.30
 LEAD_MURCKO_SIM_GATE = 0.40
 WETLAB_NEAR_MOL_SIM = 0.36
@@ -231,39 +232,22 @@ def _curate_mol(
     brenk = bool(brenk_cat.HasMatch(mol))
 
     fp_folded = morgan_fp(mol)
-    fp_unfolded = _MORGAN_UNFOLDED.GetSparseCountFingerprint(mol)
-    sparse_keys = tuple(fp_unfolded.GetNonzeroElements().keys())
-
-    bm_smi = ""
-    gm_smi = ""
-    rings = 0
-    fp_mur = None
-    fp_gen = None
-    try:
-        bm = MurckoScaffold.GetScaffoldForMol(mol)
-        if bm is not None and bm.GetNumAtoms() > 0:
-            bm_smi = Chem.MolToSmiles(bm, canonical=True)
-            rings = int(bm.GetRingInfo().NumRings())
-            fp_mur = _MORGAN_UNFOLDED.GetSparseCountFingerprint(bm)
-            gm = MurckoScaffold.MakeScaffoldGeneric(bm)
-            if gm is not None and gm.GetNumAtoms() > 0:
-                gm_smi = Chem.MolToSmiles(gm, canonical=True)
-                fp_gen = _MORGAN_UNFOLDED.GetSparseCountFingerprint(gm)
-    except Exception:
-        bm_smi = ""
-        gm_smi = ""
-        rings = 0
-        fp_mur = None
-        fp_gen = None
-
-    egcg_mol_fp, egcg_mur_fp, egcg_gen_fp = _egcg_refs()
-    egcg_mol_sim = float(DataStructs.TanimotoSimilarity(fp_unfolded, egcg_mol_fp))
-    egcg_mur_sim = (
-        float(DataStructs.TanimotoSimilarity(fp_mur, egcg_mur_fp)) if fp_mur is not None else 0.0
+    hop_info = classify_egcg_hop(
+        mol,
+        reference_smiles=EGCG,
+        murcko_gate=HOP_EGCG_MURCKO_GATE,
+        gen_gate=HOP_EGCG_GEN_GATE,
     )
-    egcg_gen_sim = (
-        float(DataStructs.TanimotoSimilarity(fp_gen, egcg_gen_fp)) if fp_gen is not None else 0.0
-    )
+    fp_unfolded = hop_info["fp_unfolded"]
+    sparse_keys = tuple(fp_unfolded.GetNonzeroElements().keys()) if fp_unfolded is not None else ()
+    bm_smi = hop_info["scaffold"]
+    gm_smi = hop_info["gen_murcko"]
+    rings = int(hop_info["rings"])
+    fp_mur = hop_info["fp_mur"]
+    egcg_mol_sim = float(hop_info["ref_mol_sim"])
+    egcg_mur_sim = float(hop_info["ref_murcko_sim"])
+    egcg_gen_sim = float(hop_info["ref_gen_sim"])
+    hop_class = str(hop_info["hop_class"])
 
     clean = (
         qed_val >= CLEAN_QED_GATE
@@ -272,20 +256,6 @@ def _curate_mol(
         and not pains_ab
         and not brenk
     )
-    is_egcg_lineage = (
-        rings >= 1
-        and fp_mur is not None
-        and (
-            egcg_mur_sim >= HOP_EGCG_MURCKO_GATE
-            or egcg_gen_sim >= HOP_EGCG_GEN_GATE
-        )
-    )
-    if rings < 1 or fp_mur is None:
-        hop_class = "N"
-    elif is_egcg_lineage:
-        hop_class = "A"
-    else:
-        hop_class = "B"
 
     flags: list[str] = []
     if pains_ab:
@@ -401,12 +371,13 @@ def _extract_ranked_pool(
     # Never read the modified [0, 1] ``SA`` column as raw SA; only ``SA_raw`` holds raw [1, 10] SA.
     agg_spec: dict[str, tuple[str, str]] = {"rocs_val": ("_rocs", "max")}
     has_sa_raw = "SA_raw" in pool.columns
-    has_qed = "QED" in pool.columns
+    qed_src = "QED_raw" if "QED_raw" in pool.columns else ("QED" if "QED" in pool.columns else None)
+    has_qed = qed_src is not None
     if has_sa_raw:
         pool["_sa_raw"] = _numeric(pool, "SA_raw")
         agg_spec["sa_raw_val"] = ("_sa_raw", "first")
-    if has_qed:
-        pool["_qed"] = _numeric(pool, "QED")
+    if has_qed and qed_src is not None:
+        pool["_qed"] = _numeric(pool, qed_src)
         agg_spec["qed_val"] = ("_qed", "first")
 
     grouped = (

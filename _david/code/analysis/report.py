@@ -286,6 +286,13 @@ def _threshold_prose(
             "the columns, so range would be leverage -- which is why ROCS reaches the "
             "reward on [0, 1] like SA and QED, rather than on its published [0, 2]."
         )
+    elif scheme == "PRCD_V2":
+        tail = (
+            "**Under `PRCD_V2` (Constrained Pareto Crowding Distance, Liu et al. 2021 Eqs. 4–5), "
+            "these thresholds split the reward into two strict tiers:** undesired molecules are "
+            "ranked by threshold-clamped progress in `(0, 0.5]`, while desired molecules strictly "
+            "outrank them on continuous objective scores in `(0.5, 1.0]`."
+        )
     else:
         tail = (
             "They reach `Desired`, `desired_ratio` and the stop condition only: the reward "
@@ -316,7 +323,15 @@ def _units(config: dict[str, Any], objectives: list[str]) -> str:
         "is reported as the worst value, never the best.",
     ]
     if "QED" in objectives:
-        notes.append("- `QED`: native RDKit QED on [0, 1], no modifier.")
+        q0 = float(config.get("qed_reward_zero", 0.0) or 0.0)
+        q1 = float(config.get("qed_reward_one", 1.0) if config.get("qed_reward_one") is not None else 1.0)
+        if q0 > 0.0 or q1 < 1.0:
+            notes.append(
+                f"- `QED`: ClippedScore *desirability* on [0, 1] (0.0 at raw QED <= {q0:g}, "
+                f"1.0 at raw QED >= {q1:g}; raw Bickerton QED preserved in `QED_raw`)."
+            )
+        else:
+            notes.append("- `QED`: native RDKit QED on [0, 1], no modifier.")
     return "\n".join(notes)
 
 

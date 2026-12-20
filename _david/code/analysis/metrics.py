@@ -18,13 +18,13 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem, RDLogger
+from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem import QED, FilterCatalog, MACCSkeys, rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from scipy import sparse
 
 from _david.code.analysis import _helpers
-from _david.code.rl.config import PROJECT_ROOT
+from _david.code.rl.config import EGCG, PROJECT_ROOT
 from _david.code.rl.telemetry import BUTINA_SIM_DEFAULT, butina_clusters, butina_summary
 
 RDLogger.DisableLog("rdApp.*")
@@ -35,6 +35,14 @@ _SPARSE_MORGAN_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2)
 BUTINA_UNFOLDED_SIM = 0.30
 #: Unfolded Murcko-scaffold ECFP4 Tanimoto similarity cutoff for scaffold Taylor-Butina clustering.
 BUTINA_SCAFFOLD_SIM = 0.40
+#: Canonical unfolded sparse-count Murcko / Generic-Murcko gates separating Class A vs Class B hops.
+HOP_EGCG_MURCKO_GATE = 0.50
+HOP_EGCG_GEN_GATE = 0.70
+HOP_CLASS_LABELS: dict[str, str] = {
+    "A": "Class_A_Bioisostere",
+    "B": "Class_B_True_Hop",
+    "N": "Class_N_Acyclic",
+}
 
 __all_reexports__ = (BUTINA_SIM_DEFAULT, butina_clusters, butina_summary)
 
@@ -68,6 +76,7 @@ _FLAG_KEYS: tuple[str, ...] = (
     "pains_c_only",
     "pains_any",
     "brenk",
+    "glaxo",
     "catechol",
     "ortho_dioxy",
     "pyrogallol",
@@ -90,13 +99,14 @@ _MAX_INTRINSIC_CACHE = 40_000
 
 @lru_cache(maxsize=1)
 def _filter_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
-    """Lazily construct RDKit PAINS (split A/B/C) and BRENK filter catalogs."""
+    """Lazily construct RDKit PAINS (split A/B/C), BRENK, and ChEMBL Glaxo filter catalogs."""
     enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
     specs = {
         "pains_a": enums.PAINS_A,
         "pains_b": enums.PAINS_B,
         "pains_c": enums.PAINS_C,
         "brenk": enums.BRENK,
+        "glaxo": enums.CHEMBL_Glaxo,
     }
     out: dict[str, FilterCatalog.FilterCatalog] = {}
     for key, cat_enum in specs.items():
@@ -104,6 +114,123 @@ def _filter_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
         params.AddCatalog(cat_enum)
         out[key] = FilterCatalog.FilterCatalog(params)
     return out
+
+
+@lru_cache(maxsize=8)
+def _reference_unfolded_fps(reference_smiles: str = EGCG) -> tuple[Any, Any | None, Any | None]:
+    """Cached unfolded sparse-count Morgan radius-2 fingerprints ``(whole, murcko, gen_murcko)``."""
+    mol = Chem.MolFromSmiles(reference_smiles)
+    if mol is None:
+        raise ValueError(f"Unparseable reference_smiles: {reference_smiles!r}")
+    fp_mol = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol)
+    bm = MurckoScaffold.GetScaffoldForMol(mol)
+    if bm is None or bm.GetNumAtoms() == 0:
+        return fp_mol, None, None
+    fp_mur = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(bm)
+    gm = MurckoScaffold.MakeScaffoldGeneric(bm)
+    fp_gen = (
+        _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(gm)
+        if (gm is not None and gm.GetNumAtoms() > 0)
+        else None
+    )
+    return fp_mol, fp_mur, fp_gen
+
+
+def classify_egcg_hop(
+    mol_or_smiles: Chem.Mol | str | None,
+    *,
+    reference_smiles: str = EGCG,
+    murcko_gate: float = HOP_EGCG_MURCKO_GATE,
+    gen_gate: float = HOP_EGCG_GEN_GATE,
+) -> dict[str, Any]:
+    """Canonical scaffold-only Class A / B / N classifier shared across ``collapse`` and ``scorecard``.
+
+    Uses collision-free unfolded sparse-count ECFP4 (radius 2) on Bemis-Murcko and generic
+    Bemis-Murcko ring frameworks so peripheral hydroxyl/ether counts (unlike MACCS) never
+    pollute topological scaffold-hop labels and 6,6-benzofused cores (THQX, benzomorpholine)
+    are never banned by SMARTS:
+
+    - ``"N"`` (``Class_N_Acyclic``): ``rings == 0`` (no cyclic Bemis-Murcko core).
+    - ``"A"`` (``Class_A_Bioisostere``): ``rings >= 1`` and (``Murcko Tc >= murcko_gate`` or
+      ``GenMurcko Tc >= gen_gate``).
+    - ``"B"`` (``Class_B_True_Hop``): ``rings >= 1`` outside the reference scaffold lineage.
+    """
+    mol = (
+        mol_or_smiles
+        if isinstance(mol_or_smiles, Chem.Mol)
+        else (Chem.MolFromSmiles(str(mol_or_smiles)) if mol_or_smiles else None)
+    )
+    if mol is None:
+        return {
+            "hop_class": "N",
+            "hop_label": HOP_CLASS_LABELS["N"],
+            "rings": 0,
+            "scaffold": "",
+            "gen_murcko": "",
+            "fp_unfolded": None,
+            "fp_mur": None,
+            "fp_gen": None,
+            "ref_mol_sim": 0.0,
+            "ref_murcko_sim": 0.0,
+            "ref_gen_sim": 0.0,
+        }
+
+    fp_unfolded = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(mol)
+    bm_smi = ""
+    gm_smi = ""
+    rings = 0
+    fp_mur = None
+    fp_gen = None
+    try:
+        bm = MurckoScaffold.GetScaffoldForMol(mol)
+        if bm is not None and bm.GetNumAtoms() > 0:
+            bm_smi = Chem.MolToSmiles(bm, canonical=True)
+            rings = int(bm.GetRingInfo().NumRings())
+            fp_mur = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(bm)
+            gm = MurckoScaffold.MakeScaffoldGeneric(bm)
+            if gm is not None and gm.GetNumAtoms() > 0:
+                gm_smi = Chem.MolToSmiles(gm, canonical=True)
+                fp_gen = _SPARSE_MORGAN_GEN.GetSparseCountFingerprint(gm)
+    except Exception:
+        bm_smi = ""
+        gm_smi = ""
+        rings = 0
+        fp_mur = None
+        fp_gen = None
+
+    ref_mol_fp, ref_mur_fp, ref_gen_fp = _reference_unfolded_fps(reference_smiles)
+    ref_mol_sim = float(DataStructs.TanimotoSimilarity(fp_unfolded, ref_mol_fp))
+    ref_mur_sim = (
+        float(DataStructs.TanimotoSimilarity(fp_mur, ref_mur_fp))
+        if (fp_mur is not None and ref_mur_fp is not None)
+        else 0.0
+    )
+    ref_gen_sim = (
+        float(DataStructs.TanimotoSimilarity(fp_gen, ref_gen_fp))
+        if (fp_gen is not None and ref_gen_fp is not None)
+        else 0.0
+    )
+
+    if rings < 1 or fp_mur is None:
+        hop_class = "N"
+    elif ref_mur_sim >= murcko_gate or ref_gen_sim >= gen_gate:
+        hop_class = "A"
+    else:
+        hop_class = "B"
+
+    return {
+        "hop_class": hop_class,
+        "hop_label": HOP_CLASS_LABELS[hop_class],
+        "rings": rings,
+        "scaffold": bm_smi,
+        "gen_murcko": gm_smi,
+        "fp_unfolded": fp_unfolded,
+        "fp_mur": fp_mur,
+        "fp_gen": fp_gen,
+        "ref_mol_sim": ref_mol_sim,
+        "ref_murcko_sim": ref_mur_sim,
+        "ref_gen_sim": ref_gen_sim,
+    }
 
 
 @lru_cache(maxsize=4)
@@ -520,6 +647,7 @@ def medchem_flags(mol: Chem.Mol, *, include_pains_c: bool = True) -> dict[str, b
     pb = cats["pains_b"].HasMatch(mol)
     pc = cats["pains_c"].HasMatch(mol) if include_pains_c else False
     brenk = cats["brenk"].HasMatch(mol)
+    glaxo = cats["glaxo"].HasMatch(mol)
     pab = pa or pb
     out = {
         "pains_a": pa,
@@ -529,6 +657,7 @@ def medchem_flags(mol: Chem.Mol, *, include_pains_c: bool = True) -> dict[str, b
         "pains_c_only": pc and not pab,
         "pains_any": pab or pc,
         "brenk": brenk,
+        "glaxo": glaxo,
     }
     for name, pat in _MOTIF_SMARTS.items():
         out[name] = bool(pat is not None and mol.HasSubstructMatch(pat))
