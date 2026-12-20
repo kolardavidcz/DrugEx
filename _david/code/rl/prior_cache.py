@@ -356,7 +356,7 @@ def save_prior_bundle(
     canonical, sa_raw, mols = canonical_and_sa(prior_smiles, valid)
     raw_qed = (
         scores["QED"].to_numpy(dtype=float)
-        if ("QED" in scores.columns and not cfg.uses_clipped_qed())
+        if "QED" in scores.columns
         else Property("QED").getScores(mols)
     )
     qed = [float(v) if int(ok) == 1 else 0.0 for v, ok in zip(raw_qed, valid)]

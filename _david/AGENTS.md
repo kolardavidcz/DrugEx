@@ -24,8 +24,9 @@ Each completed run directory under `_david/output/.../<YYYYMMDD_HHMM_tag>/` stor
 ## Study Report Standards
 
 - Mark every newly created AI-authored study or report `.md` file as AI-unreviewed at the top (`> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.`).
+- Write every report and audit to be **human-readable, context-rich, and explanation-rich**: always explain *what* a metric/change does, *why* it matters, and *how* it was measured — never write bare code-changelog lists without plain-language explanation.
 - Briefly introduce cheminformatics-specific tools, representations, and metrics in plain scientific terms before citing numbers (skip generic CS basics like hashing).
-- Include both verified data/findings and a **detailed, slow, self-contained conclusion** written assuming the reader has not read prior sections — explicitly covering context, meaning, practical impact, and scientific interpretation.
+- Include both verified data/findings and a **detailed, slow, self-contained conclusion** covering that study's specific question, data, practical impact, and scientific interpretation — assume David already knows the core thesis background (`NMNAT2`/EGCG/DrugEx) and do **not** repeat boilerplate project-intro paragraphs from scratch.
 
 ## Weekly Review Check
 

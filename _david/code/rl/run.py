@@ -22,7 +22,6 @@ import numpy as np
 import pandas as pd
 import torch
 from rdkit import Chem
-from rdkit.Chem import QED as RDKitQED
 from rdkit.Chem import rdMolDescriptors
 
 from _david.code.rl.config import (
@@ -175,29 +174,26 @@ def write_arm(
         if any(values):
             table[col] = values
             table.loc[invalid, col] = ""
-    parsed_mols: list[Chem.Mol | None] | None = None
     if precomputed is not None:
         table["Canonical"], table["SA_raw"] = precomputed
     else:
-        canonical, sa_raw, parsed_mols = canonical_and_sa(smiles, table["Valid"])
+        canonical, sa_raw, _ = canonical_and_sa(smiles, table["Valid"])
         table["Canonical"] = canonical
         table["SA_raw"] = sa_raw
+    rocs_col = next(
+        (
+            c
+            for c in table.columns
+            if c.startswith("RDKit_") or "TanimotoCombo" in c or "TverskyCombo" in c
+        ),
+        None,
+    )
+    if rocs_col is not None and "ROCS_raw" not in table.columns:
+        raw_rocs = pd.to_numeric(table[rocs_col], errors="coerce").fillna(0.0) * ROCS_PUBLISHED_MAX
+        table["ROCS_raw"] = np.where(invalid, 0.0, raw_rocs)
     if "QED" in table.columns and "QED_raw" not in table.columns:
-        valid_flags = (table["Valid"] == 1).tolist()
-        if parsed_mols is None:
-            parsed_mols = [
-                Chem.MolFromSmiles(s) if (ok and isinstance(s, str) and s) else None
-                for s, ok in zip(smiles, valid_flags, strict=True)
-            ]
-        raw_qed = [
-            float(RDKitQED.qed(m)) if (ok and m is not None) else 0.0
-            for m, ok in zip(parsed_mols, valid_flags, strict=True)
-        ]
-        stored_qed = pd.to_numeric(table["QED"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
-        raw_arr = np.asarray(raw_qed, dtype=float)
-        valid_mask = np.asarray(valid_flags, dtype=bool)
-        if np.any(valid_mask) and np.max(np.abs(raw_arr[valid_mask] - stored_qed[valid_mask])) > 1e-6:
-            table["QED_raw"] = raw_qed
+        raw_qed = pd.to_numeric(table["QED"], errors="coerce").fillna(0.0)
+        table["QED_raw"] = np.where(invalid, 0.0, raw_qed)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".{path.name}.{os.getpid()}.tmp"

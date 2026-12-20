@@ -77,12 +77,7 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
         Property("SA", modifier=ClippedScore(lower_x=cfg.sa_reward_zero, upper_x=cfg.sa_reward_one)),
     ]
     if cfg.include_qed:
-        qed_mod = (
-            ClippedScore(lower_x=cfg.qed_reward_zero, upper_x=cfg.qed_reward_one)
-            if cfg.uses_clipped_qed()
-            else None
-        )
-        scorers.append(Property("QED", modifier=qed_mod))
+        scorers.append(Property("QED", modifier=None))
     if cfg.uses_2d_dissimilarity():
         r_one, r_zero = cfg.resolved_dissim_bounds()
         scorers.append(
@@ -132,35 +127,16 @@ def thresholds_from_scores(
         return thresholds
 
     from_ref = _reference_thresholds(cfg, scorers, keys)
-    by_key = {scorer_key(scorer): scorer for scorer in scorers}
     thresholds: list[float] = []
     for key in keys:
         if key.startswith("Dissim2D_"):
             cut = float(cfg.dissim_threshold)
             thresholds.append(cut)
             logger.info("%s threshold %.4f taken from config dissim_threshold", key, cut)
-        elif key == "SA" and cfg.sa_threshold > 0.0:
-            mod = by_key[key].getModifier() if key in by_key else None
-            cut = (
-                float(np.asarray(mod(np.asarray([cfg.sa_threshold], dtype=float))).ravel()[0])
-                if mod is not None
-                else float(cfg.sa_threshold)
-            )
-            thresholds.append(cut)
-            logger.info(
-                "SA threshold %.4f taken from config sa_threshold=%.2f", cut, cfg.sa_threshold
-            )
         elif key == "QED" and key not in from_ref:
-            mod = by_key[key].getModifier() if key in by_key else None
-            cut = (
-                float(np.asarray(mod(np.asarray([cfg.qed_threshold], dtype=float))).ravel()[0])
-                if mod is not None
-                else float(cfg.qed_threshold)
-            )
+            cut = float(cfg.qed_threshold)
             thresholds.append(cut)
-            logger.info(
-                "QED threshold %.4f taken from config qed_threshold=%.2f", cut, cfg.qed_threshold
-            )
+            logger.info("QED threshold %.4f taken from config qed_threshold", cut)
         elif key in from_ref:
             thresholds.append(from_ref[key])
             logger.info("%s threshold %.4f taken from reference", key, from_ref[key])

@@ -31,7 +31,7 @@ from _david.code.rl import (
 from _david.code.rl import (
     run as runner,
 )
-from _david.code.rl.config import EGCG, PROJECT_ROOT, Config
+from _david.code.rl.config import EGCG, PROJECT_ROOT, ROCS_PUBLISHED_MAX, Config
 from _david.code.rl.provenance import STOP_ARM
 from drugex.training.environment import DrugExEnvironment
 from drugex.training.rewards import ParetoCrowdingDistance
@@ -1323,81 +1323,18 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                 scorer.getScores([Chem.MolFromSmiles("CCC")])
             self.assertNotIn("CCC", scorer._score_cache)
 
-    def test_prcd_v2_constrained_fronts_and_clipped_qed_thresholds(self):
-        from _david.code.rl import rewards as rl_rewards
-        from drugex.utils import get_Pareto_fronts
-
-        # 1. Vectorized fast_pareto_fronts matches upstream get_Pareto_fronts bit-for-bit (with ties).
-        rng = np.random.default_rng(123)
-        for dims in (3, 4):
-            pts = np.round(rng.uniform(0.0, 1.0, size=(50, dims)), 2)
-            pts = np.vstack([pts, pts[:5]])
-            expected = get_Pareto_fronts(pts)
-            actual = rl_rewards.fast_pareto_fronts(pts)
-            self.assertEqual(len(actual), len(expected))
-            for f_act, f_exp in zip(actual, expected, strict=True):
-                np.testing.assert_array_equal(f_act, f_exp)
-
-        # 2. PRCD_V2 strictly separates desired (0.5, 1.0] above undesired (0.0, 0.5]
-        #    and stops undesired hyper-QED / low-ROCS corner hackers (Liu et al. 2021 Eqs. 4-5).
-        scheme = objectives.reward_scheme("PRCD_V2")
-        thresholds = [0.50, 0.60, 0.50]
-        scores = np.array(
-            [
-                [0.80, 1.00, 0.90],  # 0: desired, high ROCS
-                [0.55, 0.80, 0.70],  # 1: desired, lower ROCS
-                [0.45, 0.90, 0.90],  # 2: undesired, close to ROCS threshold
-                [0.10, 1.00, 1.00],  # 3: undesired, hyper-QED / low-ROCS corner hacker
-                [0.20, 0.30, 0.20],  # 4: undesired, weak everywhere
-            ],
-            dtype=float,
-        )
-        rew = scheme(["A", "B", "C", "D", "E"], scores, thresholds).ravel()
-        self.assertGreater(min(rew[0], rew[1]), 0.5)
-        self.assertLessEqual(max(rew[2], rew[3], rew[4]), 0.5)
-        self.assertGreater(min(rew[2], rew[3], rew[4]), 0.0)
-        self.assertGreater(rew[0], rew[1])
-        self.assertGreater(rew[2], rew[3])
-
-        # 3. Clipped QED (0.35, 0.70) + fixed sa_threshold=4.0 map raw cutoffs accurately,
-        #    keep prior_cache raw QED uncorrupted, and auto-write QED_raw in write_arm.
-        smiles = ["CCO", "c1ccccc1C(=O)Nc1ccccc1", "COc1ccc(C(=O)N2CCOCC2)cc1", "not_a_smiles"]
+    def test_write_arm_logs_raw_and_scaled_objectives_with_best_stereo(self):
+        smiles = ["CCO", "c1ccccc1C(=O)Nc1ccccc1", "CC(O)Cc1ccccc1", "not_a_smiles"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ref_sdf = root / "ref.sdf"
-            cache_dir = root / "cache"
-            cfg_clip = small(
-                include_qed=True,
-                qed_reward_zero=0.35,
-                qed_reward_one=0.70,
-                qed_threshold=0.50,
-                sa_threshold=4.0,
-                n_prior=len(smiles),
-            )
-            refs = conformers.build_reference(cfg_clip, ref_sdf)
-            scorers = objectives.build_scorers(cfg_clip, refs)
-            cuts, live_scores = objectives.calibrate_thresholds(cfg_clip, scorers, smiles)
-            self.assertAlmostEqual(cuts[1], 0.5, places=6)  # raw SA=4.0 -> 0.5 under (5.0, 3.0)
-            self.assertAlmostEqual(cuts[2], (0.50 - 0.35) / (0.70 - 0.35), places=6)
-
-            env = objectives.build_environment(scorers, cuts, scheme)
+            cfg = small(include_qed=True, qed_threshold=0.50, n_prior=len(smiles))
+            refs = conformers.build_reference(cfg, ref_sdf)
+            scorers = objectives.build_scorers(cfg, refs)
+            cuts, live_scores = objectives.calibrate_thresholds(cfg, scorers, smiles)
+            env = objectives.build_environment(scorers, cuts, objectives.reward_scheme(cfg.scheme))
             diag = parallel.components(env, smiles)
             s_diag = parallel.stereo_components(env, smiles)
-            bundle = prior_cache.save_prior_bundle(
-                cfg_clip,
-                ref_sdf,
-                smiles,
-                live_scores,
-                diag,
-                stereo_diagnostics=s_diag,
-                origin="test_clip",
-                cache_root=cache_dir,
-            )
-            self.assertIsNotNone(bundle)
-            loaded = prior_cache.load_prior_bundle(cfg_clip, smiles, cache_root=cache_dir)
-            self.assertIsNotNone(loaded)
-            proj = prior_cache.project_prior_scores(loaded.scores, cfg_clip, scorers)
-            np.testing.assert_allclose(proj["QED"].to_numpy(), live_scores["QED"].to_numpy(), atol=1e-6)
 
             arm_path = root / "arm.tsv"
             runner.write_arm(
@@ -1408,11 +1345,24 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                 stereo_diagnostics=s_diag,
             )
             written = pd.read_csv(arm_path, sep="\t")
-            self.assertIn("QED_raw", written.columns)
-            self.assertIn("BestStereoSMILES", written.columns)
-            # Raw QED of benzanilide (~0.77) must remain ~0.77 in QED_raw while QED saturates at 1.0.
-            self.assertAlmostEqual(float(written.loc[1, "QED"]), 1.0, places=6)
-            self.assertLess(float(written.loc[1, "QED_raw"]), 0.95)
+            rocs_key = objectives.scorer_key(scorers[0])
+            for col in (rocs_key, "ROCS_raw", "SA", "SA_raw", "QED", "QED_raw", "BestStereoSMILES"):
+                self.assertIn(col, written.columns)
+            valid = written["Valid"] == 1
+            np.testing.assert_allclose(
+                written.loc[valid, "ROCS_raw"].to_numpy(dtype=float),
+                written.loc[valid, rocs_key].to_numpy(dtype=float) * ROCS_PUBLISHED_MAX,
+                atol=1e-6,
+            )
+            np.testing.assert_allclose(
+                written.loc[valid, "QED_raw"].to_numpy(dtype=float),
+                written.loc[valid, "QED"].to_numpy(dtype=float),
+                atol=1e-6,
+            )
+            self.assertTrue((written.loc[valid, "SA_raw"] >= 1.0).all())
+            self.assertEqual(float(written.loc[~valid, "ROCS_raw"].iloc[0]), 0.0)
+            self.assertEqual(float(written.loc[~valid, "QED_raw"].iloc[0]), 0.0)
+            self.assertIn("@", str(written.loc[2, "BestStereoSMILES"]))
 
     def test_equalize_stereo_confs_parity_best_stereo_and_tversky_key(self):
         self.assertEqual(parallel.isomer_conformer_budgets(20, 1, equalize=True), [20])

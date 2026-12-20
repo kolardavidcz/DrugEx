@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
-from _david.code.rl.rewards import ConstrainedParetoCrowdingDistance
 from drugex.training.rewards import (
     ParetoCrowdingDistance,
     ParetoTanimotoDistance,
@@ -19,10 +18,9 @@ from drugex.training.rewards import (
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 EGCG = "C1[C@H]([C@H](OC2=CC(=CC(=C21)O)O)C3=CC(=C(C(=C3)O)O)O)OC(=O)C4=CC(=C(C(=C4)O)O)O"
 
-#: DrugEx reward schemes by short name (PRCD/PRTD ignore thresholds; PRCD_V2/WS use thresholds).
+#: DrugEx reward schemes by short name (PRCD/PRTD ignore thresholds; WS uses thresholds).
 SCHEMES = {
     "PRCD": ParetoCrowdingDistance,
-    "PRCD_V2": ConstrainedParetoCrowdingDistance,
     "PRTD": ParetoTanimotoDistance,
     "WS": WeightedSum,
 }
@@ -55,12 +53,10 @@ class Config:
     reference_smiles: str = EGCG  # query molecule; its 3D conformer bank is built from this
 
     # Primary thesis experiment axes
-    scheme: str = "PRCD"  # PRCD | PRCD_V2 | PRTD | WS
+    scheme: str = "PRCD"  # PRCD | PRTD | WS
     prtd_distance_metric: str = "min"  # min | mean | mutual (used when scheme == "PRTD")
     epsilon: float = 0.1  # per-token probability of mutating from the frozen prior
     include_qed: bool = True  # include QED alongside ROCS and SA (prevents PAINS/polyphenol hacking)
-    qed_reward_zero: float = 0.0  # raw QED <= this maps to 0.0 (0.0 with qed_reward_one=1.0 = unmodified)
-    qed_reward_one: float = 1.0  # raw QED >= this saturates at 1.0 (e.g. 0.70 stops hyper-QED hacking)
     color_ff: str = "fdef"  # default | fdef | oe_mills_dean
     alignment_shape_weight: float = 0.5  # rdShapeAlign pose-optimizer weight [0, 1]
     rocs_shape_weight: float = 1.0  # shape weight in combo scoring (>= 0; normalized by w_s + w_c)
@@ -89,10 +85,9 @@ class Config:
 
     sa_reward_zero: float = 5.0  # raw SA >= this maps to desirability 0.0
     sa_reward_one: float = 3.0  # raw SA <= this maps to desirability 1.0
-    sa_threshold: float = 0.0  # <= 0 uses threshold_from_reference/percentile; > 0 sets raw SA cutoff [1, 10]
     fixed_thresholds: tuple[float, ...] = ()  # explicit thresholds overriding percentile calibration
     threshold_percentile: float = 90.0  # prior percentile used to calibrate ROCS threshold
-    qed_threshold: float = 0.5  # [0, 1] raw QED Desired threshold (mapped through QED modifier if clipped)
+    qed_threshold: float = 0.5  # [0, 1] raw QED Desired threshold
     threshold_from_reference: tuple[str, ...] = ("SA",)  # objectives calibrated to reference
 
     monitor_sample_size: int = 1000  # pure-agent draws per epoch for Taylor-Butina diversity (0 = off)
@@ -148,21 +143,6 @@ class Config:
             raise ValueError(
                 f"qed_threshold must be finite in [0, 1], got {self.qed_threshold!r}"
             )
-        if not (math.isfinite(self.qed_reward_zero) and math.isfinite(self.qed_reward_one)):
-            raise ValueError(
-                f"qed_reward bounds must be finite, got {(self.qed_reward_zero, self.qed_reward_one)!r}"
-            )
-        if not (0.0 <= self.qed_reward_zero < self.qed_reward_one <= 1.0):
-            raise ValueError(
-                f"qed_reward bounds must satisfy 0 <= qed_reward_zero < qed_reward_one <= 1, "
-                f"got {(self.qed_reward_zero, self.qed_reward_one)!r}"
-            )
-        if not math.isfinite(self.sa_threshold) or (
-            self.sa_threshold != 0.0 and not (1.0 <= self.sa_threshold <= 10.0)
-        ):
-            raise ValueError(
-                f"sa_threshold must be 0.0 (auto) or finite in [1, 10], got {self.sa_threshold!r}"
-            )
         if min(self.n_samples, self.epochs) < 1:
             raise ValueError("n_samples and epochs must be positive")
         if self.min_epochs > self.epochs:
@@ -205,10 +185,6 @@ class Config:
         r_one = default_one if self.dissim_reward_one < 0.0 else float(self.dissim_reward_one)
         r_zero = default_zero if self.dissim_reward_zero < 0.0 else float(self.dissim_reward_zero)
         return r_one, r_zero
-
-    def uses_clipped_qed(self) -> bool:
-        """Whether ``QED`` uses a non-identity ``ClippedScore`` desirability ramp."""
-        return not (self.qed_reward_zero == 0.0 and self.qed_reward_one == 1.0)
 
     def uses_tversky_rocs(self) -> bool:
         """Whether ROCS scoring uses asymmetric Tversky (any alpha/beta != 1.0)."""
