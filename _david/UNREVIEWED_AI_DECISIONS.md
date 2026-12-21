@@ -19,5 +19,5 @@
 ### [UNREVIEWED — 2026-12-05] Single-Query EGCG ROCS Boundary on `Cuřínová 2026` Analogs
 - **AI summary (verify against raw TSVs before citing):** Against the 4-conformer EGCG `fdef` ROCS scorer, compact nanomolar `Cuřínová 2026` THQX leads (`MW 246–270`) scored `TanimotoCombo = 0.757–0.786` (`ColorT` diluted by EGCG's `8` phenolic `-OH`s), whereas bulkier `7c` (`MW 404`) scored `0.919`. Hypothesis to review: single-reference EGCG ROCS targets a full-envelope 3-ring scaffold-hopping regime rather than local truncated-core SAR cliffs.
 
-### [REMINDER — 2026-12-19] Deferred Wave-2 Study: `TverskyCombo` + `2D Dissimilarity`
-- **Action after Wave-1 pure-`ETKDGv3` runs complete:** Remind David to review Wave-1 reward/diversity outcomes (`C:S = 1.2:0.8 / 1.4:0.6` and decoupled Fit-Color `C(0.3, 0.7) / C(0.2, 0.8)`) and launch Wave 2 combining `C:S × Fit-Color`, mild Shape+Color Fit, and `murcko_ecfp4` 2D dissimilarity (`dissim_fp=murcko_ecfp4`) with the winning `TverskyCombo` weights.
+### [REMINDER — 2026-12-19] Deferred Study: `TverskyCombo` + `2D Dissimilarity`
+- **Action after Training Budget (`n_samples`) & Conformer (`K`, `C`) studies complete:** Remind David to evaluate `2D Dissimilarity` (`dissim_fp=murcko_ecfp4`) and ROCS `C:S` / decoupled Fit-Color `TverskyCombo` variants (`C:S = 1.2:0.8 / 1.4:0.6`, `C(0.3, 0.7) / C(0.2, 0.8)`), then combine the winning settings.
