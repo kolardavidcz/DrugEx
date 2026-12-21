@@ -176,6 +176,9 @@ function diversityBlock(run) {
       <div><span>#Butina all (Tc≥0.40)</span><b>${s.butina_all != null ? Math.round(s.butina_all).toLocaleString() : '—'} <small>(prior ${p.butina_all != null ? Math.round(p.butina_all).toLocaleString() : '—'})</small></b></div>
       <div><span>#Butina Unf@0.30</span><b>${s.butina_unfolded_desired != null ? Math.round(s.butina_unfolded_desired).toLocaleString() : '—'} <small>(prior ${p.butina_unfolded_desired != null ? Math.round(p.butina_unfolded_desired).toLocaleString() : '—'})</small></b></div>
       <div><span>#Scaf-Butina@0.40</span><b>${s.scaffold_butina_desired != null ? Math.round(s.scaffold_butina_desired).toLocaleString() : '—'} <small>(prior ${p.scaffold_butina_desired != null ? Math.round(p.scaffold_butina_desired).toLocaleString() : '—'})</small></b></div>
+      <div><span>#CSK desired (generic)</span><b>${s.csk_desired != null ? Math.round(s.csk_desired).toLocaleString() : '—'} <small>(prior ${p.csk_desired != null ? Math.round(p.csk_desired).toLocaleString() : '—'})</small></b></div>
+      <div><span>SED MURCKO / CSK (Fil 2026)</span><b>${fmt(s.sed_murcko)} / ${fmt(s.sed_csk)} <small>(prior ${fmt(p.sed_murcko)} / ${fmt(p.sed_csk)})</small></b></div>
+      <div><span>SED Desired MURCKO / CSK</span><b>${fmt(s.sed_murcko_desired)} / ${fmt(s.sed_csk_desired)} <small>(prior ${fmt(p.sed_murcko_desired)} / ${fmt(p.sed_csk_desired)})</small></b></div>
       <div><span>effective molecules</span><b>${s.effective_molecules != null ? Math.round(s.effective_molecules).toLocaleString() : '—'} <small>(prior ${p.effective_molecules != null ? Math.round(p.effective_molecules).toLocaleString() : '—'})</small></b></div>
       <div><span>effective scaffolds</span><b>${s.effective_scaffolds != null ? Math.round(s.effective_scaffolds).toLocaleString() : '—'} <small>(prior ${p.effective_scaffolds != null ? Math.round(p.effective_scaffolds).toLocaleString() : '—'})</small></b></div>
       <div><span>scaffold entropy ratio</span><b>${fmt(s.scaffold_entropy_ratio)} <small>(prior ${fmt(p.scaffold_entropy_ratio)})</small></b></div>
@@ -748,7 +751,7 @@ function exportFilteredTable(isJson) {
     const a = document.createElement('a'); a.href = url; a.download = 'runs_filtered.json'; a.click();
     URL.revokeObjectURL(url);
   } else {
-    const headers = ['run_id','verdict','rank','state','n_samples','scheme','budget','geometry','epsilon','color','desired','unique','butina_desired','butina_all','butina_unfolded_desired','scaffold_butina_desired','eff_scaffolds','scaffold_entropy','rocs','qed_median','sa_median','common_rocs_mean','rocs_inflation_gap','epochs_run','hours','peak_epoch','stop_epoch'];
+    const headers = ['run_id','verdict','rank','state','n_samples','scheme','budget','geometry','epsilon','color','desired','unique','butina_desired','butina_all','butina_unfolded_desired','scaffold_butina_desired','scaffolds_desired','csk_all','csk_desired','sed_murcko','sed_csk','sed_murcko_desired','sed_csk_desired','eff_scaffolds','scaffold_entropy','rocs','qed_median','sa_median','common_rocs_mean','rocs_inflation_gap','epochs_run','hours','peak_epoch','stop_epoch'];
     const rows = runs.map(r => {
       const s = r.arms.stop || {}, div = ((r.diversity||{}).arms||{}).stop || {};
       const mc = MEDCHEM(r), c3 = COMMON3D(r);
@@ -757,7 +760,10 @@ function exportFilteredTable(isJson) {
         r.factors.reward, r.factors.budget,
         r.factors.geometry, r.factors.epsilon, r.factors.color,
         s.desired_ratio, s.unique_ratio, div.butina_desired, div.butina_all,
-        div.butina_unfolded_desired, div.scaffold_butina_desired, div.effective_scaffolds,
+        div.butina_unfolded_desired, div.scaffold_butina_desired,
+        div.scaffolds_desired, div.csk_all, div.csk_desired,
+        div.sed_murcko, div.sed_csk, div.sed_murcko_desired, div.sed_csk_desired,
+        div.effective_scaffolds,
         div.scaffold_entropy_ratio, s.rocs_median,
         mc.qed_median ?? '', mc.sa_median ?? '',
         c3.common_rocs_mean ?? '', c3.rocs_inflation_gap ?? '',

@@ -81,7 +81,7 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 11
+COLLAPSE_CACHE_VERSION = 12
 
 #: Unfolded radius-2 Morgan count generator (avoids folded bit-collision/size bias).
 _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
@@ -1192,6 +1192,16 @@ def _diversity_summary(
         "scaffold_butina_desired": stop_div.get("scaffold_butina_desired"),
         "prior_scaffold_butina_all": prior_div.get("scaffold_butina_all"),
         "prior_scaffold_butina_desired": prior_div.get("scaffold_butina_desired"),
+        "scaffolds_desired": stop_div.get("scaffolds_desired"),
+        "csk_all": stop_div.get("csk_all"),
+        "csk_desired": stop_div.get("csk_desired"),
+        "prior_csk_desired": prior_div.get("csk_desired"),
+        "sed_murcko": stop_div.get("sed_murcko"),
+        "sed_csk": stop_div.get("sed_csk"),
+        "sed_murcko_desired": stop_div.get("sed_murcko_desired"),
+        "sed_csk_desired": stop_div.get("sed_csk_desired"),
+        "prior_sed_murcko": prior_div.get("sed_murcko"),
+        "prior_sed_csk": prior_div.get("sed_csk"),
         "scaffold_entropy_ratio": stop_div.get("scaffold_entropy_ratio"),
     }
     _ = n_expected
@@ -1524,6 +1534,13 @@ def _write_tsv(payload: dict[str, Any], path: Path) -> None:
                 "butina_unfolded_all": div.get("butina_unfolded_all"),
                 "scaffold_butina_desired": div.get("scaffold_butina_desired"),
                 "scaffold_butina_all": div.get("scaffold_butina_all"),
+                "scaffolds_desired": div.get("scaffolds_desired"),
+                "csk_all": div.get("csk_all"),
+                "csk_desired": div.get("csk_desired"),
+                "sed_murcko": div.get("sed_murcko"),
+                "sed_csk": div.get("sed_csk"),
+                "sed_murcko_desired": div.get("sed_murcko_desired"),
+                "sed_csk_desired": div.get("sed_csk_desired"),
                 "scaffold_entropy": div.get("scaffold_entropy_ratio"),
                 "n_desired_unique": mc.get("n_desired_unique"),
                 "qed_median": mc.get("qed_median"),

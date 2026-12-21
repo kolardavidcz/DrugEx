@@ -114,6 +114,26 @@ const MAP_FIELDS = {
     get: r => STOPDIV(r).scaffold_butina_desired, priorGet: r => PRIORDIV(r).scaffold_butina_desired,
     dir: 'max', includeZero: true, prec: 0,
   },
+  csk_desired: {
+    group: 'Chemical Diversity (Taylor-Butina)', label: '#CSK Desired (Generic Skeleton)', short: '#csk.des',
+    get: r => STOPDIV(r).csk_desired, priorGet: r => PRIORDIV(r).csk_desired,
+    dir: 'max', includeZero: true, prec: 0,
+  },
+  sed_murcko: {
+    group: 'Chemical Diversity (Taylor-Butina)', label: 'SED MURCKO (Fil 2026)', short: 'SED.mur',
+    get: r => STOPDIV(r).sed_murcko, priorGet: r => PRIORDIV(r).sed_murcko,
+    fixed: [0, 1], dir: 'max', prec: 3,
+  },
+  sed_csk: {
+    group: 'Chemical Diversity (Taylor-Butina)', label: 'SED CSK (Fil 2026)', short: 'SED.csk',
+    get: r => STOPDIV(r).sed_csk, priorGet: r => PRIORDIV(r).sed_csk,
+    fixed: [0, 1], dir: 'max', prec: 3,
+  },
+  sed_csk_desired: {
+    group: 'Chemical Diversity (Taylor-Butina)', label: 'SED CSK Desired (Fil 2026)', short: 'SED.csk.des',
+    get: r => STOPDIV(r).sed_csk_desired, priorGet: r => PRIORDIV(r).sed_csk_desired,
+    fixed: [0, 1], dir: 'max', prec: 3,
+  },
   butina_unfolded_desired: {
     group: 'Chemical Diversity (Taylor-Butina)', label: '#Butina Unf@0.30 Desired', short: '#unf@0.30',
     get: r => STOPDIV(r).butina_unfolded_desired, priorGet: r => PRIORDIV(r).butina_unfolded_desired,
@@ -651,7 +671,7 @@ function drawScatter() {
     max_conformers: { '5': '#06b6d4', '10': '#0ea5e9', '20': '#8b5cf6', '30': '#ec4899', '40': '#e11d48' },
     alignment_shape_weight: { '0.1': '#0ea5e9', '0.2': '#10b981', '0.3': '#f59e0b', '0.5': '#6366f1' },
     geometry: { 'K1 · raw': '#0ea5e9', 'K1 · opt': '#2563eb', 'K4 · raw': '#f59e0b', 'K4 · opt': '#dc2626', 'K8 · raw': '#10b981', 'K16 · raw': '#7c3aed' },
-    dissim: { off: '#cbd5e1', 'β=0.2': '#f59e0b', murcko_ecfp4: '#0d9488', 'murcko_ecfp4 · β=0.2': '#ea580c', rdkfp: '#7c3aed', 'rdkfp · β=0.2': '#dc2626' },
+    dissim: { off: '#cbd5e1', 'β=0.2': '#f59e0b', murcko_ecfp4: '#0d9488', 'murcko_ecfp4 · β=0.2': '#ea580c', murcko_ecfp6: '#0f766e', gen_murcko_ecfp6: '#2563eb', gen_murcko_mcs: '#059669', rdkfp: '#7c3aed', 'rdkfp · β=0.2': '#dc2626' },
   };
   const contGetters = {
     common_rocs_mean: r => COMMON3D(r).common_rocs_mean,
@@ -659,6 +679,9 @@ function drawScatter() {
     butina_desired: r => STOPDIV(r).butina_desired,
     butina_unfolded_desired: r => STOPDIV(r).butina_unfolded_desired,
     scaffold_butina_desired: r => STOPDIV(r).scaffold_butina_desired,
+    csk_desired: r => STOPDIV(r).csk_desired,
+    sed_csk: r => STOPDIV(r).sed_csk,
+    sed_csk_desired: r => STOPDIV(r).sed_csk_desired,
     rocs: r => STOP(r).rocs_median,
     rocs_gain: ROCS_GAIN,
     desired: r => STOP(r).desired_ratio,
@@ -709,6 +732,8 @@ function drawScatter() {
     butina_desired: r => STOPDIV(r).butina_desired,
     butina_unfolded_desired: r => STOPDIV(r).butina_unfolded_desired,
     scaffold_butina_desired: r => STOPDIV(r).scaffold_butina_desired,
+    csk_desired: r => STOPDIV(r).csk_desired,
+    sed_csk_desired: r => STOPDIV(r).sed_csk_desired,
     rocs: r => STOP(r).rocs_median,
     desired: r => STOP(r).desired_ratio,
     eff: r => STOPDIV(r).effective_scaffolds ? Math.log10(Math.max(STOPDIV(r).effective_scaffolds, 1)) : null,

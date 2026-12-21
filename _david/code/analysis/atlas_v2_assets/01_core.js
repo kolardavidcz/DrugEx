@@ -36,6 +36,16 @@ const RANK_CRITERIA = {
     get: r => STOPDIV(r).scaffold_butina_desired,
     fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
   },
+  csk_desired: {
+    label: '#CSK Desired (Generic)',
+    get: r => STOPDIV(r).csk_desired,
+    fmt: v => v == null ? '—' : Math.round(v).toLocaleString(),
+  },
+  sed_csk_desired: {
+    label: 'SED CSK (Desired)',
+    get: r => STOPDIV(r).sed_csk_desired,
+    fmt: v => num(v, 3),
+  },
   rocs_median: {
     label: 'ROCS Median',
     get: r => STOP(r).rocs_median,

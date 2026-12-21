@@ -168,6 +168,13 @@ class DiversityProfile(unittest.TestCase):
         )
         self.assertEqual(p_skel["scaffolds"], 4)
         self.assertEqual(p_skel["scaffold_butina_desired"], 4)
+        # Benzene, pyridine, and cyclohexane collapse to 1 generic CSK; naphthalene stays distinct -> 2 CSKs.
+        self.assertEqual(p_skel["csk_all"], 2)
+        self.assertEqual(p_skel["csk_desired"], 2)
+        self.assertAlmostEqual(p_skel["sed_murcko"], 1.0, places=4)
+        self.assertAlmostEqual(p_skel["sed_csk"], 0.5, places=4)
+        self.assertAlmostEqual(p_skel["sed_murcko_desired"], 1.0, places=4)
+        self.assertAlmostEqual(p_skel["sed_csk_desired"], 0.5, places=4)
 
         # None fingerprint resilience on thumbnail projection
         fp_a = analysis_helpers.morgan_fp(Chem.MolFromSmiles("c1ccccc1"))
@@ -201,6 +208,16 @@ class DiversityProfile(unittest.TestCase):
         sc_summary, _ = scorecard.evaluate_arm("arm", df, return_clean_table=False)
         self.assertEqual(b_arm["butina_all"], sc_summary["butina_all"])
         self.assertEqual(b_arm["butina_desired"], sc_summary["butina_desired"])
+        for key in ("scaffolds_desired", "csk_all", "csk_desired", "sed_murcko", "sed_csk", "sed_murcko_desired", "sed_csk_desired"):
+            self.assertEqual(b_arm[key], sc_summary[key])
+        from _david.code.rl.infra import butina as rl_butina
+        rl_diag = rl_butina.final_arm_diagnostics(df, rocs_column=rocs_col)
+        self.assertEqual(rl_diag["n_unique_csk"], b_arm["csk_all"])
+        self.assertEqual(rl_diag["n_unique_desired_csk"], b_arm["csk_desired"])
+        self.assertAlmostEqual(rl_diag["sed_murcko"], b_arm["sed_murcko"], places=4)
+        self.assertAlmostEqual(rl_diag["sed_csk"], b_arm["sed_csk"], places=4)
+        self.assertAlmostEqual(rl_diag["sed_murcko_desired"], b_arm["sed_murcko_desired"], places=4)
+        self.assertAlmostEqual(rl_diag["sed_csk_desired"], b_arm["sed_csk_desired"], places=4)
 
         diverse_top = collapse._best_desired_molecules(df, rocs_col, 1.0, count=5)
         self.assertEqual(diverse_top[0], collapse._lead_molecule(df, rocs_col, 1.0))
@@ -252,6 +269,19 @@ class DiversityProfile(unittest.TestCase):
                 upgraded["arms"]["stop"]["scaffold_butina_desired"],
                 stop_b["scaffold_butina_desired"],
             )
+            self.assertEqual(upgraded["arms"]["stop"]["csk_desired"], stop_b["csk_desired"])
+            self.assertEqual(upgraded["arms"]["stop"]["sed_csk"], stop_b["sed_csk"])
+            # v8 -> v9 in-place upgrade preserves existing Butina/thumb while adding CSK & SED fields.
+            v8_payload = json.loads((run_dir / "cache_stats" / "diversity.json").read_text(encoding="utf-8"))
+            v8_payload["version"] = 8
+            for arm_key in ("prior", "stop"):
+                for new_k in ("csk_all", "csk_desired", "sed_murcko", "sed_csk", "sed_murcko_desired", "sed_csk_desired"):
+                    v8_payload["arms"][arm_key].pop(new_k, None)
+            (run_dir / "cache_stats" / "diversity.json").write_text(json.dumps(v8_payload), encoding="utf-8")
+            upgraded_v9 = diversity.ensure_profile(run_dir)
+            self.assertEqual(upgraded_v9["version"], diversity.DIVERSITY_VERSION)
+            self.assertEqual(upgraded_v9["arms"]["stop"]["csk_desired"], stop_b["csk_desired"])
+            self.assertEqual(upgraded_v9["arms"]["stop"]["sed_murcko_desired"], stop_b["sed_murcko_desired"])
 
     def test_sparse_unfolded_butina_parity_scaffolds_and_v5_upgrade(self):
         from rdkit.Chem import rdFingerprintGenerator

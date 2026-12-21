@@ -54,7 +54,7 @@ from _david.code.rl.infra.provenance import atomic_write_text
 logger = logging.getLogger(__name__)
 
 #: Bump when the profile schema changes so stale caches upgrade cleanly.
-DIVERSITY_VERSION = 8
+DIVERSITY_VERSION = 9
 
 #: Morgan fingerprint bit width and thumbnail point budget per arm.
 FINGERPRINT_BITS = 2048
@@ -257,6 +257,72 @@ def _thumb_coordinates(
     }
 
 
+def _csk_from_murcko(bm_smi: str, cache: dict[str, str]) -> str:
+    """Convert an RDKit MURCKO SMILES to its generic Cyclic Skeleton (CSK) SMILES with memoization."""
+    if not bm_smi:
+        return ""
+    cached = cache.get(bm_smi)
+    if cached is not None:
+        return cached
+    try:
+        bm_mol = Chem.MolFromSmiles(bm_smi)
+        csk = Chem.MolToSmiles(MurckoScaffold.MakeScaffoldGeneric(bm_mol)) if bm_mol is not None else ""
+    except Exception:
+        csk = ""
+    cache[bm_smi] = csk
+    return csk
+
+
+def _scaffold_sed_for_arm(
+    uniques: ArmUniques,
+    *,
+    all_scafs: list[str] | None = None,
+    des_scafs: list[str] | None = None,
+) -> dict[str, Any]:
+    """Compute MURCKO + generic CSK counts and Fil et al. (2026) Eq. 2 SED diversity ratios."""
+    n_unique = len(uniques)
+    if n_unique == 0:
+        return {
+            "scaffolds_desired": 0,
+            "csk_all": 0,
+            "csk_desired": 0,
+            "sed_murcko": 0.0,
+            "sed_csk": 0.0,
+            "sed_murcko_desired": 0.0,
+            "sed_csk_desired": 0.0,
+        }
+    if all_scafs is None or des_scafs is None:
+        all_scafs = []
+        des_scafs = []
+        for mol, des_flag in zip(uniques.mols, uniques.desired, strict=True):
+            if mol is None:
+                continue
+            try:
+                bm = MurckoScaffold.MurckoScaffoldSmiles(mol=mol) or ""
+            except Exception:
+                bm = ""
+            all_scafs.append(bm)
+            if des_flag == 1:
+                des_scafs.append(bm)
+
+    n_valid = len(all_scafs)
+    n_des = len(des_scafs)
+    csk_cache: dict[str, str] = {}
+    uniq_mur_all = {s for s in all_scafs if s}
+    uniq_mur_des = {s for s in des_scafs if s}
+    uniq_csk_all = {c for s in uniq_mur_all if (c := _csk_from_murcko(s, csk_cache))}
+    uniq_csk_des = {c for s in uniq_mur_des if (c := _csk_from_murcko(s, csk_cache))}
+    return {
+        "scaffolds_desired": len(uniq_mur_des),
+        "csk_all": len(uniq_csk_all),
+        "csk_desired": len(uniq_csk_des),
+        "sed_murcko": round(len(uniq_mur_all) / n_valid, 4) if n_valid else 0.0,
+        "sed_csk": round(len(uniq_csk_all) / n_valid, 4) if n_valid else 0.0,
+        "sed_murcko_desired": round(len(uniq_mur_des) / n_des, 4) if n_des else 0.0,
+        "sed_csk_desired": round(len(uniq_csk_des) / n_des, 4) if n_des else 0.0,
+    }
+
+
 def _butina_for_arm(
     uniques: ArmUniques,
     *,
@@ -264,7 +330,7 @@ def _butina_for_arm(
     unfolded_sim: float = BUTINA_UNFOLDED_SIM,
     scaffold_sim: float = BUTINA_SCAFFOLD_SIM,
 ) -> dict[str, Any]:
-    """Compute deterministic Taylor-Butina counts (folded ECFP4, unfolded ECFP4, and Murcko scaffolds)."""
+    """Compute deterministic Taylor-Butina counts plus MURCKO/CSK SED scaffold diversity."""
     if len(uniques) == 0:
         return {
             "butina_all": 0,
@@ -277,6 +343,7 @@ def _butina_for_arm(
             "butina_unfolded_desired": 0,
             "scaffold_butina_all": 0,
             "scaffold_butina_desired": 0,
+            **_scaffold_sed_for_arm(uniques),
         }
 
     b_all = butina_summary(uniques.fingerprints, sim_threshold=sim_threshold)
@@ -305,6 +372,7 @@ def _butina_for_arm(
     u_des = butina_clusters_sparse_keys(des_keys, sim_threshold=unfolded_sim)
     s_all = scaffold_butina_clusters(scaffolds=all_scafs, sim_threshold=scaffold_sim)
     s_des = scaffold_butina_clusters(scaffolds=des_scafs, sim_threshold=scaffold_sim)
+    sed = _scaffold_sed_for_arm(uniques, all_scafs=all_scafs, des_scafs=des_scafs)
     return {
         "butina_all": int(b_all["n_clusters"]),
         "butina_series_all": int(b_all["n_series"]),
@@ -316,6 +384,7 @@ def _butina_for_arm(
         "butina_unfolded_desired": int(u_des["n_clusters"]),
         "scaffold_butina_all": int(s_all["n_clusters"]),
         "scaffold_butina_desired": int(s_des["n_clusters"]),
+        **sed,
     }
 
 
@@ -403,7 +472,7 @@ def load_profile(run: Path) -> dict[str, Any] | None:
 
 
 def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
-    """Return a fresh v8 diversity profile for ``run``, upgrading fresh v3-v7 caches in-place."""
+    """Return a fresh v9 diversity profile for ``run``, upgrading fresh v3-v8 caches in-place."""
     if not force:
         fresh = load_profile(run)
         if fresh is not None:
@@ -417,19 +486,15 @@ def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
         old_ver = data.get("version") if isinstance(data, dict) else None
         if (
             isinstance(data, dict)
-            and old_ver in (3, 4, 5, 6, 7)
+            and old_ver in (3, 4, 5, 6, 7, 8)
             and (data.get("sources") or {}) == sources
             and isinstance(data.get("arms"), dict)
             and "prior" in data["arms"]
         ):
             data.pop("cross", None)
-            prior = ArmUniques(_read_table(run / PRIOR_ARM)) if old_ver < 7 else None
+            prior = ArmUniques(_read_table(run / PRIOR_ARM))
             stop_path = run / STOP_ARM
-            stop = (
-                ArmUniques(_read_table(stop_path))
-                if (old_ver < 7 and stop_path.is_file())
-                else ArmUniques(pd.DataFrame())
-            )
+            stop = ArmUniques(_read_table(stop_path)) if stop_path.is_file() else ArmUniques(pd.DataFrame())
             for arm_name, arm_u in (("prior", prior), ("stop", stop)):
                 arm_dict = data["arms"].get(arm_name)
                 if not isinstance(arm_dict, dict):
@@ -438,9 +503,11 @@ def ensure_profile(run: Path, *, force: bool = False) -> dict[str, Any] | None:
                     arm_dict.pop(retired, None)
                 for legacy_key in [k for k in list(arm_dict) if "circles" in k]:
                     arm_dict.pop(legacy_key, None)
-                if old_ver < 6 and arm_u is not None and len(arm_u):
+                if old_ver < 6 and len(arm_u):
                     arm_dict.update(_butina_for_arm(arm_u))
-            if old_ver < 7 and prior is not None and len(stop):
+                elif old_ver < 9:
+                    arm_dict.update(_scaffold_sed_for_arm(arm_u))
+            if old_ver < 7 and len(stop):
                 data["thumb"] = _thumb_coordinates(
                     stop, prior, reference_smiles=_reference_smiles(run)
                 )

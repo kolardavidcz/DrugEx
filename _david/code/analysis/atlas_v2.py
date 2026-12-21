@@ -81,6 +81,13 @@ _HIER_KEYS = (
     "butina_unfolded_desired",
     "scaffold_butina_all",
     "scaffold_butina_desired",
+    "scaffolds_desired",
+    "csk_all",
+    "csk_desired",
+    "sed_murcko",
+    "sed_csk",
+    "sed_murcko_desired",
+    "sed_csk_desired",
     "scaffold_entropy_ratio",
 )
 _VERDICT_KEYS = ("collapsed", "concentrated", "clean", "unlearned")

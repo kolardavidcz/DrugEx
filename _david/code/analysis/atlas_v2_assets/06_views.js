@@ -510,6 +510,11 @@ const COLS = [
     const v = (((r.diversity||{}).arms||{}).stop||{}).scaffold_butina_desired;
     return v != null ? Math.round(v).toLocaleString() : '—';
   }, 1],
+  ['csk_desired','#CSK (Des)', r => {
+    const v = (((r.diversity||{}).arms||{}).stop||{}).csk_desired;
+    return v != null ? Math.round(v).toLocaleString() : '—';
+  }, 1],
+  ['sed_csk','SED CSK', r => num((((r.diversity||{}).arms||{}).stop||{}).sed_csk, 3), 1],
   ['rocs_median','ROCS Med', r => num((r.arms.stop||{}).rocs_median, 3), 1],
   ['rocs_gain','ΔROCS', r => { const g = ROCS_GAIN(r); return g == null ? '—' : ((g >= 0 ? '+' : '') + num(g, 3)); }, 1],
   ['common_rocs_mean','3D Ruler', r => num(COMMON3D(r).common_rocs_mean, 3), 1],
@@ -540,6 +545,10 @@ function renderTable() {
       if (state.tableKey === 'butina_all') return div.butina_all ?? -1;
       if (state.tableKey === 'butina_unfolded_desired') return div.butina_unfolded_desired ?? -1;
       if (state.tableKey === 'scaffold_butina_desired') return div.scaffold_butina_desired ?? -1;
+      if (state.tableKey === 'csk_desired') return div.csk_desired ?? -1;
+      if (state.tableKey === 'sed_csk') return div.sed_csk ?? -1;
+      if (state.tableKey === 'sed_murcko') return div.sed_murcko ?? -1;
+      if (state.tableKey === 'sed_csk_desired') return div.sed_csk_desired ?? -1;
       if (state.tableKey === 'eff_scaffolds') return div.effective_scaffolds ?? -1;
       if (state.tableKey === 'scaffold_entropy') return div.scaffold_entropy_ratio ?? -1;
       if (state.tableKey === 'rocs_median') return s.rocs_median ?? -1;

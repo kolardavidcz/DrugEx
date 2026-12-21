@@ -232,7 +232,11 @@ def final_arm_diagnostics(
     all_fps: list[Any] = []
     desired_fps: list[Any] = []
     desired_scaf_fps: list[Any] = []
-    seen_scaffolds: set[str] = set()
+    seen_all_murcko: set[str] = set()
+    seen_all_csk: set[str] = set()
+    seen_desired_scaffolds: set[str] = set()
+    seen_desired_csk: set[str] = set()
+    csk_by_murcko: dict[str, str] = {}
 
     for row in grouped.itertuples(index=False):
         mol = Chem.MolFromSmiles(str(row.Canonical))
@@ -240,16 +244,29 @@ def final_arm_diagnostics(
             continue
         fp = _MORGAN_FP_GEN.GetFingerprint(mol)
         all_fps.append(fp)
+        scaf = MurckoScaffold.GetScaffoldForMol(mol)
+        scaf_smi = ""
+        csk_smi = ""
+        if scaf is not None and scaf.GetNumAtoms() > 0:
+            scaf_smi = Chem.MolToSmiles(scaf)
+            if scaf_smi:
+                seen_all_murcko.add(scaf_smi)
+                csk_smi = csk_by_murcko.get(scaf_smi, "")
+                if not csk_smi:
+                    csk_smi = Chem.MolToSmiles(MurckoScaffold.MakeScaffoldGeneric(scaf))
+                    csk_by_murcko[scaf_smi] = csk_smi
+                if csk_smi:
+                    seen_all_csk.add(csk_smi)
         if int(row.desired) == 1:
             desired_fps.append(fp)
-            scaf = MurckoScaffold.GetScaffoldForMol(mol)
-            if scaf is not None and scaf.GetNumAtoms() > 0:
-                scaf_smi = Chem.MolToSmiles(scaf)
-                if scaf_smi and scaf_smi not in seen_scaffolds:
-                    seen_scaffolds.add(scaf_smi)
-                    desired_scaf_fps.append(_MORGAN_FP_GEN.GetFingerprint(scaf))
+            if scaf_smi and scaf_smi not in seen_desired_scaffolds:
+                seen_desired_scaffolds.add(scaf_smi)
+                desired_scaf_fps.append(_MORGAN_FP_GEN.GetFingerprint(scaf))
+            if csk_smi:
+                seen_desired_csk.add(csk_smi)
 
     n_unique = len(all_fps)
+    n_desired = len(desired_fps)
     denom = n_unique or 1
     all_butina = butina_summary(all_fps, sim_threshold=butina_sim)
     des_butina = butina_summary(desired_fps, sim_threshold=butina_sim)
@@ -257,8 +274,15 @@ def final_arm_diagnostics(
 
     return {
         "n_unique_valid": n_unique,
-        "n_unique_desired": len(desired_fps),
+        "n_unique_desired": n_desired,
+        "n_unique_scaffolds": len(seen_all_murcko),
+        "n_unique_csk": len(seen_all_csk),
         "n_unique_desired_scaffolds": len(desired_scaf_fps),
+        "n_unique_desired_csk": len(seen_desired_csk),
+        "sed_murcko": round(len(seen_all_murcko) / denom, 4),
+        "sed_csk": round(len(seen_all_csk) / denom, 4),
+        "sed_murcko_desired": round(len(desired_scaf_fps) / n_desired, 4) if n_desired else 0.0,
+        "sed_csk_desired": round(len(seen_desired_csk) / n_desired, 4) if n_desired else 0.0,
         "butina_sim": float(butina_sim),
         "butina_clusters_all": int(all_butina["n_clusters"]),
         "butina_series_all": int(all_butina["n_series"]),

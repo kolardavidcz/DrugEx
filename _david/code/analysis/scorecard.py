@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem import QED, FilterCatalog, MACCSkeys
+from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.code.analysis import _helpers
 from _david.code.analysis._helpers import read_table as _read_table
@@ -352,11 +353,24 @@ def evaluate_arm(
         [ks for ks, d in zip(sparse_key_sets, desired_vals, strict=True) if d == 1],
         sim_threshold=BUTINA_UNFOLDED_SIM,
     )
+    des_scaffolds = [scaffolds[i] for i, d in enumerate(desired_vals) if d == 1]
     scaf_des = scaffold_butina_clusters(
-        scaffolds=[scaffolds[i] for i, d in enumerate(desired_vals) if d == 1],
+        scaffolds=des_scaffolds,
         sim_threshold=BUTINA_SCAFFOLD_SIM,
     )
     scaf_stats = scaffold_entropy_metrics(canonicals, scaffolds=scaffolds)
+    csk_cache: dict[str, str] = {}
+    uniq_mur_all = {s for s in scaffolds if s}
+    uniq_mur_des = {s for s in des_scaffolds if s}
+    uniq_csk_all: set[str] = set()
+    for s in uniq_mur_all:
+        bm_mol = Chem.MolFromSmiles(s)
+        csk = Chem.MolToSmiles(MurckoScaffold.MakeScaffoldGeneric(bm_mol)) if bm_mol is not None else ""
+        csk_cache[s] = csk
+        if csk:
+            uniq_csk_all.add(csk)
+    uniq_csk_des = {csk_cache[s] for s in uniq_mur_des if csk_cache.get(s)}
+    n_des_unique = len(des_scaffolds)
     core_stats = _top_fused_core_from_sets(core_sets)
 
     def _pct(key: str) -> float:
@@ -535,6 +549,13 @@ def evaluate_arm(
         "butina_unfolded_clean": int(unf_clean["n_clusters"]),
         "scaffold_butina_desired": int(scaf_des["n_clusters"]),
         "scaffold_butina_clean": int(scaf_clean["n_clusters"]),
+        "scaffolds_desired": len(uniq_mur_des),
+        "csk_all": len(uniq_csk_all),
+        "csk_desired": len(uniq_csk_des),
+        "sed_murcko": round(len(uniq_mur_all) / n_unique, 4) if n_unique else 0.0,
+        "sed_csk": round(len(uniq_csk_all) / n_unique, 4) if n_unique else 0.0,
+        "sed_murcko_desired": round(len(uniq_mur_des) / n_des_unique, 4) if n_des_unique else 0.0,
+        "sed_csk_desired": round(len(uniq_csk_des) / n_des_unique, 4) if n_des_unique else 0.0,
         **scaf_stats,
         **core_stats,
         "pains_any_pct": _pct("pains_any") if include_pains_c else None,
