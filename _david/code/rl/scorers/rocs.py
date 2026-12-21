@@ -19,6 +19,9 @@ from rdkit.Chem import rdShapeAlign
 
 from _david.code.rl.infra.parallel import (
     SCORE_CHUNK,
+    _embed_one_isomer,
+    build_embed_tasks,
+    parse_sdf_text,
     pool_can_run,
     resolve_workers,
     use_double_precision_pickling,
@@ -55,6 +58,8 @@ logger = logging.getLogger(__name__)
 
 NO_OVERLAY = (0.0, 0.0)
 NO_OVERLAY_QUAD = (0.0, 0.0, 0.0, 0.0)
+#: RAM-safe SDF chunk cap for non-ETKDG fallback conformer generators.
+FALLBACK_SDF_CHUNK = 1000
 _T = TypeVar("_T")
 
 
@@ -353,6 +358,20 @@ def _worker_score(
     return mol_id, groups, stereo, timed_out
 
 
+def _worker_embed_and_score(
+    task: tuple[int, int, Chem.Mol, int, int],
+) -> tuple[int, int, bool, list[tuple[float, float, float, float]], str, bool]:
+    """Embed one stereoisomer with ETKDGv3 and score its conformers in-memory against ``_PREPARED_REFS``."""
+    if _SEARCH is None:
+        raise RuntimeError("ROCS worker pool was not initialized")
+    mol_idx, iso_idx, sdf_text = _embed_one_isomer(task)
+    confs = parse_sdf_text(sdf_text)
+    if not confs:
+        return mol_idx, iso_idx, False, [], "", False
+    groups, stereo, timed_out = _SEARCH.best_with_stereo(confs, prepared_refs=_PREPARED_REFS)
+    return mol_idx, iso_idx, True, groups, stereo, timed_out
+
+
 def _group_conformers_by_mol(sdf_path: str) -> dict[int, list[Chem.Mol]]:
     by_mol: dict[int, list[Chem.Mol]] = defaultdict(list)
     if not os.path.exists(sdf_path):
@@ -492,8 +511,73 @@ class ComboROCSScorer(RDKitROCSScorer):
             return [k.replace("TanimotoCombo", "TverskyCombo") for k in keys]
         return keys
 
-    def _score_chunk(
-        self, unique_smiles: list[str]
+    def _merge_isomer_results(
+        self,
+        results: list[tuple[int, int, bool, list[tuple[float, float, float, float]], str, bool]],
+        *,
+        num_mols: int,
+        num_groups: int,
+    ) -> tuple[
+        np.ndarray,
+        dict[int, tuple[float, float]],
+        dict[int, tuple[float, float]],
+        dict[int, str],
+    ]:
+        scores = np.zeros((num_mols, num_groups))
+        by_id_tan: dict[int, tuple[float, float]] = {}
+        by_id_tvr: dict[int, tuple[float, float]] = {}
+        by_id_stereo: dict[int, str] = {}
+        timeouts: set[int] = set()
+
+        by_mol: dict[int, list[tuple[int, int, bool, list[tuple[float, float, float, float]], str, bool]]] = defaultdict(list)
+        for item in sorted(results, key=lambda row: (row[0], row[1])):
+            by_mol[item[0]].append(item)
+
+        for mol_idx, mol_results in by_mol.items():
+            if any(timed_out for _, _, _, _, _, timed_out in mol_results):
+                timeouts.add(mol_idx)
+                by_id_tan[mol_idx] = NO_OVERLAY
+                by_id_tvr[mol_idx] = NO_OVERLAY
+                by_id_stereo[mol_idx] = ""
+                continue
+            if not any(has_confs for _, _, has_confs, _, _, _ in mol_results):
+                continue
+            for g_idx in range(num_groups):
+                best_quad = NO_OVERLAY_QUAD
+                best_total = 0.0
+                best_stereo = ""
+                first_stereo = ""
+                for _, _, has_confs, groups, stereo, _ in mol_results:
+                    if not has_confs or g_idx >= len(groups):
+                        continue
+                    if g_idx == 0 and not first_stereo and stereo:
+                        first_stereo = stereo
+                    quad = groups[g_idx]
+                    total = combo_score(
+                        quad[2],
+                        quad[3],
+                        shape_weight=self.shape_weight,
+                        color_weight=self.color_weight,
+                    )
+                    if total > best_total:
+                        best_quad, best_total = quad, total
+                        if g_idx == 0:
+                            best_stereo = stereo
+                scores[mol_idx, g_idx] = best_total
+                if g_idx == 0:
+                    by_id_tan[mol_idx] = (best_quad[0], best_quad[1])
+                    by_id_tvr[mol_idx] = (best_quad[2], best_quad[3])
+                    by_id_stereo[mol_idx] = best_stereo or first_stereo
+
+        self._last_chunk_timeouts = timeouts
+        return scores, by_id_tan, by_id_tvr, by_id_stereo
+
+    def _score_chunk_fused(
+        self,
+        unique_smiles: list[str],
+        *,
+        worker_count: int,
+        active_pool: Any,
     ) -> tuple[
         np.ndarray,
         dict[int, tuple[float, float]],
@@ -505,7 +589,142 @@ class ComboROCSScorer(RDKitROCSScorer):
         by_id_tan: dict[int, tuple[float, float]] = {}
         by_id_tvr: dict[int, tuple[float, float]] = {}
         by_id_stereo: dict[int, str] = {}
+        self._last_chunk_timeouts = set()
 
+        native_kwargs = self.conformer_generator._native_kwargs()
+        if active_pool is not None:
+            try:
+                embed_tasks = build_embed_tasks(
+                    unique_smiles, native_kwargs, worker_count=worker_count, pool=active_pool
+                )
+            except Exception as error:
+                self._abort_pool()
+                logger.error(f"parallel ROCS failed ({error}); aborting")
+                raise RuntimeError(f"parallel ROCS failed: {error}") from error
+        else:
+            embed_tasks = build_embed_tasks(
+                unique_smiles, native_kwargs, worker_count=worker_count, pool=None
+            )
+
+        if not embed_tasks:
+            return scores, by_id_tan, by_id_tvr, by_id_stereo
+
+        n_embeddable = len({task[0] for task in embed_tasks})
+        if active_pool is not None:
+            try:
+                results = active_pool.map(_worker_embed_and_score, embed_tasks, chunksize=1)
+            except Exception as error:
+                self._abort_pool()
+                logger.error(f"parallel ROCS failed ({error}); aborting")
+                raise RuntimeError(f"parallel ROCS failed: {error}") from error
+        else:
+            results = []
+            for task in embed_tasks:
+                mol_idx, iso_idx, sdf_text = _embed_one_isomer(task)
+                confs = parse_sdf_text(sdf_text)
+                if not confs:
+                    results.append((mol_idx, iso_idx, False, [], "", False))
+                    continue
+                groups, stereo, timed_out = self._search.best_with_stereo(
+                    confs, prepared_refs=self._prepared_refs
+                )
+                results.append((mol_idx, iso_idx, True, groups, stereo, timed_out))
+
+        if not any(has_confs for _, _, has_confs, _, _, _ in results):
+            if n_embeddable >= 10:
+                msg = f"conformer generation produced no output for {n_embeddable} embeddable molecule(s)"
+                logger.error(msg)
+                raise RuntimeError(msg)
+            logger.warning(f"conformer generation produced no output for {n_embeddable} molecule(s); shape scores will be 0.0")
+            return scores, by_id_tan, by_id_tvr, by_id_stereo
+
+        return self._merge_isomer_results(
+            results, num_mols=len(unique_smiles), num_groups=num_groups
+        )
+
+    def _score_chunk_sdf(
+        self,
+        unique_smiles: list[str],
+        *,
+        active_pool: Any,
+    ) -> tuple[
+        np.ndarray,
+        dict[int, tuple[float, float]],
+        dict[int, tuple[float, float]],
+        dict[int, str],
+    ]:
+        num_groups = len(self.group_to_indices)
+        scores = np.zeros((len(unique_smiles), num_groups))
+        by_id_tan: dict[int, tuple[float, float]] = {}
+        by_id_tvr: dict[int, tuple[float, float]] = {}
+        by_id_stereo: dict[int, str] = {}
+        all_timeouts: set[int] = set()
+
+        for offset in range(0, len(unique_smiles), FALLBACK_SDF_CHUNK):
+            sub_smiles = unique_smiles[offset : offset + FALLBACK_SDF_CHUNK]
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+                if active_pool is not None and isinstance(
+                    self.conformer_generator, ETKDGConformerGenerator
+                ):
+                    try:
+                        conf_file = self.conformer_generator.genConformers(
+                            sub_smiles, tmpdir, pool=active_pool
+                        )
+                    except Exception:
+                        self._abort_pool()
+                        raise
+                else:
+                    conf_file = self.conformer_generator.genConformers(sub_smiles, tmpdir)
+                conformers_by_mol = _group_conformers_by_mol(conf_file)
+
+            if not conformers_by_mol:
+                continue
+
+            tasks = [(mol_id, conformers_by_mol.get(mol_id, [])) for mol_id in range(len(sub_smiles))]
+            if active_pool is not None:
+                tasks_lpt = sorted(tasks, key=lambda item: len(item[1]), reverse=True)
+                try:
+                    results = active_pool.map(_worker_score, tasks_lpt, chunksize=1)
+                except Exception as error:
+                    self._abort_pool()
+                    logger.error(f"parallel ROCS failed ({error}); aborting")
+                    raise RuntimeError(f"parallel ROCS failed: {error}") from error
+            else:
+                results = [
+                    (mol_id, *self._search.best_with_stereo(confs, prepared_refs=self._prepared_refs))
+                    for mol_id, confs in tasks
+                ]
+
+            for local_id, groups, stereo, timed_out in results:
+                mol_id = offset + local_id
+                if timed_out:
+                    all_timeouts.add(mol_id)
+                for g_idx, (_shape_tan, _colour_tan, shape_tvr, colour_tvr) in enumerate(groups):
+                    scores[mol_id, g_idx] = combo_score(
+                        shape_tvr,
+                        colour_tvr,
+                        shape_weight=self.shape_weight,
+                        color_weight=self.color_weight,
+                    )
+                if groups:
+                    by_id_tan[mol_id] = (groups[0][0], groups[0][1])
+                    by_id_tvr[mol_id] = (groups[0][2], groups[0][3])
+                else:
+                    by_id_tan[mol_id] = NO_OVERLAY
+                    by_id_tvr[mol_id] = NO_OVERLAY
+                by_id_stereo[mol_id] = stereo
+
+        self._last_chunk_timeouts = all_timeouts
+        return scores, by_id_tan, by_id_tvr, by_id_stereo
+
+    def _score_chunk(
+        self, unique_smiles: list[str]
+    ) -> tuple[
+        np.ndarray,
+        dict[int, tuple[float, float]],
+        dict[int, tuple[float, float]],
+        dict[int, str],
+    ]:
         worker_count = resolve_workers(self.n_jobs)
         use_pool = pool_can_run(worker_count, len(unique_smiles), min_items=8)
         active_pool = None
@@ -517,58 +736,11 @@ class ComboROCSScorer(RDKitROCSScorer):
                 logger.error(f"parallel ROCS pool startup failed ({error}); aborting")
                 raise RuntimeError(f"parallel ROCS pool startup failed: {error}") from error
 
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
-            if active_pool is not None and isinstance(
-                self.conformer_generator, ETKDGConformerGenerator
-            ):
-                try:
-                    conf_file = self.conformer_generator.genConformers(
-                        unique_smiles, tmpdir, pool=active_pool
-                    )
-                except Exception:
-                    self._abort_pool()
-                    raise
-            else:
-                conf_file = self.conformer_generator.genConformers(unique_smiles, tmpdir)
-            conformers_by_mol = _group_conformers_by_mol(conf_file)
-
-        self._last_chunk_timeouts = set()
-        if not conformers_by_mol:
-            return scores, by_id_tan, by_id_tvr, by_id_stereo
-
-        tasks = [(mol_id, conformers_by_mol.get(mol_id, [])) for mol_id in range(len(unique_smiles))]
-        if active_pool is not None:
-            tasks_lpt = sorted(tasks, key=lambda item: len(item[1]), reverse=True)
-            try:
-                results = active_pool.map(_worker_score, tasks_lpt, chunksize=1)
-            except Exception as error:
-                self._abort_pool()
-                logger.error(f"parallel ROCS failed ({error}); aborting")
-                raise RuntimeError(f"parallel ROCS failed: {error}") from error
-        else:
-            results = [
-                (mol_id, *self._search.best_with_stereo(confs, prepared_refs=self._prepared_refs))
-                for mol_id, confs in tasks
-            ]
-
-        self._last_chunk_timeouts = {mol_id for mol_id, _, _, timed_out in results if timed_out}
-        for mol_id, groups, stereo, _ in results:
-            for g_idx, (_shape_tan, _colour_tan, shape_tvr, colour_tvr) in enumerate(groups):
-                scores[mol_id, g_idx] = combo_score(
-                    shape_tvr,
-                    colour_tvr,
-                    shape_weight=self.shape_weight,
-                    color_weight=self.color_weight,
-                )
-            if groups:
-                by_id_tan[mol_id] = (groups[0][0], groups[0][1])
-                by_id_tvr[mol_id] = (groups[0][2], groups[0][3])
-            else:
-                by_id_tan[mol_id] = NO_OVERLAY
-                by_id_tvr[mol_id] = NO_OVERLAY
-            by_id_stereo[mol_id] = stereo
-
-        return scores, by_id_tan, by_id_tvr, by_id_stereo
+        if isinstance(self.conformer_generator, ETKDGConformerGenerator):
+            return self._score_chunk_fused(
+                unique_smiles, worker_count=worker_count, active_pool=active_pool
+            )
+        return self._score_chunk_sdf(unique_smiles, active_pool=active_pool)
 
     def getScores(self, mols: Any, frags: Any = None) -> np.ndarray:
         """Deduplicate once, score in memory-bounded chunks, and record shape/colour/stereo splits."""

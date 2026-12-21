@@ -511,6 +511,94 @@ class Rocs(unittest.TestCase):
             for key in ser_diag:
                 np.testing.assert_allclose(par_diag[key], ser_diag[key], atol=0)
 
+    def test_fused_etkdg_scoring_matches_sdf_and_native_bit_for_bit_without_disk_sdf(self):
+        from drugex.training.scorers.rocs_rdkit import RDKitROCSScorer
+
+        batch = [
+            "CC(O)CC(N)C",
+            "CC(F)C(Cl)Br",
+            "C1CCCCC1",
+            "c1ccccc1O",
+            "CC(=O)Nc1ccccc1",
+            "CN1CCCC1",
+            "CCO",
+            "CCN",
+            "CC(C)O",
+            "not_a_smiles",
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            cfg, path = self._bank(directory)
+            for equalize in (False, True):
+                cfg_ser = replace(
+                    cfg,
+                    max_conformers=4,
+                    max_isomers=4,
+                    equalize_stereo_confs=equalize,
+                    n_jobs=1,
+                )
+                cfg_par = replace(cfg_ser, n_jobs=2)
+                sdf_scorer = self._scorer(cfg_ser, path)
+                fused_ser = self._scorer(cfg_ser, path)
+                fused_par = self._scorer(cfg_par, path)
+                try:
+                    sdf_scores, sdf_tan, _, sdf_stereo = sdf_scorer._score_chunk_sdf(
+                        batch, active_pool=None
+                    )
+                    with (
+                        patch.object(
+                            fused_ser.conformer_generator,
+                            "genConformers",
+                            side_effect=AssertionError("fused path must not write disk SDF"),
+                        ),
+                        patch.object(
+                            fused_par.conformer_generator,
+                            "genConformers",
+                            side_effect=AssertionError("fused path must not write disk SDF"),
+                        ),
+                    ):
+                        ser_scores = fused_ser.getScores(batch)
+                        ser_comp = fused_ser.component_frame(batch)
+                        ser_stereo = fused_ser.stereo_frame(batch)["BestStereoSMILES"]
+                        par_scores = fused_par.getScores(batch)
+                        par_comp = fused_par.component_frame(batch)
+                        par_stereo = fused_par.stereo_frame(batch)["BestStereoSMILES"]
+
+                    np.testing.assert_allclose(ser_scores, sdf_scores, atol=0)
+                    np.testing.assert_allclose(par_scores, sdf_scores, atol=0)
+                    for idx in range(len(batch)):
+                        exp_tan = sdf_tan.get(idx, rocs.NO_OVERLAY)
+                        self.assertEqual(ser_comp["ShapeTanimoto"][idx], exp_tan[0])
+                        self.assertEqual(ser_comp["ColorTanimoto"][idx], exp_tan[1])
+                        self.assertEqual(par_comp["ShapeTanimoto"][idx], exp_tan[0])
+                        self.assertEqual(par_comp["ColorTanimoto"][idx], exp_tan[1])
+                        self.assertEqual(ser_stereo[idx], sdf_stereo.get(idx, ""))
+                        self.assertEqual(par_stereo[idx], sdf_stereo.get(idx, ""))
+
+                    if not equalize:
+                        native = RDKitROCSScorer(
+                            conformer_generator=conformers.ETKDGConformerGenerator(cfg_ser),
+                            references=str(path),
+                            score_type="TanimotoCombo",
+                            color_ff=cfg_ser.color_ff,
+                            n_jobs=1,
+                            show_progress=False,
+                        )
+                        expected = native.getScores(batch)
+                        np.testing.assert_allclose(ser_scores, expected, atol=0)
+                        np.testing.assert_allclose(par_scores, expected, atol=0)
+                finally:
+                    fused_par.close()
+
+            # Fused empty-embedding fail-fast guard for >= 10 embeddable molecules.
+            guard_scorer = self._scorer(replace(cfg, n_jobs=1), path)
+            with (
+                patch.object(rocs, "_embed_one_isomer", side_effect=lambda t: (t[0], t[1], "")),
+                self.assertLogs("_david.code.rl.scorers.rocs", level="ERROR") as err_logs,
+                self.assertRaises(RuntimeError),
+            ):
+                guard_scorer.getScores([f"C{'C' * i}O" for i in range(10)])
+            self.assertTrue(any("embeddable molecule" in msg for msg in err_logs.output))
+
 class _WedgedPool:
     def __init__(self):
         self.terminated = False
@@ -1114,9 +1202,9 @@ class TelemetryAndMonitorTests(unittest.TestCase):
     def test_config_typed_rocs_scoring_threshold_rules_and_legacy_from_dict(self):
         cfg_default = Config()
         self.assertEqual(cfg_default.prtd_distance_metric, "")
-        self.assertEqual(cfg_default.resolved_timeout(), 60)
-        self.assertEqual(replace(cfg_default, max_conformers=40).resolved_timeout(), 120)
-        self.assertEqual(replace(cfg_default, max_conformers=5).resolved_timeout(), 30)
+        self.assertEqual(cfg_default.timeout, 20)
+        self.assertEqual(Config.from_dict({"timeout": None}).timeout, 20)
+        self.assertEqual(Config.from_dict({"timeout": 60}).timeout, 60)
         self.assertIsInstance(cfg_default.rocs_scoring(), TanimotoCombo)
         tvr_cfg = replace(cfg_default, rocs_color_alpha=0.3, rocs_color_beta=0.7)
         self.assertIsInstance(tvr_cfg.rocs_scoring(), TverskyCombo)

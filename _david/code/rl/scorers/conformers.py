@@ -97,7 +97,7 @@ class ETKDGConformerGenerator(RDKitConformerGenerator):
             max_heavy_atoms=cfg.max_heavy_atoms,
             max_rotatable_bonds=cfg.max_rotatable_bonds,
             num_threads=resolve_workers(cfg.n_jobs),
-            timeout=cfg.resolved_timeout() if timeout is None else timeout,
+            timeout=cfg.timeout if timeout is None else timeout,
             protonate=PROTONATE,
             canonicalize_tautomer=CANONICALIZE_TAUTOMER,
             show_progress=False,

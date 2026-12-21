@@ -29,8 +29,8 @@ _POOL_BROKEN = False
 _T = TypeVar("_T")
 _R = TypeVar("_R")
 
-#: Unique molecules scored per ROCS chunk; 1000 fits one full RL epoch without double barriers.
-SCORE_CHUNK = 1000
+#: Unique molecules per ROCS batch; fused ETKDG scoring holds ~65 MB in parent even at 10,000 mols.
+SCORE_CHUNK = 10_000
 
 
 def components(env: Any, smiles: list[str]) -> dict[str, list[float]]:
@@ -280,8 +280,8 @@ def _embed_one_isomer(task: tuple[int, int, Chem.Mol, int, int]) -> tuple[int, i
     sdf_text = ""
     iso.SetProp("_Name", f"mol_{mol_idx}+{iso_idx}")
     try:
-        conf_ids = AllChem.EmbedMultipleConfs(iso, numConfs=max_conformers, params=etkdg)
-        if len(conf_ids) > 0:
+        conf_ids = [cid for cid in AllChem.EmbedMultipleConfs(iso, numConfs=max_conformers, params=etkdg) if cid >= 0]
+        if conf_ids:
             buf = io.StringIO()
             writer = Chem.SDWriter(buf)
             for conf_id in conf_ids:
@@ -291,6 +291,52 @@ def _embed_one_isomer(task: tuple[int, int, Chem.Mol, int, int]) -> tuple[int, i
     except (RuntimeError, ValueError):
         sdf_text = ""
     return mol_idx, iso_idx, sdf_text
+
+
+def parse_sdf_text(sdf_text: str) -> list[Chem.Mol]:
+    """Parse an in-memory V2000 SDF block into hydrogens-retained RDKit conformers."""
+    if not sdf_text:
+        return []
+    suppl = Chem.SDMolSupplier()
+    suppl.SetData(sdf_text, removeHs=False)
+    return [mol for mol in suppl if mol is not None]
+
+
+def _lpt_sort_key(
+    item: tuple[tuple[int, int, int, int, int], int, int, Chem.Mol, int],
+) -> tuple[int, ...]:
+    comp = item[0]
+    return (-comp[0], -comp[1], -comp[2], -comp[3], -comp[4], item[1], item[2])
+
+
+def build_embed_tasks(
+    smiles_list: list[str],
+    native_kwargs: dict[str, Any],
+    *,
+    worker_count: int,
+    pool: Any = None,
+) -> list[tuple[int, int, Chem.Mol, int, int]]:
+    """Prepare, filter, tautomer-canonicalize, stereo-enumerate, and LPT-sort isomer embed tasks."""
+    timeout = int(native_kwargs.get("timeout", 20))
+    if pool is not None:
+        n_prep = max(1, min(worker_count * 2, len(smiles_list)))
+        prep_size = math.ceil(len(smiles_list) / n_prep)
+        prep_batches = [
+            (offset, smiles_list[offset : offset + prep_size], native_kwargs)
+            for offset in range(0, len(smiles_list), prep_size)
+        ]
+        prep_results = pool.map(_prep_smiles_batch, prep_batches, chunksize=1)
+        isomers = [item for batch in prep_results for item in batch]
+    else:
+        isomers = _prep_smiles_batch((0, smiles_list, native_kwargs))
+    if not isomers:
+        return []
+    # LPT: bridged/spiro/high-ring/large stereoisomers launch first at t=0.
+    isomers.sort(key=_lpt_sort_key)
+    return [
+        (mol_idx, iso_idx, iso_h, iso_confs, timeout)
+        for _, mol_idx, iso_idx, iso_h, iso_confs in isomers
+    ]
 
 
 def serial_embed(
@@ -326,35 +372,13 @@ def parallel_embed(
         return Path(serial())
 
     use_double_precision_pickling()
-    timeout = int(native_kwargs.get("timeout", 20))
-    n_prep = max(1, min(count * 2, len(smiles_list)))
-    prep_size = math.ceil(len(smiles_list) / n_prep)
-    prep_batches = [
-        (offset, smiles_list[offset : offset + prep_size], native_kwargs)
-        for offset in range(0, len(smiles_list), prep_size)
-    ]
 
     def _run_on(active_pool: Any) -> list[tuple[int, int, str]]:
-        prep_results = active_pool.map(_prep_smiles_batch, prep_batches, chunksize=1)
-        isomers = [item for batch in prep_results for item in batch]
-        if not isomers:
-            return []
-        # LPT: bridged/spiro/high-ring/large stereoisomers launch first at t=0.
-        isomers.sort(
-            key=lambda item: (
-                -item[0][0],
-                -item[0][1],
-                -item[0][2],
-                -item[0][3],
-                -item[0][4],
-                item[1],
-                item[2],
-            )
+        embed_tasks = build_embed_tasks(
+            smiles_list, native_kwargs, worker_count=count, pool=active_pool
         )
-        embed_tasks = [
-            (mol_idx, iso_idx, iso_h, iso_confs, timeout)
-            for _, mol_idx, iso_idx, iso_h, iso_confs in isomers
-        ]
+        if not embed_tasks:
+            return []
         return active_pool.map(_embed_one_isomer, embed_tasks, chunksize=1)
 
     try:

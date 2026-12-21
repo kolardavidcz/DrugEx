@@ -673,7 +673,6 @@ def _pipeline(
             reference_selection=REFERENCE_SELECTION,
             reference_rmsd_resolved=ref_rmsd_resolved,
             reference_conformers_actual=len(references),
-            timeout_resolved=cfg.resolved_timeout(),
             force_field=None,
             minimize=False,
             reward_scheme=type(scheme).__name__,

@@ -156,7 +156,7 @@ class Config:
     equalize_stereo_confs: bool = False  # True splits max_conformers evenly across enumerated isomers
     max_heavy_atoms: int = 45  # candidates above this are skipped (score 0)
     max_rotatable_bonds: int = 15  # candidates above this are skipped (score 0)
-    timeout: int | None = None  # per-isomer ETKDG timeout in s (None = max(30, 3 * C); 0 = unlimited)
+    timeout: int = 20  # per-isomer ETKDG timeout in s (matches upstream DrugEx default; 0 = unlimited)
     reference_attempts: int = 250  # unpruned ETKDGv3 conformers embedded for Taylor-Butina density
     reference_rmsd: float | None = None  # angstrom override (None = PubChem3D RMSD_pred, Bolton 2011)
 
@@ -235,8 +235,8 @@ class Config:
             )
         if self.max_heavy_atoms < 1 or self.max_rotatable_bonds < 0:
             raise ValueError("max_heavy_atoms must be >= 1 and max_rotatable_bonds >= 0")
-        if self.timeout is not None and self.timeout < 0:
-            raise ValueError(f"timeout must be None or >= 0, got {self.timeout!r}")
+        if self.timeout < 0:
+            raise ValueError(f"timeout must be >= 0, got {self.timeout!r}")
         if self.reference_rmsd is not None and (
             not math.isfinite(self.reference_rmsd) or self.reference_rmsd <= 0.0
         ):
@@ -262,12 +262,6 @@ class Config:
                     f"dissim bounds must satisfy 0 <= reward_one < reward_zero <= 1, "
                     f"got {(r_one, r_zero)!r}"
                 )
-
-    def resolved_timeout(self) -> int:
-        """Per-isomer ETKDGv3 timeout in seconds (scales as ``max(30, 3 * C)`` when ``None``)."""
-        if self.timeout is None:
-            return max(30, 3 * int(self.max_conformers))
-        return int(self.timeout)
 
     def resolved_prtd_metric(self) -> str:
         """Distance aggregation metric for PRTD (defaults to ``'min'`` when PRTD is active)."""

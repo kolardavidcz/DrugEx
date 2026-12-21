@@ -34,7 +34,7 @@ Four submission rules:
 - **Never pass `--queue` for an execution queue.** Frontends reject direct execution queues (`Access from host not allowed` / `Access to queue is denied`). Leave `--queue` unset so PBS's `default` router maps `--walltime` (`2h->q_2h`, `4h->q_4h`, `24h->q_1d`, `48h->q_2d`, `96h->q_4d`, `168h->q_1w`, `336h->q_2w`). Default is `16 CPUs / 32 GB / 24 h` (`q_1d`).
 - **Walltime is a compute budget, not a queue knob.** Trimming walltime to chase a shorter queue only kills the run.
 - **No cluster dry run:** Rehearse 1-epoch smoke runs locally in WSL (`_david/code/AGENTS.md`), never on MetaCentrum.
-- **Memory & scoring chunks:** Chunked ROCS scoring (`SCORE_CHUNK=1000`) keeps peak RAM ~3 GB so all allocated CPUs run as scoring workers. Never request GPUs for CPU-bound ROCS runs.
+- **Memory & scoring chunks:** Fused in-memory ETKDGv3 + ROCS scoring (`SCORE_CHUNK=10000`) embeds and scores each stereoisomer inside the worker (~65 MB parent RAM even at `n_samples=10000`, `C=40`, zero disk SDF I/O, 1 barrier per epoch) so all allocated CPUs run as scoring workers. Never request GPUs for CPU-bound ROCS runs.
 - **Partial results & checkpoints:** `job.py` copies scratch results back to `$STORAGE/_david/output/` on success, failure, `SIGTERM`, and `SIGINT`. Clean completion writes `models/desired_ratio_at_stop.pkg`; `SIGTERM`/exception writes `models/interrupted.pkg`.
 
 ## 3. Verify Once, Pull & Post-Run Audit

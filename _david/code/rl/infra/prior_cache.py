@@ -129,7 +129,7 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
         "max_isomers": int(cfg.max_isomers),
         "max_heavy_atoms": int(cfg.max_heavy_atoms),
         "max_rotatable_bonds": int(cfg.max_rotatable_bonds),
-        "timeout": int(cfg.resolved_timeout()),
+        "timeout": int(cfg.timeout),
         "color_ff": str(cfg.color_ff),
         "alignment_shape_weight": round(float(cfg.alignment_shape_weight), 6),
         "seed": int(cfg.seed),
