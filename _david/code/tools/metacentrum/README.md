@@ -21,7 +21,7 @@ $SUB rebuild --runs <run_id_1> ...                 # runs _david.code.tools.scor
 
 ## 1. Ask Gates & Submission Rules
 
-Ask the user before submitting only when a request changes a **scientific default** (`scheme`, `color_ff`, `include_qed`, `epochs`, `epsilon`, `dissim_*`, reference ligand), exceeds **24 h**, or needs an interactive Kerberos ticket (`ssh meta kinit kolardavidcz@META`).
+Ask the user before submitting only when a request changes a **scientific default** (`scheme`, `color_ff`, `include_qed`, `epochs`, `epsilon`, `dissim_*`, reference ligand), exceeds **24 h**, or needs an interactive local Kerberos ticket (`meta-auth`, or `kinit -f -l 24h -r 7d kolardavidcz@META`).
 
 Four submission rules:
 1. **Clean tracked tree:** `git status --porcelain --untracked-files=no` must be empty (`submit` runs `git archive HEAD`; uncommitted tracked edits are rejected loudly).
@@ -74,7 +74,7 @@ $SUB logs <name> -n 120
 | Symptom | Origin | Next Action |
 | :--- | :--- | :--- |
 | Never left `Q`, or `H` with comment | Infrastructure / Request | Check `qstat -f <id>` (`comment`, `Resource_List.select`); lower `--ncpus`/`--mem` if unsatisfiable; never pass `--queue` |
-| `ssh`/`qsub` refused (Kerberos/2FA) | Infrastructure | Ask user to run `ssh meta kinit kolardavidcz@META`; probe with `ssh -o BatchMode=yes meta true` |
+| `ssh`/`qsub` refused (Kerberos/2FA) | Infrastructure | Ask user to run `meta-auth` (or `kinit -f -l 24h -r 7d kolardavidcz@META`; auto-renewed every 3h up to 7d via `meta-krb5-renew.timer`); probe with `ssh -o BatchMode=yes meta true` |
 | Died in seconds, no `DrugEx v2 job` header | Environment / Request | Read `$SUB logs <name> -n 60`; if `Release is incomplete` / missing `.pkg`, resubmit with `--force-sync`; if `Missing validated environment`, ask before touching `$STORAGE/.venv` |
 | Python traceback in `run.log` / `.o<id>` | Code | Reproduce locally in WSL (`_david/code/AGENTS.md` 1-epoch smoke cmd), fix, test, commit, resubmit |
 | Stalled before epoch 1 (`0%` CPU on node) | Code / Pool | Inspect scratch `run.log` on node; if `forkserver` hung, `$SUB cancel <name>` and fix |

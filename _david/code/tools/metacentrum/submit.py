@@ -161,8 +161,9 @@ def remote(command: str, stdin: bytes | None = None) -> str:
         lowered = output.lower()
         if any(word in lowered for word in ("kerberos", "credential", "permission denied")):
             raise SystemExit(
-                f"ssh {HOST} was refused. Refresh Kerberos ticket interactively:\n"
-                f"    ssh {HOST} kinit {USER}@META\n\n{output.strip()}"
+                f"ssh {HOST} was refused. Refresh your local MetaCentrum Kerberos ticket interactively:\n"
+                f"    meta-auth\n"
+                f"    # or: kinit -f -l 24h -r 7d {USER}@META\n\n{output.strip()}"
             )
         raise SystemExit(f"remote command failed on {HOST}: {command}\n{output.strip()}")
     return result.stdout.decode("utf-8", "replace")
