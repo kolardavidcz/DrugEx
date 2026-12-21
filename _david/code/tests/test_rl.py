@@ -1234,13 +1234,21 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
     def test_dissim2d_failure_is_worst_value_not_best(self):
         egcg = Config().reference_smiles
         cyclic_hop = "O=C(c1ccc2[nH]cnc2c1)N1CCOCC1"
-        for fp_type in ("murcko_ecfp4", "gen_murcko_ecfp4", "murcko_ecfp6", "gen_murcko_ecfp6", "rdkfp"):
+        for fp_type in (
+            "murcko_ecfp4",
+            "gen_murcko_ecfp4",
+            "murcko_ecfp6",
+            "gen_murcko_ecfp6",
+            "rdkfp",
+            "gen_murcko_mcs",
+        ):
             cfg = small(dissim_fp=fp_type)
             r_one, r_zero = cfg.resolved_dissim_bounds()
             scorer = dissimilarity.Dissimilarity2DScorer(
                 egcg, fp_type=fp_type, modifier=ClippedScore(lower_x=r_zero, upper_x=r_one)
             )
-            self.assertIn("SparseIntVect", type(scorer._ref_fp).__name__)
+            if fp_type != "gen_murcko_mcs":
+                self.assertIn("SparseIntVect", type(scorer._ref_fp).__name__)
             mols = [
                 Chem.MolFromSmiles(egcg),
                 Chem.MolFromSmiles("CCCCCC"),
@@ -1303,7 +1311,7 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
             )
             self.assertIsNotNone(saved)
 
-            for fp_type in ("murcko_ecfp4", "rdkfp"):
+            for fp_type in ("murcko_ecfp4", "rdkfp", "gen_murcko_mcs"):
                 cfg = small(n_prior=4, include_qed=True, dissim_fp=fp_type)
                 # Key stays identical to the 3-objective baseline so existing caches hit immediately.
                 self.assertEqual(prior_cache.prior_cache_key(cfg), prior_cache.prior_cache_key(base_cfg))
@@ -1326,6 +1334,41 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                     scorers_cached[-1].raw_frame(prior_smis),
                     scorers_live[-1].raw_frame(prior_smis),
                 )
+
+    def test_dissim2d_gen_murcko_mcs_invariants_and_parallel_parity(self):
+        egcg = Config().reference_smiles
+        cfg = small(dissim_fp="gen_murcko_mcs")
+        r_one, r_zero = cfg.resolved_dissim_bounds()
+        modifier = ClippedScore(lower_x=r_zero, upper_x=r_one)
+
+        ser = dissimilarity.Dissimilarity2DScorer(egcg, fp_type="gen_murcko_mcs", modifier=modifier, n_jobs=1)
+        probes = [
+            "O=C(NC1Cc2ccccc2CC1c1ccccc1)c1ccccc1",  # heteroatom swap -> identical 25/25 generic skeleton
+            "c1ccc(C2CCc3ccccc3O2)cc1",  # core-only flavan -> 16/25 = 0.64 -> rejected (< dissim_threshold 0.5)
+            "O=C(c1ccc2[nH]cnc2c1)N1CCOCC1",  # genuine cyclic hop -> <= 0.48 -> full 1.0 reward
+        ]
+        raw = ser.getScores(probes)
+        mod = ser(probes)
+        self.assertAlmostEqual(raw[0], 1.0, places=6)
+        self.assertAlmostEqual(mod[0], 0.0, places=6)
+        self.assertAlmostEqual(raw[1], 16.0 / 25.0, places=6)
+        self.assertLess(mod[1], cfg.dissim_threshold)
+        self.assertLessEqual(raw[2], r_one)
+        self.assertAlmostEqual(mod[2], 1.0, places=6)
+
+        # 36 distinct small cyclic generic scaffolds (> map_tasks min_items=32) for serial == parallel parity.
+        batch = (
+            [f"c1ccc({'C' * k}c2ccccc2)cc1" for k in range(1, 13)]
+            + [f"c1ccc({'C' * k}C2CCCC2)cc1" for k in range(1, 13)]
+            + [f"c1ccc({'C' * k}C2CC2)cc1" for k in range(1, 13)]
+        )
+        ser_fresh = dissimilarity.Dissimilarity2DScorer(egcg, fp_type="gen_murcko_mcs", modifier=modifier, n_jobs=1)
+        par_fresh = dissimilarity.Dissimilarity2DScorer(egcg, fp_type="gen_murcko_mcs", modifier=modifier, n_jobs=2)
+        s_scores = ser_fresh.getScores(batch)
+        p_scores = par_fresh.getScores(batch)
+        np.testing.assert_allclose(s_scores, p_scores, atol=0.0)
+        # Second call hits cross-epoch scaffold cache identically.
+        np.testing.assert_allclose(par_fresh.getScores(batch), p_scores, atol=0.0)
 
     def test_rocs_cross_epoch_cache_bit_exact_and_skips_timeout(self):
         cfg = small(n_jobs=1, max_conformers=2, max_isomers=1)

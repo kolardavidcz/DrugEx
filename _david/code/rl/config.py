@@ -47,15 +47,16 @@ SCHEMES: dict[str, type[Any]] = {
 COLOR_FFS = ("default", "fdef", "oe_mills_dean")
 #: Supported Tanimoto distance aggregation modes when ``scheme`` is PRTD.
 PRTD_METRICS = ("min", "mean", "mutual")
-#: Supported 2D dissimilarity fingerprint modes (empty string disables the 4th objective).
-DISSIM_FPS = ("", "murcko_ecfp4", "gen_murcko_ecfp4", "murcko_ecfp6", "gen_murcko_ecfp6", "rdkfp")
-#: Default unfolded sparse-count ``(reward_one, reward_zero)`` hinge bounds per 2D FP mode (prior p90 + 0.30).
+#: Supported 2D dissimilarity modes (empty string disables the 4th objective).
+DISSIM_FPS = ("", "murcko_ecfp4", "gen_murcko_ecfp4", "murcko_ecfp6", "gen_murcko_ecfp6", "rdkfp", "gen_murcko_mcs")
+#: Default ``(reward_one, reward_zero)`` hinge bounds per 2D mode (prior p90 + 0.30).
 DISSIM_DEFAULTS: dict[str, tuple[float, float]] = {
     "murcko_ecfp4": (0.35, 0.65),
     "gen_murcko_ecfp4": (0.55, 0.85),
     "murcko_ecfp6": (0.28, 0.58),
     "gen_murcko_ecfp6": (0.44, 0.74),
     "rdkfp": (0.15, 0.45),
+    "gen_murcko_mcs": (0.48, 0.78),
 }
 
 _T = TypeVar("_T")
@@ -128,7 +129,7 @@ class Config:
     rocs_color_beta: float = 1.0  # colour Tversky beta (excess candidate colour)
     reference_conformers: int = 4  # K: max Butina centroids kept in reference.sdf
     max_conformers: int = 20  # C: candidate conformers per stereoisomer
-    dissim_fp: str = ""  # "" (off) | murcko_ecfp4 | gen_murcko_ecfp4 | murcko_ecfp6 | gen_murcko_ecfp6 | rdkfp
+    dissim_fp: str = ""  # "" (off) | murcko_ecfp4 | gen_murcko_ecfp4 | murcko_ecfp6 | gen_murcko_ecfp6 | rdkfp | gen_murcko_mcs
     dissim_reward_one: float | None = None  # raw 2D sim <= this maps to 1.0 (None = FP default)
     dissim_reward_zero: float | None = None  # raw 2D sim >= this maps to 0.0 (None = FP default)
     dissim_threshold: float = 0.5  # [0, 1] Desired threshold on modified 2D dissimilarity

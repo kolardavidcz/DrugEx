@@ -99,6 +99,7 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
                 cfg.reference_smiles,
                 fp_type=cfg.dissim_fp,
                 modifier=ClippedScore(lower_x=r_zero, upper_x=r_one),
+                n_jobs=cfg.n_jobs,
             )
         )
     return scorers
