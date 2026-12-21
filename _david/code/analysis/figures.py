@@ -1949,7 +1949,7 @@ def lead_to_seed_superposition(
             }
             aligned_leads.append((ref_heavy, lead_heavy, props))
         except Exception as error:
-            logger.warning("3D overlay failed for %s: %s", smiles, error)
+            logger.warning(f"3D overlay failed for {smiles}: {error}")
 
     if not aligned_leads:
         return None
@@ -2842,10 +2842,10 @@ def render_all(
         try:
             result = job()
         except Exception:
-            logger.exception("figure %s failed", number)
+            logger.exception(f"figure {number} failed")
             continue
         finally:
-            logger.debug("figure %s took %.1fs", number, time.monotonic() - started)
+            logger.debug(f"figure {number} took {time.monotonic() - started:.1f}s")
         if result is not None:
             written.append(result)
     return written

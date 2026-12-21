@@ -104,19 +104,13 @@ def check_pool(timeout: float = 180.0) -> str:
         pool.map_async(_identity, (1,)).get(timeout=timeout)
     except Exception as error:
         _POOL_BROKEN = True
-        logger.error(
-            "multiprocessing %r cannot start workers (%s: %s); run as `python -m _david.code.rl` "
-            "or set DRUGEX_MP_CONTEXT=fork",
-            method,
-            type(error).__name__,
-            error,
-        )
+        logger.error(f"multiprocessing {method!r} cannot start workers ({type(error).__name__}: {error}); run as `python -m _david.code.rl` or set DRUGEX_MP_CONTEXT=fork")
         return f"{method} (broken: {type(error).__name__})"
     finally:
         if pool is not None:
             pool.terminate()
             pool.join()
-    logger.info("multiprocessing %r ready (%.1fs)", method, time.perf_counter() - t0)
+    logger.info(f"multiprocessing {method!r} ready ({time.perf_counter() - t0:.1f}s)")
     return method
 
 
@@ -175,7 +169,7 @@ def map_tasks(
         ) as local_pool:
             return local_pool.map(fn, tasks, chunksize=cs)
     except Exception as error:
-        logger.error("worker pool failed (%s); aborting", error)
+        logger.error(f"worker pool failed ({error}); aborting")
         raise RuntimeError(f"worker pool failed: {error}") from error
 
 
@@ -198,7 +192,7 @@ def write_sdf(path: Path, records: Iterable[Chem.Mol]) -> int:
                     writer.write(mol)
                 except Exception as error:
                     unwritable += 1
-                    logger.warning("conformer could not be written to SDF: %s", error)
+                    logger.warning(f"conformer could not be written to SDF: {error}")
                 finally:
                     writer.SetKekulize(True)
     finally:
@@ -370,7 +364,7 @@ def parallel_embed(
             with pool_context().Pool(count, initializer=use_double_precision_pickling) as local_pool:
                 embedded = _run_on(local_pool)
     except Exception as error:
-        logger.error("parallel embedding failed (%s); aborting", error)
+        logger.error(f"parallel embedding failed ({error}); aborting")
         raise RuntimeError(f"parallel embedding failed: {error}") from error
 
     combined = Path(out_dir) / "conformers.sdf"

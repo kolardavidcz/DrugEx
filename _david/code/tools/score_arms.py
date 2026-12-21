@@ -63,7 +63,7 @@ def rebuild(
 
     model_path = run_dir / "models" / f"{STOP_ARM}.pkg"
     if not model_path.is_file():
-        logger.warning("no stop checkpoint at %s; skipping", model_path)
+        logger.warning(f"no stop checkpoint at {model_path}; skipping")
         return {}
 
     check_pool()
@@ -92,7 +92,7 @@ def rebuild(
         _, vocabulary = cfg.pretrained()
         voc = VocSmiles.fromFile(str(vocabulary), encode_frags=False)
 
-        logger.info("rebuilding %s from %s", STOP_ARM, model_path.name)
+        logger.info(f"rebuilding {STOP_ARM} from {model_path.name}")
         smiles = sample(load_model(voc, model_path), cfg.n_final)
         scores = env.getScores(smiles)
         diag = components(env, smiles)

@@ -114,7 +114,7 @@ TABLES = (
 def _read_arm(path: Path) -> pd.DataFrame | None:
     """One scored arm, or ``None`` when the run did not write it."""
     if not path.is_file():
-        logger.info("no %s; skipping it", path.name)
+        logger.info(f"no {path.name}; skipping it")
         return None
     return pd.read_csv(path, sep="\t")
 
@@ -647,7 +647,7 @@ def analyse(run_dir: Path, *, with_3d: bool = False) -> Path:
         generator=generator,
         config=config,
     )
-    logger.info("wrote %d figures", len(written))
+    logger.info(f"wrote {len(written)} figures")
 
     arms_table = {
         name: _describe(arm, objectives, arm_scales[name]) for name, arm in arms.items()
@@ -689,8 +689,8 @@ def analyse(run_dir: Path, *, with_3d: bool = False) -> Path:
             fit=fit,
         )
     except OSError:
-        logger.warning("could not write report_stats.json cache for %s", run_dir)
-    logger.info("wrote %s and %d figures", report_path, len(list(figures.glob("*.png"))))
+        logger.warning(f"could not write report_stats.json cache for {run_dir}")
+    logger.info(f"wrote {report_path} and {len(list(figures.glob('*.png')))} figures")
     return report_path
 
 

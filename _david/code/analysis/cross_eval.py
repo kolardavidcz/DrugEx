@@ -302,13 +302,7 @@ def evaluate_cross_3d(
             run_lead_map[rec["run"]] = pairs
 
     missing = [smi for smi in unique_smiles if smi not in cache]
-    logger.info(
-        "cross_eval: %d runs selected, %d unique leads (%d cached, %d to score)",
-        len(run_lead_map),
-        len(unique_smiles),
-        len(unique_smiles) - len(missing),
-        len(missing),
-    )
+    logger.info(f"cross_eval: {len(run_lead_map)} runs selected, {len(unique_smiles)} unique leads ({len(unique_smiles) - len(missing)} cached, {len(missing)} to score)")
 
     if missing:
         close_fn: Callable[[], None] | None = None
@@ -327,13 +321,7 @@ def evaluate_cross_3d(
                 done = min(start + len(batch), len(missing))
                 elapsed = time.perf_counter() - t0
                 rate = done / max(elapsed, 1e-6)
-                logger.info(
-                    "cross_eval: scored %d/%d leads (%.2f mol/s, %.1fs elapsed)",
-                    done,
-                    len(missing),
-                    rate,
-                    elapsed,
-                )
+                logger.info(f"cross_eval: scored {done}/{len(missing)} leads ({rate:.2f} mol/s, {elapsed:.1f}s elapsed)")
         finally:
             if close_fn is not None:
                 close_fn()
@@ -388,7 +376,7 @@ def evaluate_cross_3d(
     )
     out_df = pd.DataFrame(ordered_rows, columns=RUN_COLUMNS)
     atomic_write_text(runs_path, out_df.to_csv(sep="\t", index=False))
-    logger.info("wrote %s (%d runs) and %s (%d molecules)", runs_path, len(out_df), mols_path, len(cache))
+    logger.info(f"wrote {runs_path} ({len(out_df)} runs) and {mols_path} ({len(cache)} molecules)")
     return runs_path, mols_path
 
 

@@ -146,16 +146,10 @@ class ETKDGConformerGenerator(RDKitConformerGenerator):
                 and not self._filter_mol(smi, mol)
             )
             if embeddable >= 10:
-                msg = (
-                    f"conformer generation produced no output for {embeddable} "
-                    f"embeddable molecule(s) in {out_dir}"
-                )
-                logger.error("%s; check scratch/TMPDIR space", msg)
+                msg = f"conformer generation produced no output for {embeddable} embeddable molecule(s) in {out_dir}"
+                logger.error(f"{msg}; check scratch/TMPDIR space")
                 raise RuntimeError(f"{msg}; check scratch/TMPDIR space")
-            logger.warning(
-                "conformer generation produced no output for %d molecule(s); shape scores will be 0.0",
-                sum(1 for smi in smiles_list if smi),
-            )
+            logger.warning(f"conformer generation produced no output for {sum(1 for smi in smiles_list if smi)} molecule(s); shape scores will be 0.0")
         return str(path)
 
 
@@ -215,11 +209,7 @@ def build_reference(cfg: Config, out_path: Path) -> list[Chem.Mol]:
         if stereo_smiles(single) == expected_stereo:
             retained.append(single)
     if len(retained) != len(conf_ids):
-        logger.warning(
-            "reference embedding dropped %d conformers not matching %s",
-            len(conf_ids) - len(retained),
-            expected_stereo,
-        )
+        logger.warning(f"reference embedding dropped {len(conf_ids) - len(retained)} conformers not matching {expected_stereo}")
     if not retained:
         raise RuntimeError(
             f"none of {len(conf_ids)} reference conformers preserved stereochemistry {expected_stereo}"
@@ -242,13 +232,7 @@ def build_reference(cfg: Config, out_path: Path) -> list[Chem.Mol]:
     kept_sizes = [len(cluster) for cluster in clusters[: cfg.reference_conformers]]
     bank = [Chem.Mol(retained[idx]) for idx in kept]
     if len(bank) < cfg.reference_conformers:
-        logger.warning(
-            "reference bank auto-capped at %d available Butina clusters (cutoff=%.2f A [%s]; requested %d)",
-            len(bank),
-            cutoff,
-            cutoff_src,
-            cfg.reference_conformers,
-        )
+        logger.warning(f"reference bank auto-capped at {len(bank)} available Butina clusters (cutoff={cutoff:.2f} A [{cutoff_src}]; requested {cfg.reference_conformers})")
     write_sdf(out_path, bank)
 
     probes = [Chem.RemoveHs(Chem.Mol(m)) for m in bank]
@@ -262,16 +246,8 @@ def build_reference(cfg: Config, out_path: Path) -> list[Chem.Mol]:
     )
     coverage_pct = 100.0 * sum(kept_sizes) / n_ret
     logger.info(
-        "reference bank (pure ETKDGv3 %s, cutoff=%.2f A [%s]): %d stereo-valid embedded -> "
-        "%d Butina clusters, kept top %d (sizes=%s, %.1f%% pool coverage, pairwise RMSD %s)",
-        REFERENCE_SELECTION,
-        cutoff,
-        cutoff_src,
-        n_ret,
-        len(clusters),
-        len(bank),
-        kept_sizes,
-        coverage_pct,
-        rmsd_span,
+        f"reference bank (pure ETKDGv3 {REFERENCE_SELECTION}, cutoff={cutoff:.2f} A [{cutoff_src}]): "
+        f"{n_ret} stereo-valid embedded -> {len(clusters)} Butina clusters, kept top {len(bank)} "
+        f"(sizes={kept_sizes}, {coverage_pct:.1f}% pool coverage, pairwise RMSD {rmsd_span})"
     )
     return bank

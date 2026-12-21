@@ -32,16 +32,14 @@ logger = logging.getLogger(__name__)
 
 
 def reward_scheme(name: str, *, prtd_distance_metric: str = "") -> Any:
-    """Instantiate a DrugEx reward scheme from its short alias or full class name."""
+    """Instantiate a DrugEx reward scheme from its canonical name (``PRCD``, ``PRTD``, ``WS``)."""
     cls = SCHEMES.get(name)
     if cls is None:
         raise ValueError(f"unknown reward scheme {name!r}; expected one of {sorted(SCHEMES)}")
     if cls is ParetoTanimotoDistance:
         metric = prtd_distance_metric or "min"
         if metric not in PRTD_METRICS:
-            raise ValueError(
-                f"unknown prtd_distance_metric {metric!r}; expected one of {PRTD_METRICS}"
-            )
+            raise ValueError(f"unknown prtd_distance_metric {metric!r}; expected one of {PRTD_METRICS}")
         return cls(distance_metric=metric)
     return cls()
 
@@ -133,22 +131,12 @@ def thresholds_from_scores(
             col = valid[key]
             cut = float(np.percentile(col, rule.percentile))
             if cut >= col.max():
-                logger.warning(
-                    "%s threshold %.4f hits prior maximum (%d/%d tied)",
-                    key,
-                    cut,
-                    int((col >= cut).sum()),
-                    len(col),
-                )
+                logger.warning(f"{key} threshold {cut:.4f} hits prior maximum ({int((col >= cut).sum())}/{len(col)} tied)")
         else:
             raise TypeError(f"unsupported threshold rule: {rule!r}")
         thresholds.append(cut)
 
-    logger.info(
-        "resolved thresholds (%d valid prior mols): %s",
-        len(valid),
-        dict(zip(keys, [round(v, 4) for v in thresholds])),
-    )
+    logger.info(f"resolved thresholds ({len(valid)} valid prior mols): {dict(zip(keys, [round(v, 4) for v in thresholds]))}")
     return thresholds
 
 

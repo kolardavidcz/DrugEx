@@ -249,10 +249,10 @@ class PoseSearch:
             stereo = paired[0][1] if paired else ""
             return quads, stereo, False
         except ScoreTimeout as error:
-            logger.warning("scoring timed out for one molecule (%s); scored 0.0", error)
+            logger.warning(f"scoring timed out for one molecule ({error}); scored 0.0")
             return [NO_OVERLAY_QUAD for _ in self.groups], "", True
         except (RuntimeError, ValueError, AttributeError, TypeError) as error:
-            logger.warning("scoring failed for one molecule (%s); scored 0.0", error)
+            logger.warning(f"scoring failed for one molecule ({error}); scored 0.0")
             return [NO_OVERLAY_QUAD for _ in self.groups], "", False
 
     def best(
@@ -514,7 +514,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                 active_pool = self._acquire_pool(worker_count)
             except Exception as error:
                 self._abort_pool()
-                logger.error("parallel ROCS pool startup failed (%s); aborting", error)
+                logger.error(f"parallel ROCS pool startup failed ({error}); aborting")
                 raise RuntimeError(f"parallel ROCS pool startup failed: {error}") from error
 
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
@@ -543,7 +543,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                 results = active_pool.map(_worker_score, tasks_lpt, chunksize=1)
             except Exception as error:
                 self._abort_pool()
-                logger.error("parallel ROCS failed (%s); aborting", error)
+                logger.error(f"parallel ROCS failed ({error}); aborting")
                 raise RuntimeError(f"parallel ROCS failed: {error}") from error
         else:
             results = [

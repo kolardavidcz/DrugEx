@@ -11,13 +11,13 @@ import math
 import os
 import time
 from collections.abc import Sequence
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from rdkit import Chem, DataStructs
-from rdkit.Chem import FilterCatalog, rdFingerprintGenerator
+from rdkit.Chem import rdFingerprintGenerator
+from rdkit.Chem.Scaffolds import MurckoScaffold
 
 _MORGAN_FP_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
 #: Default ECFP4 Tanimoto similarity threshold for Taylor-Butina clustering (distance <= 0.60).
@@ -126,23 +126,6 @@ def butina_summary(
     }
 
 
-@lru_cache(maxsize=1)
-def _medchem_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
-    """Lazily build split RDKit ``PAINS_A``, ``PAINS_B``, and ``BRENK`` filter catalogs."""
-    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
-    specs = {
-        "pains_a": enums.PAINS_A,
-        "pains_b": enums.PAINS_B,
-        "brenk": enums.BRENK,
-    }
-    catalogs: dict[str, FilterCatalog.FilterCatalog] = {}
-    for name, cat_enum in specs.items():
-        params = FilterCatalog.FilterCatalogParams()
-        params.AddCatalog(cat_enum)
-        catalogs[name] = FilterCatalog.FilterCatalog(params)
-    return catalogs
-
-
 def pure_agent_diversity(
     smiles: Sequence[str], *, sim_threshold: float = BUTINA_SIM_DEFAULT
 ) -> dict[str, float | int]:
@@ -196,11 +179,9 @@ def final_arm_diagnostics(
     *,
     rocs_column: str | None = None,
     butina_sim: float = BUTINA_SIM_DEFAULT,
-    qed_gate: float = 0.50,
-    sa_gate: float = 3.74,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Fast end-of-run Taylor-Butina diversity and MedChem summary logged to ``manifest.json``."""
+    """Fast end-of-run Taylor-Butina molecule and Murcko-scaffold diversity logged to ``manifest.json``."""
     _ = seed
     started = time.perf_counter()
     if table.empty or "Valid" not in table.columns:
@@ -239,39 +220,19 @@ def final_arm_diagnostics(
         if rocs_column and rocs_column in valid.columns
         else 0.0
     )
-    qed_col = "QED_raw" if "QED_raw" in valid.columns else ("QED" if "QED" in valid.columns else None)
-    valid["_qed"] = (
-        pd.to_numeric(valid[qed_col], errors="coerce").fillna(math.nan)
-        if qed_col is not None
-        else math.nan
-    )
-    valid["_sa_raw"] = (
-        pd.to_numeric(valid["SA_raw"], errors="coerce").fillna(math.nan)
-        if "SA_raw" in valid.columns
-        else math.nan
-    )
 
     grouped = (
         valid.groupby("Canonical", sort=False)
-        .agg(
-            desired=("_desired", "max"),
-            rocs=("_rocs", "max"),
-            qed=("_qed", "max"),
-            sa_raw=("_sa_raw", "min"),
-        )
+        .agg(desired=("_desired", "max"), rocs=("_rocs", "max"))
         .reset_index()
         .sort_values(by=["rocs", "desired", "Canonical"], ascending=[False, False, True])
         .reset_index(drop=True)
     )
 
-    catalogs = _medchem_catalogs()
     all_fps: list[Any] = []
-    clean_desired_fps: list[Any] = []
-    n_desired = 0
-    n_pains_a = 0
-    n_pains_b = 0
-    n_pains_ab = 0
-    n_brenk = 0
+    desired_fps: list[Any] = []
+    desired_scaf_fps: list[Any] = []
+    seen_scaffolds: set[str] = set()
 
     for row in grouped.itertuples(index=False):
         mol = Chem.MolFromSmiles(str(row.Canonical))
@@ -279,43 +240,36 @@ def final_arm_diagnostics(
             continue
         fp = _MORGAN_FP_GEN.GetFingerprint(mol)
         all_fps.append(fp)
-        hit_a = bool(catalogs["pains_a"].HasMatch(mol))
-        hit_b = bool(catalogs["pains_b"].HasMatch(mol))
-        hit_ab = hit_a or hit_b
-        hit_brenk = bool(catalogs["brenk"].HasMatch(mol))
-        n_pains_a += int(hit_a)
-        n_pains_b += int(hit_b)
-        n_pains_ab += int(hit_ab)
-        n_brenk += int(hit_brenk)
         if int(row.desired) == 1:
-            n_desired += 1
-            qed_ok = math.isnan(float(row.qed)) or float(row.qed) >= qed_gate
-            sa_ok = math.isnan(float(row.sa_raw)) or float(row.sa_raw) <= sa_gate
-            if qed_ok and sa_ok and not (hit_ab or hit_brenk):
-                clean_desired_fps.append(fp)
+            desired_fps.append(fp)
+            scaf = MurckoScaffold.GetScaffoldForMol(mol)
+            if scaf is not None and scaf.GetNumAtoms() > 0:
+                scaf_smi = Chem.MolToSmiles(scaf)
+                if scaf_smi and scaf_smi not in seen_scaffolds:
+                    seen_scaffolds.add(scaf_smi)
+                    desired_scaf_fps.append(_MORGAN_FP_GEN.GetFingerprint(scaf))
 
     n_unique = len(all_fps)
     denom = n_unique or 1
     all_butina = butina_summary(all_fps, sim_threshold=butina_sim)
-    clean_butina = butina_summary(clean_desired_fps, sim_threshold=butina_sim)
+    des_butina = butina_summary(desired_fps, sim_threshold=butina_sim)
+    scaf_butina = butina_summary(desired_scaf_fps, sim_threshold=butina_sim)
 
     return {
         "n_unique_valid": n_unique,
-        "n_unique_desired": n_desired,
+        "n_unique_desired": len(desired_fps),
+        "n_unique_desired_scaffolds": len(desired_scaf_fps),
         "butina_sim": float(butina_sim),
         "butina_clusters_all": int(all_butina["n_clusters"]),
         "butina_series_all": int(all_butina["n_series"]),
         "butina_ratio_all": round(int(all_butina["n_clusters"]) / denom, 4),
         "butina_singleton_frac_all": float(all_butina["singleton_frac"]),
         "butina_top1_share_all": float(all_butina["top1_share"]),
-        "pains_a_pct": round(100.0 * n_pains_a / denom, 2),
-        "pains_b_pct": round(100.0 * n_pains_b / denom, 2),
-        "pains_ab_pct": round(100.0 * n_pains_ab / denom, 2),
-        "brenk_pct": round(100.0 * n_brenk / denom, 2),
-        "clean_desired_unique": len(clean_desired_fps),
-        "clean_desired_butina_clusters": int(clean_butina["n_clusters"]),
-        "clean_desired_butina_series": int(clean_butina["n_series"]),
-        "clean_desired_butina_top1_share": float(clean_butina["top1_share"]),
+        "butina_clusters_desired": int(des_butina["n_clusters"]),
+        "butina_series_desired": int(des_butina["n_series"]),
+        "butina_top1_share_desired": float(des_butina["top1_share"]),
+        "scaffold_butina_clusters_desired": int(scaf_butina["n_clusters"]),
+        "scaffold_butina_series_desired": int(scaf_butina["n_series"]),
         "elapsed_s": round(time.perf_counter() - started, 3),
     }
 

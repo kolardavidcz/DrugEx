@@ -1407,7 +1407,7 @@ def build(
     candidates: list[Path] = []
     for root in roots:
         if not root.is_dir():
-            logger.warning("root %s does not exist; skipping", root)
+            logger.warning(f"root {root} does not exist; skipping")
             continue
         candidates.extend(iter_run_dirs(root, include_archive=include_archive))
 
@@ -1433,12 +1433,12 @@ def build(
             ):
                 scanned.append(item)
                 if done % 25 == 0 or done == len(to_scan):
-                    logger.info("collapse scan progress: %d/%d runs", done, len(to_scan))
+                    logger.info(f"collapse scan progress: {done}/{len(to_scan)} runs")
 
     records: list[dict[str, Any]] = []
     for run, record in scanned:
         if record is None:
-            logger.warning("%s: no usable manifest; skipped", run.name)
+            logger.warning(f"{run.name}: no usable manifest; skipped")
             continue
         if record["state"] not in ("complete", "running"):
             record["missing"] = missing_arms(run, record)
@@ -1478,7 +1478,7 @@ def build(
     scan_path = target / "collapse_scan.json"
     atomic_write_text(scan_path, json.dumps(payload, indent=1))
     _write_tsv(payload, target / "collapse_scan.tsv")
-    logger.info("wrote %s (%d runs)", scan_path, len(records))
+    logger.info(f"wrote {scan_path} ({len(records)} runs)")
     return scan_path
 
 

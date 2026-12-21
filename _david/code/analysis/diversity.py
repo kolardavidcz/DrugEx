@@ -502,7 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             if (resolved / PRIOR_ARM).is_file():
                 runs.append(resolved)
             else:
-                logger.warning("skipping %s: missing %s", resolved, PRIOR_ARM)
+                logger.warning(f"skipping {resolved}: missing {PRIOR_ARM}")
     else:
         runs = [
             run
@@ -512,31 +512,26 @@ def main(argv: list[str] | None = None) -> int:
     todo = [run for run in runs if args.force or not profile_is_fresh(run)]
     if args.limit is not None:
         todo = todo[: args.limit]
-    logger.info(
-        "%d runs, %d to profile (%d fresh skipped)", len(runs), len(todo), len(runs) - len(todo)
-    )
+    logger.info(f"{len(runs)} runs, {len(todo)} to profile ({len(runs) - len(todo)} fresh skipped)")
 
     statuses: list[tuple[str, str, float]] = []
     if len(todo) == 1:
         result = _worker(todo[0], args.force)
         statuses.append(result)
-        logger.info("[1/1] %s: %s (%.0fs)", *result)
+        name, status, secs = result
+        logger.info(f"[1/1] {name}: {status} ({secs:.0f}s)")
     elif todo:
         with ProcessPoolExecutor(max_workers=args.workers) as pool:
             futures = {pool.submit(_worker, run, args.force): run for run in todo}
             for i, future in enumerate(as_completed(futures), start=1):
                 result = future.result()
                 statuses.append(result)
-                logger.info("[%d/%d] %s: %s (%.0fs)", i, len(todo), *result)
+                name, status, secs = result
+                logger.info(f"[{i}/{len(todo)}] {name}: {status} ({secs:.0f}s)")
     failed = [s for s in statuses if s[1].startswith("failed")]
-    logger.info(
-        "done: %d ok, %d failed, %.0fs total compute",
-        len(statuses) - len(failed),
-        len(failed),
-        sum(s[2] for s in statuses),
-    )
+    logger.info(f"done: {len(statuses) - len(failed)} ok, {len(failed)} failed, {sum(s[2] for s in statuses):.0f}s total compute")
     for name, status, _ in failed:
-        logger.error("%s: %s", name, status)
+        logger.error(f"{name}: {status}")
     return 1 if failed else 0
 
 

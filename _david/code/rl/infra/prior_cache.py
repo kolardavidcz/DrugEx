@@ -211,7 +211,7 @@ def load_prior_bundle(
         tsv_path, sep="\t", dtype={"SMILES": str, "Canonical": str}, keep_default_na=False
     )
     if prior_smiles is not None and df["SMILES"].tolist() != prior_smiles:
-        logger.warning("prior cache %s SMILES sequence diverged from live sample; bypassing", key)
+        logger.warning(f"prior cache {key} SMILES sequence diverged from live sample; bypassing")
         return None
 
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}

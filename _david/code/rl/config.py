@@ -37,16 +37,12 @@ ROCS_PUBLISHED_MAX = 2.0
 #: Objectives scored from 2D structure alone (reference value can stand in for a prior percentile).
 MOLECULE_LEVEL = ("SA", "QED")
 
-#: DrugEx reward schemes by short alias or full class name.
+#: DrugEx reward schemes (canonical short names matching upstream ``drugex/train.py``).
 SCHEMES: dict[str, type[Any]] = {
     "PRCD": ParetoCrowdingDistance,
-    "ParetoCrowdingDistance": ParetoCrowdingDistance,
     "PRTD": ParetoTanimotoDistance,
-    "ParetoTanimotoDistance": ParetoTanimotoDistance,
     "WS": WeightedSum,
-    "WeightedSum": WeightedSum,
 }
-_PRTD_NAMES = frozenset({"PRTD", "ParetoTanimotoDistance"})
 #: Supported RDKit 3D colour force-field profiles.
 COLOR_FFS = ("default", "fdef", "oe_mills_dean")
 #: Supported Tanimoto distance aggregation modes when ``scheme`` is PRTD.
@@ -67,11 +63,9 @@ _T = TypeVar("_T")
 # Typed parameter views (constructed from flat Config fields for clean dispatch)
 # --------------------------------------------------------------------------------------
 
-
 @dataclass(frozen=True)
 class TanimotoCombo:
     """Symmetric Tanimoto 3D shape + colour combo scoring on ``[0, 2]``."""
-
     shape_weight: float = 1.0
     color_weight: float = 1.0
 
@@ -79,7 +73,6 @@ class TanimotoCombo:
 @dataclass(frozen=True)
 class TverskyCombo:
     """Asymmetric Tversky 3D shape + colour combo scoring on ``[0, 2]``."""
-
     shape_weight: float = 1.0
     color_weight: float = 1.0
     shape_alpha: float = 1.0
@@ -87,28 +80,22 @@ class TverskyCombo:
     color_alpha: float = 1.0
     color_beta: float = 1.0
 
-
 RocsScoring = TanimotoCombo | TverskyCombo
 
 
 @dataclass(frozen=True)
 class FixedThreshold:
     """Explicit fixed Desired cutoff."""
-
     value: float
-
 
 @dataclass(frozen=True)
 class PriorPercentileThreshold:
     """Desired cutoff calibrated at a percentile of valid prior molecules."""
-
     percentile: float
-
 
 @dataclass(frozen=True)
 class ReferenceScoreThreshold:
     """Desired cutoff equal to the reference molecule's own objective score."""
-
 
 ThresholdRule = FixedThreshold | PriorPercentileThreshold | ReferenceScoreThreshold
 
@@ -125,7 +112,7 @@ class Config:
     reference_smiles: str = EGCG  # query molecule; its 3D conformer bank is built from this
 
     # Primary thesis experiment axes
-    scheme: str = "PRCD"  # PRCD | PRTD | WS (or full class name)
+    scheme: str = "PRCD"  # PRCD | PRTD | WS (matching upstream drugex/train.py)
     prtd_distance_metric: str = ""  # "" (unused) | min | mean | mutual (used only when scheme is PRTD)
     epsilon: float = 0.1  # per-token probability of mutating from the frozen prior
     include_qed: bool = True  # include QED alongside ROCS and SA
@@ -284,7 +271,7 @@ class Config:
 
     def resolved_prtd_metric(self) -> str:
         """Distance aggregation metric for PRTD (defaults to ``'min'`` when PRTD is active)."""
-        if self.scheme in _PRTD_NAMES:
+        if self.scheme == "PRTD":
             return self.prtd_distance_metric or "min"
         return ""
 

@@ -1,13 +1,16 @@
 target-version = "py310"
-line-length = 120
+# No fixed line-length wrapping cap (320 is Ruff's maximum).
+line-length = 320
 extend-exclude = ["output"]
 
 [lint]
 # High-signal correctness and readability rules only; pedantic style-police rules
-# (SIM, C4, RET, FURB, FLY, PTH, PERF, RUF) are intentionally omitted.
+# (SIM, C4, RET, FURB, FLY, PTH, PERF, RUF, G) are intentionally omitted.
+# UP031/UP032 enforce f-strings over '%' and str.format(); G004 stays disabled so
+# logging calls also use f-strings directly instead of C-style '%s' formatting.
 select = ["E", "F", "W", "B", "I", "UP", "PIE", "PLE"]
 ignore = [
-    "E501",  # long lines (error/log strings, tables, equations)
+    "E501",  # no fixed line-length cap
     "E402",  # imports after matplotlib.use() / sys.path setup
     "B905",  # don't require strict= on every zip()
     "B028",  # don't require stacklevel= on warnings.warn()

@@ -213,26 +213,12 @@ def write_arm(
         div = final_arm_diagnostics(table, seed=seed if seed is not None else 42)
         ratios["diversity"] = div
         logger.info(
-            "%s diversity: butina_all=%s (series=%s, top1=%.1f%%) clean_des_butina=%s (series=%s) "
-            "pains_ab=%.1f%% brenk=%.1f%% (%.2fs)",
-            path.name,
-            div.get("butina_clusters_all"),
-            div.get("butina_series_all"),
-            100.0 * float(div.get("butina_top1_share_all", 0.0)),
-            div.get("clean_desired_butina_clusters"),
-            div.get("clean_desired_butina_series"),
-            float(div.get("pains_ab_pct", 0.0)),
-            float(div.get("brenk_pct", 0.0)),
-            float(div.get("elapsed_s", 0.0)),
+            f"{path.name} diversity: butina_all={div.get('butina_clusters_all')} "
+            f"(series={div.get('butina_series_all')}, top1={100.0 * float(div.get('butina_top1_share_all', 0.0)):.1f}%) "
+            f"butina_des={div.get('butina_clusters_desired')} (series={div.get('butina_series_desired')}) "
+            f"scaf_des={div.get('scaffold_butina_clusters_desired')} ({float(div.get('elapsed_s', 0.0)):.2f}s)"
         )
-    logger.info(
-        "%s: n=%d valid=%.4f unique=%.4f desired=%.4f",
-        path.name,
-        n,
-        ratios["valid_ratio"],
-        ratios["unique_ratio"],
-        ratios["desired_ratio"],
-    )
+    logger.info(f"{path.name}: n={n} valid={ratios['valid_ratio']:.4f} unique={ratios['unique_ratio']:.4f} desired={ratios['desired_ratio']:.4f}")
     return ratios
 
 
@@ -513,7 +499,7 @@ def _prepare_environment(
         )
         thresholds = thresholds_from_scores(cfg, scorers, prior_scores, scorer_keys(scorers))
         env = build_environment(scorers, thresholds, scheme)
-        logger.info("prior cache hit: %s (%d molecules)", cached.key, len(prior_smiles))
+        logger.info(f"prior cache hit: {cached.key} ({len(prior_smiles)} molecules)")
         return (
             references,
             env,
@@ -605,7 +591,7 @@ def _train_policy(
             try:
                 _save_model(explorer.getModel(), target)
             except Exception:
-                logger.exception("failed to save %s", target.name)
+                logger.exception(f"failed to save {target.name}")
             best_state = getattr(explorer, "bestState", None)
             if completed and isinstance(best_state, dict):
                 try:
@@ -616,7 +602,7 @@ def _train_policy(
                 signal.signal(signal.SIGTERM, previous)
 
     summary = _training_summary(run_dir / "rl_fit.tsv", cfg)
-    logger.info("training summary: %s", summary)
+    logger.info(f"training summary: {summary}")
     return summary
 
 
@@ -650,10 +636,7 @@ def _evaluate_stop_arm(
             timing["final_diversity_s"] = ratios["diversity"].get("elapsed_s", 0.0)
         return {STOP_ARM: ratios}, timing
     except Exception:
-        logger.exception(
-            "stop arm failed; rebuild later with: python -m _david.code.tools.score_arms %s",
-            run_dir,
-        )
+        logger.exception(f"stop arm failed; rebuild later with: python -m _david.code.tools.score_arms {run_dir}")
         return {}, timing
 
 
@@ -667,7 +650,7 @@ def _pipeline(
     _, agent, prior = load_models(cfg)
     pipeline_timing["model_load_s"] = round(time.perf_counter() - t_load, 3)
 
-    logger.info("sampling %d molecules from prior to calibrate thresholds", cfg.n_prior)
+    logger.info(f"sampling {cfg.n_prior} molecules from prior to calibrate thresholds")
     t_ps = time.perf_counter()
     prior_smiles = sample(prior, cfg.n_prior)
     pipeline_timing["prior_sample_s"] = round(time.perf_counter() - t_ps, 3)
@@ -738,7 +721,7 @@ def _pipeline(
     atomic_write_text(run_dir / "config.json", json.dumps(resolved, indent=2) + "\n")
     complete = stop_arm_complete(run_dir, cfg.n_final)
     if not complete:
-        logger.error("incomplete stop arm: %s", STOP_ARM)
+        logger.error(f"incomplete stop arm: {STOP_ARM}")
     manifest.update(
         summary=summary,
         arms=arms,
@@ -755,7 +738,7 @@ def _pipeline(
         elapsed_seconds=round(time.monotonic() - started, 1),
         error=None if complete else f"incomplete final arm: {STOP_ARM}",
     )
-    logger.info("done: %s", run_dir)
+    logger.info(f"done: {run_dir}")
     return 0 if complete else 1
 
 
@@ -787,13 +770,7 @@ def main(argv: list[str] | None = None) -> int:
     resolved: dict[str, Any] = {
         k: str(v) if isinstance(v, Path) else v for k, v in dataclasses.asdict(cfg).items()
     }
-    logger.info(
-        "run directory %s (device=%s, gpus=%s, torch_threads=%d)",
-        run_dir,
-        DEFAULT_DEVICE,
-        DEFAULT_GPUS,
-        cpu_threads,
-    )
+    logger.info(f"run directory {run_dir} (device={DEFAULT_DEVICE}, gpus={DEFAULT_GPUS}, torch_threads={cpu_threads})")
 
     manifest = Manifest(
         run_dir / "manifest.json",
@@ -808,10 +785,10 @@ def main(argv: list[str] | None = None) -> int:
         config=resolved,
     )
     source = manifest.data["provenance"]["source"]  # type: ignore[index]
-    logger.info("source %s (dirty=%s)", source["revision"], source["dirty"])
+    logger.info(f"source {source['revision']} (dirty={source['dirty']})")
 
     if refusal := serial_run_refusal(cfg):
-        logger.error("%s", refusal)
+        logger.error(refusal)
         manifest.update(state="failed", error=refusal)
         return 2
 

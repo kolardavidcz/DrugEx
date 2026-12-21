@@ -492,7 +492,7 @@ def check_health(
                 if refreshed is not None:
                     rec = refreshed
             except Exception as error:
-                logger.exception("auto-repair failed for %s: %s", run_dir.name, error)
+                logger.exception(f"auto-repair failed for {run_dir.name}: {error}")
         records.append(rec)
 
     counts: dict[str, int] = {}

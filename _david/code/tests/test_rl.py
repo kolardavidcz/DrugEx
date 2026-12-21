@@ -1136,8 +1136,10 @@ class TelemetryAndMonitorTests(unittest.TestCase):
         self.assertIsNone(restored.reference_rmsd)
         self.assertIsNone(restored.dissim_reward_one)
         self.assertIsNone(restored.dissim_reward_zero)
-        # Full scheme class names resolve identically to short aliases.
-        self.assertIs(type(objectives.reward_scheme("ParetoCrowdingDistance")), ParetoCrowdingDistance)
+        # Single canonical DrugEx scheme names only (no duplicate full-class-name aliases).
+        self.assertIs(type(objectives.reward_scheme("PRCD")), ParetoCrowdingDistance)
+        with self.assertRaises(ValueError):
+            objectives.reward_scheme("ParetoCrowdingDistance")
 
 
 class Phase2DissimilarityAndCache(unittest.TestCase):

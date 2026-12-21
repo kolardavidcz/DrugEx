@@ -79,7 +79,7 @@ def read_table(path: Path, sep: str = "\t") -> pd.DataFrame:
                 return pd.read_csv(handle, sep=",")
         return pd.read_csv(path, sep=sep)
     except (OSError, UnicodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as error:
-        logger.warning("%s unreadable (%s)", path.name, error)
+        logger.warning(f"{path.name} unreadable ({error})")
         return pd.DataFrame()
 
 
