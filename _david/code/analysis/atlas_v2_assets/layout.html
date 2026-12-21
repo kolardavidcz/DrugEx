@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>DrugEx Experiment Tree Atlas — Multi-Feature Collapse & Chemistry Explorer</title>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Slim Header -->
+  <div class="hero">
+    <div class="hero-title-area">
+      <h1>DrugEx NMNAT2 Atlas <span class="badge-pill">v3</span></h1>
+    </div>
+    <div class="hero-kpis" id="kpis"></div>
+  </div>
+
+  <!-- Navigation View Switcher (5 Primary + Quiet Utilities) -->
+  <div class="nav-bar">
+    <button class="nav-tab active" data-view="view-models">🏆 Best Models</button>
+    <button class="nav-tab" data-view="view-trends">📈 Hyperparameter Trends</button>
+    <button class="nav-tab" data-view="view-crosseval">🧬 Cross-Model &amp; Scaffolds</button>
+    <button class="nav-tab" data-view="view-compare">⚖️ Compare</button>
+    <button class="nav-tab" data-view="view-meeting">🗺️ Roadmap</button>
+    <button type="button" class="meeting-return-pill" id="btn-back-meeting" style="display:none;"></button>
+    <div class="nav-spacer"></div>
+    <span class="nav-divider"></span>
+    <button class="nav-tab util" data-view="view-table">📋 Table</button>
+    <button class="nav-tab util" data-view="view-tree">🌳 Tree</button>
+    <button class="nav-tab util" data-view="view-rebuild" id="nav-rebuild-btn">🛠️ Rebuild</button>
+    <button class="theme-toggle-btn" id="btn-theme-toggle">🌓</button>
+  </div>
+
+  <!-- Single-Row Slim Filter Strip -->
+  <div class="filter-strip">
+    <div class="filter-strip-main">
+      <div class="seg-group" id="global-family-seg" role="group" aria-label="Objective family">
+        <button type="button" class="seg-btn" data-gfam="qed">+QED</button>
+        <button type="button" class="seg-btn" data-gfam="rocs">SA+ROCS</button>
+        <button type="button" class="seg-btn active" data-gfam="both">All</button>
+      </div>
+      <input class="search-box" id="search" placeholder="search run ID, scheme…">
+      <button type="button" class="btn sm active" id="btn-slice-cleanconc" title="All full-scale runs incl. collapsed &amp; unlearned (excludes pilot &amp; incomplete); click to narrow to Clean + Conc only">Clean + Col</button>
+      <button type="button" class="btn sm" id="btn-slice-fdef" title="color_ff = fdef">fdef</button>
+      <button type="button" class="btn sm" id="btn-slice-raw" title="minimize = false (pure ETKDGv3)">raw</button>
+      <button type="button" class="btn sm" id="btn-slice-opt" title="minimize = true (archived MMFF94s)">opt</button>
+      <button type="button" class="btn sm" id="btn-slice-k4" title="reference_conformers = 4">K=4</button>
+      <button type="button" class="btn sm" id="btn-slice-c20" title="max_conformers = 20">C=20</button>
+      <select id="slice-rocs-weights" class="filter-pill-select" title="Filter by ROCS TanimotoCombo / Tversky C:S weights">
+        <option value="">TanimotoCombo: All</option>
+        <option value="std">1:1 Tanimoto (std)</option>
+        <option value="tversky">Tversky / non-1:1</option>
+        <option value="cs:1.2:0.8">C:S 1.2:0.8</option>
+        <option value="cs:1.4:0.6">C:S 1.4:0.6</option>
+        <option value="ca:0.7">Colour Cα = 0.7</option>
+        <option value="ca:0.5">Colour Cα = 0.5</option>
+        <option value="ca:0.3">Colour Cα = 0.3</option>
+        <option value="ca:0.2">Colour Cα = 0.2</option>
+      </select>
+      <select id="slice-dissim" class="filter-pill-select" title="Filter by Phase-2 2D dissimilarity reward / β">
+        <option value="">2D Dissim: All</option>
+        <option value="any_dissim">Only 2D Dissim</option>
+        <option value="murcko_ecfp4">murcko_ecfp4</option>
+        <option value="rdkfp">rdkfp</option>
+        <option value="off">No 2D Dissim (Phase 1)</option>
+        <option value="phase2">All Phase 2 (incl. β=0.2)</option>
+        <option value="beta20">β = 0.2 only</option>
+      </select>
+      <button type="button" class="btn sm" id="btn-global-reset-filters">Reset</button>
+      <details class="more-filters" id="more-filters">
+        <summary>More filters &amp; exports ▾</summary>
+      </details>
+    </div>
+    <div class="more-filters-panel" id="more-filters-panel" style="display:none;">
+      <div class="toolbar-row">
+        <h4>Verdicts</h4>
+        <span class="verdict-filter" id="verdict-filter"></span>
+        <h4>Slices</h4>
+        <button type="button" class="btn sm" id="btn-slice-3d" title="Scored on Common Physical 3D Ruler">3D-scored</button>
+        <button type="button" class="btn sm" id="btn-slice-prtd">PRTD</button>
+        <button type="button" class="btn sm" id="btn-slice-tversky" title="Runs with non-1:1 ROCS C:S or Tversky α/β">Tversky / C:S</button>
+        <button type="button" class="btn sm" id="btn-slice-phase2">Phase 2</button>
+        <button type="button" class="btn sm" id="btn-slice-anchor-nbhd">Anchor + 1-hop</button>
+        <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="chk-gray-low"> Gray-low 1-step beaten
+        </label>
+        <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="chk-black-anchor" checked> Black anchor
+        </label>
+        <div class="spacer"></div>
+        <button type="button" class="btn sm" id="btn-export-csv">Export CSV</button>
+        <button type="button" class="btn sm" id="btn-export-svg">Export SVG</button>
+      </div>
+      <div class="toolbar-row">
+        <h4>Axes</h4>
+        <div class="global-param-filters" id="global-param-filters"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 0: TRAINING ROADMAP & PRESETS -->
+  <section class="view" id="view-meeting">
+    <div class="meeting-shell" id="meeting-shell"></div>
+  </section>
+
+  <!-- VIEW 1 (DEFAULT): BEST MODELS & 2D/3D EXPLORER -->
+  <section class="view active" id="view-models">
+    <div class="map-wrap">
+      <div class="explorer-head">
+        <div class="seg-group" id="explorer-mode-seg" role="group" aria-label="Explorer dimension">
+          <button type="button" class="seg-btn active" data-emode="2d">2D Scatter</button>
+          <button type="button" class="seg-btn" data-emode="3d">3D Cube (Optional)</button>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn sm active" data-preset="tradeoff_2d_rocs_circ" title="2D trade-off: #Butina Desired (Tc≥0.40) vs ROCS Median (Size: Desired Ratio)">2D: #Butina × ROCS</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_des_circ" title="2D trade-off: #Butina Desired (Tc≥0.40) vs Desired Ratio (Size: ROCS Median)">2D: #Butina × Desired</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_gain_circ" title="2D gain trade-off: #Butina Desired vs ROCS Improvement (Stop − Prior)">2D: #Butina × ΔROCS</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_scaf" title="Murcko ring-core 2D trade-off: #Scaf-Butina@0.40 vs ROCS Median">2D: #Scaf-Butina × ROCS</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_nsamples" title="Training budget sweep: n_samples per epoch vs #Butina Desired (Color: ε)">2D: n_samples × #Butina</button>
+          <button type="button" class="btn sm" data-preset="tradeoff_2d_gray" title="Gray 2D Pareto focus: dominated runs fade to neutral gray so Pareto winners pop">Gray 2D: Pareto Focus</button>
+          <button type="button" class="btn sm" data-preset="dissim_2d_focus" title="Highlight &amp; color runs by 2D dissimilarity reward">2D: 2D Dissim Focus</button>
+          <button type="button" class="btn sm" data-preset="common_vs_native" title="Native ROCS vs Common Physical 3D Ruler with y=x zero-inflation line">Common 3D vs Native</button>
+          <button type="button" class="btn sm" data-preset="collapse_map" title="Uniqueness vs Desired Ratio (Size: #Butina Desired)">Collapse Map</button>
+          <button type="button" class="btn sm" data-preset="main_3d_rocs" title="Optional 3D Cube: Desired Ratio (X) × ROCS Median (Y) × #Butina Desired (Z)">3D Cube (Optional)</button>
+        </div>
+      </div>
+      <div class="map-controls">
+        <label>X: <select id="map-x-metric"></select></label>
+        <button type="button" class="btn sm" id="btn-map-swap-axes" title="Swap X and Y axes">⇄</button>
+        <label>Y: <select id="map-y-metric"></select></label>
+        <label id="lbl-map-z" style="display:none;">Z: <select id="map-z-metric"></select></label>
+        <label>Color:
+          <select id="map-color-by">
+            <option value="epsilon">Exploration ε</option>
+            <option value="n_samples">Samples / Epoch (n_samples)</option>
+            <option value="reward">Reward Scheme</option>
+            <option value="verdict">Verdict</option>
+            <option value="geometry">Geometry (K · engine)</option>
+            <option value="max_conformers">Max Conformers C</option>
+            <option value="include_qed">Family (QED)</option>
+            <option value="color_ff">Colour Force Field</option>
+            <option value="cs_ratio">ROCS C:S Weight Ratio</option>
+            <option value="rocs_color_alpha">ROCS Colour Tversky α</option>
+            <option value="rocs_weights">ROCS C:S · α/β</option>
+            <option value="dissim">2D Dissim · β</option>
+            <option value="common_rocs_mean">Cont: Common 3D ROCS</option>
+            <option value="rocs_inflation_gap">Cont: 3D Inflation Gap</option>
+            <option value="rocs">Cont: ROCS Median</option>
+            <option value="butina_desired">Cont: #Butina Desired</option>
+            <option value="scaffold_butina_desired">Cont: #Scaf-Butina@0.40</option>
+          </select>
+        </label>
+        <label>Size:
+          <select id="map-size-by">
+            <option value="desired">Desired Ratio (stop)</option>
+            <option value="butina_desired">#Butina Desired (Tc≥0.40)</option>
+            <option value="scaffold_butina_desired">#Scaf-Butina@0.40 (Murcko)</option>
+            <option value="rocs">ROCS Median</option>
+            <option value="common_rocs_mean">Common 3D ROCS</option>
+            <option value="uniform">Uniform</option>
+          </select>
+        </label>
+        <label id="lbl-map-shape">Shape:
+          <select id="map-shape-by">
+            <option value="minimize">Minimize (● opt, ■ raw)</option>
+            <option value="scheme">Scheme (● PRCD, ▲ WS, ◆ PRTD)</option>
+            <option value="family">Family (● ROCS, ◆ +QED)</option>
+            <option value="none">Uniform ●</option>
+          </select>
+        </label>
+        <label id="lbl-map-pair">Arrows:
+          <select id="map-pair-by">
+            <option value="none">None</option>
+            <option value="minimize">raw → opt</option>
+            <option value="reference_conformers">K=1 → K=4</option>
+            <option value="epsilon">ε sweep</option>
+            <option value="scheme">WS → PRCD</option>
+            <option value="color_ff">Colour FF</option>
+            <option value="max_conformers">C10 → C20 → C30</option>
+          </select>
+        </label>
+        <span id="controls-3d" style="display:none;gap:5px;align-items:center;">
+          <button type="button" class="btn sm" data-cam3d="iso">Iso</button>
+          <button type="button" class="btn sm" data-cam3d="xy">XY</button>
+          <button type="button" class="btn sm" data-cam3d="xz">XZ</button>
+          <button type="button" class="btn sm" data-cam3d="yz">YZ</button>
+          <label><input type="checkbox" id="chk-3d-stems" checked> Drop stems</label>
+        </span>
+        <label><input type="checkbox" id="map-opt-frontier" checked> Pareto ★</label>
+        <label title="Fade dominated (non-Pareto) runs to neutral gray so Pareto winners stand out"><input type="checkbox" id="map-opt-gray-dom"> Gray non-Pareto</label>
+        <label title="Draw a teal/violet halo ring around runs with the new 2D dissimilarity reward"><input type="checkbox" id="map-opt-hi-dissim" checked> Highlight 2D Dissim</label>
+        <label><input type="checkbox" id="map-opt-refs" checked> Ref lines</label>
+      </div>
+      <div class="map-summary-banner" id="map-summary-banner"></div>
+      <div id="scatter-box" style="position:relative;width:100%;min-height:480px;"></div>
+      <div class="canvas-3d-wrap" id="scatter-3d-wrap" style="display:none;">
+        <canvas id="scatter-3d-canvas"></canvas>
+        <div class="canvas-3d-hint">Drag to rotate · Scroll to zoom · Click dot to inspect · Shift+Click to compare</div>
+      </div>
+      <div class="map-pin-bar" id="map-pin-bar"></div>
+      <div class="map-legend" id="map-legend"></div>
+      <div class="map-tooltip" id="map-tooltip"></div>
+    </div>
+
+    <div class="shortlist-head">
+      <h2>🏆 Top Ranked Models</h2>
+      <label style="font-size:12px;font-weight:650;display:inline-flex;align-items:center;gap:6px;">Rank by:
+        <select id="rank-criterion">
+          <option value="butina_desired">#Butina Desired (Tc≥0.40)</option>
+          <option value="scaffold_butina_desired">#Scaf-Butina@0.40 (Murcko)</option>
+          <option value="rocs_median">ROCS Median (stop)</option>
+          <option value="rocs_gain">ROCS Improvement (Stop − Prior)</option>
+          <option value="desired">Desired Ratio (stop)</option>
+          <option value="common_rocs_mean">Common 3D ROCS (Top-10 Mean)</option>
+        </select>
+      </label>
+    </div>
+    <div class="shortlist-grid" id="best-models-grid"></div>
+  </section>
+
+  <!-- VIEW 2: HYPERPARAMETER TRENDS (CONTROLLED MATCHED-PAIR ANALYSIS) -->
+  <section class="view" id="view-trends">
+    <div class="trends-bar">
+      <label style="font-weight:700;font-size:12px;display:inline-flex;align-items:center;gap:6px;">Outcome Metric:
+        <select id="trend-metric-select">
+          <option value="butina_desired">#Butina Desired (Tc≥0.40)</option>
+          <option value="scaffold_butina_desired">#Scaf-Butina@0.40 (Murcko)</option>
+          <option value="rocs">ROCS Median (stop)</option>
+          <option value="rocs_gain">ROCS Improvement (Stop − Prior)</option>
+          <option value="desired">Stop Desired Ratio</option>
+          <option value="unique">Stop Uniqueness Ratio</option>
+          <option value="common_rocs_mean">Common Physical 3D ROCS</option>
+          <option value="rocs_inflation_gap">3D Scoring Inflation Gap (lower better)</option>
+        </select>
+      </label>
+      <label style="font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:5px;" title="Include collapsed &amp; unlearned runs so collapse-inducing settings like ε=0 remain visible">
+        <input type="checkbox" id="chk-trend-include-all" checked> Include collapsed &amp; unlearned runs
+      </label>
+      <span id="trend-scope-note" style="margin-left:auto;font-size:11.5px;color:var(--text-muted);"></span>
+    </div>
+
+    <div class="trends-grid">
+      <div class="ce-section" style="margin-bottom:0;">
+        <h2><span>📊 Matched-Pair Factor Impact</span>
+          <small style="font-size:11px;color:var(--text-muted);font-weight:normal;">All other axes held strictly equal · click a row to inspect trajectories</small>
+        </h2>
+        <div id="trend-factor-table"></div>
+      </div>
+      <div class="ce-section" style="margin-bottom:0;">
+        <h2 id="trend-slope-title">Matched Stratum Trajectories</h2>
+        <div id="trend-slope-svg"></div>
+        <div id="trend-pairs-table" class="scroll" style="max-height:220px;overflow-y:auto;margin-top:10px;"></div>
+      </div>
+    </div>
+
+    <div class="ce-section">
+      <h2>
+        <span>🧩 2D Hyperparameter Interaction Matrix</span>
+        <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11.5px;font-weight:600;">
+          <button type="button" class="btn sm" data-hm="n_samples,epsilon">n_samples × ε</button>
+          <button type="button" class="btn sm" data-hm="geometry,max_conformers">K × C</button>
+          <button type="button" class="btn sm" data-hm="reward,epsilon">Reward × ε</button>
+          <button type="button" class="btn sm" data-hm="cs_ratio,rocs_color_alpha">C:S × Cα (Tversky)</button>
+          <label>Row: <select id="trend-hm-row"></select></label>
+          <label>Col: <select id="trend-hm-col"></select></label>
+        </span>
+      </h2>
+      <div id="trend-heatmap" class="scroll"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: CROSS-MODEL & SCAFFOLDS -->
+  <section class="view" id="view-crosseval">
+    <div class="ce-section">
+      <h2>
+        <span>📐 Common Physical 3D Ruler Leaderboard &amp; Scoring-Function Inflation</span>
+        <small id="ce-3d-subtitle" style="font-size:11.5px;color:var(--text-muted);font-weight:normal;"></small>
+      </h2>
+      <div id="ce-3d-panel"></div>
+    </div>
+
+    <div class="ce-section">
+      <h2><span>🔗 Chemical-Space Overlap (≥2-Ring Scaffolds) &amp; Greedy Ensemble Coverage</span>
+        <small style="font-size:11.5px;color:var(--text-muted);font-weight:normal;">Click any heatmap cell to open that pair in Compare</small>
+      </h2>
+      <div class="ce-two-col">
+        <div id="ce-jaccard-panel" class="scroll"></div>
+        <div id="ce-ensemble-panel"></div>
+      </div>
+    </div>
+
+    <div class="ce-section">
+      <h2><span>🧪 Campaign-Wide Meaningful Scaffolds Explorer</span>
+        <small id="ce-wl-subtitle" style="font-size:11.5px;color:var(--text-muted);font-weight:normal;"></small>
+      </h2>
+      <div id="ce-scaffolds-explorer"></div>
+    </div>
+  </section>
+
+  <!-- UTILITY VIEW: DECISION TREE (Scoped controls, collapsed to depth 2) -->
+  <section class="view" id="view-tree">
+    <div class="toolbar" style="margin-bottom:10px;">
+      <div class="toolbar-row" id="tree-specific-row">
+        <h4>Floors</h4>
+        <div id="floor-controls" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;"></div>
+        <button type="button" class="btn sm" id="btn-tree-hide-single">Hide 1-val</button>
+        <button type="button" class="btn sm" id="btn-tree-show-all-floors">All floors</button>
+        <div class="spacer"></div>
+        <h4>Depth</h4>
+        <button type="button" class="btn sm" data-tree-depth="1">1</button>
+        <button type="button" class="btn sm active" data-tree-depth="2">2</button>
+        <button type="button" class="btn sm" data-tree-depth="3">3</button>
+        <button type="button" class="btn sm" data-tree-depth="99">All</button>
+        <label style="font-size:11px;font-weight:600;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="chk-tree-compact"> Compact</label>
+        <select id="sel-tree-sort">
+          <option value="param">Sort: Param</option>
+          <option value="criterion">Sort: Criterion ↓</option>
+          <option value="instability">Sort: Instability ↓</option>
+        </select>
+        <select id="sel-tree-edge">
+          <option value="instability">Edges: Instability</option>
+          <option value="collapsed">Edges: Collapse %</option>
+          <option value="butina">Edges: #Butina</option>
+          <option value="desired">Edges: Desired</option>
+        </select>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-exploration">ε first</button>
+        <button type="button" class="btn sm tree-preset-btn active" id="btn-preset-reward">reward first</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-geometry">geometry first</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-budget">budget first</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-color">colour/Tversky</button>
+        <button type="button" class="btn sm tree-preset-btn" id="btn-preset-dissim">2D dissim</button>
+        <button type="button" class="btn sm" id="btn-lr">L→R</button>
+        <button type="button" class="btn sm" id="btn-td">T↓D</button>
+        <button type="button" class="btn sm" id="btn-zoom-fit">fit</button>
+        <button type="button" class="btn sm" id="btn-zoom-out">−</button>
+        <button type="button" class="btn sm" id="btn-zoom-reset">100%</button>
+        <button type="button" class="btn sm" id="btn-zoom-in">+</button>
+      </div>
+    </div>
+    <div class="family-tabs" id="family-tabs"></div>
+    <div class="constants-card" id="constants"></div>
+    <div class="tree-wrap">
+      <div class="tree-breadcrumb" id="tree-breadcrumb">Hover or click a branch or run card to inspect its path and 1-condition neighbors.</div>
+      <div class="tree-viewport" id="viewport">
+        <div class="tree-canvas" id="canvas">
+          <svg id="edges"></svg>
+          <div class="nodes-layer" id="nodes"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 5: RUN COMPARATOR -->
+  <section class="view" id="view-compare">
+    <div class="compare-panel">
+      <div class="compare-pickers">
+        <label>Run A: <select id="cmp-run-a"></select></label>
+        <button class="btn sm" id="btn-cmp-swap">⇄ Swap</button>
+        <label>Run B: <select id="cmp-run-b"></select></label>
+        <button class="btn sm" id="btn-cmp-vs-gold">vs Rank #1 Gold</button>
+        <button class="btn sm" id="btn-cmp-vs-clean">vs Top Clean Run</button>
+      </div>
+      <div id="compare-result"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 6: RUNS TABLE -->
+  <section class="view" id="view-table">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+      <div id="table-summary-stats" style="font-size:12.5px;color:var(--text-soft);font-weight:600;"></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn sm" id="btn-export-filtered-csv">⬇ Export Filtered CSV</button>
+        <button class="btn sm" id="btn-export-filtered-json">⬇ Export Filtered JSON</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <div class="scroll"><table class="data" id="table"></table></div>
+    </div>
+  </section>
+
+  <!-- VIEW 7: REBUILD QUEUE -->
+  <section class="view" id="view-rebuild">
+    <div class="rebuild-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2>🛠️ Incomplete & Rebuildable Runs</h2>
+        <button class="btn sm" id="btn-copy-all-rebuild">Copy All Rebuild Commands</button>
+      </div>
+      <div class="scroll"><table class="data" id="rebuild-table"></table></div>
+    </div>
+  </section>
+
+  <footer id="footer"></footer>
+</div>
+
+<!-- RUN MODAL (Native Dialog) -->
+<dialog class="modal-dialog" id="run-dialog" closedby="any" aria-labelledby="modal-title">
+  <div class="modal-body" id="modal"></div>
+</dialog>
+
+<script id="atlas-data" type="application/json">__PAYLOAD__</script>
+<script id="atlas-svgs-gz" type="text/plain">__SVGS_GZ__</script>
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>

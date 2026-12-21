@@ -887,8 +887,23 @@ class Tier1Scorecard(unittest.TestCase):
                     re.S,
                 )
                 self.assertEqual(len(scripts), 1)
+                js_source = scripts[0]
+                for retired in (
+                    "internal_diversity",
+                    "scaffold_internal_diversity",
+                    "sidechain_internal_diversity",
+                    "novelty_rate",
+                    "prior_echo_rate",
+                    "effective_desired_yield",
+                    "nn_sim_p50",
+                    "near_dup_rate",
+                    "series_score",
+                    "clean_true_hop_butina",
+                    "wetlab_near_hits",
+                ):
+                    self.assertNotIn(retired, js_source)
                 js_path = tmp_dir / "atlas.js"
-                js_path.write_text(scripts[0], encoding="utf-8")
+                js_path.write_text(js_source, encoding="utf-8")
                 proc = subprocess.run(["node", "--check", str(js_path)], capture_output=True, text=True)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
 

@@ -1,10 +1,10 @@
 """Render the collapse-aware experiment tree atlas: ``python -m _david.code.analysis.atlas_v2``.
 
 Reads the scanner's ``collapse_scan.json`` (running the scanner first when it is missing or
-``--rescan`` is given) and renders ``collapse_tree_atlas.html`` from
-``atlas_v2_template.html``: every run a leaf, every configuration axis a reorderable floor,
-and each edge coloured by the collapsed fraction of the branch it carries — the ε=0 branch
-reads red at a glance, which is the whole point of the campaign's current question.
+``--rescan`` is given) and renders ``collapse_tree_atlas.html`` by stitching the modular
+assets under ``atlas_v2_assets/`` (``layout.html``, ``styles.css``, and ``01_*.js``–``07_*.js``)
+into a single self-contained offline HTML document: every run a leaf, every configuration axis a
+reorderable floor, and each edge coloured by the collapsed fraction of the branch it carries.
 
 Every judgement the tree encodes — verdict pills, the (desired, unique) frontier stars, the
 per-family medals — reads the **stop arm** (``final_desired_ratio_at_stop.tsv``), the live
@@ -40,7 +40,15 @@ from _david.code.rl.infra.provenance import atomic_write_text
 logger = logging.getLogger(__name__)
 
 OUTPUT_ROOT = PROJECT_ROOT / "_david" / "output"
-TEMPLATE = Path(__file__).with_name("atlas_v2_template.html")
+ASSETS_DIR = Path(__file__).with_name("atlas_v2_assets")
+
+
+def _load_template() -> str:
+    """Assemble ``layout.html``, ``styles.css``, and ordered ``*.js`` partials into one offline template."""
+    layout = (ASSETS_DIR / "layout.html").read_text(encoding="utf-8")
+    css = (ASSETS_DIR / "styles.css").read_text(encoding="utf-8")
+    js = "".join(path.read_text(encoding="utf-8") for path in sorted(ASSETS_DIR.glob("*.js")))
+    return layout.replace("/*__CSS__*/\n", css, 1).replace("/*__JS__*/\n", js, 1)
 
 #: The tree's floors, configured in default hierarchy.
 LAYERS: tuple[dict[str, str], ...] = (
@@ -632,12 +640,12 @@ def render(payload: dict[str, Any], out: Path) -> None:
     svgs_raw = json.dumps(svgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     svgs_gz_b64 = base64.b64encode(gzip.compress(svgs_raw, compresslevel=6)).decode("ascii")
     html = (
-        TEMPLATE.read_text(encoding="utf-8")
+        _load_template()
         .replace("__PAYLOAD__", serialized, 1)
         .replace("__SVGS_GZ__", svgs_gz_b64, 1)
     )
     atomic_write_text(out, html, encoding="utf-8")
-    logger.info("wrote %s (%.1f MB, %d SVGs)", out, out.stat().st_size / 1e6, len(svgs))
+    logger.info(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB, {len(svgs)} SVGs)")
 
 
 def _scan_is_stale(scan_path: Path, output_root: Path, *, include_archive: bool = False) -> bool:
