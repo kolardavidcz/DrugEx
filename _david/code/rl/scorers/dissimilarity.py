@@ -22,6 +22,8 @@ _SUPPORTED_FP_TYPES = tuple(fp for fp in DISSIM_FPS if fp)
 def _build_generator(fp_type: str) -> Any:
     if fp_type in ("murcko_ecfp4", "gen_murcko_ecfp4"):
         return rdFingerprintGenerator.GetMorganGenerator(radius=2)
+    if fp_type in ("murcko_ecfp6", "gen_murcko_ecfp6"):
+        return rdFingerprintGenerator.GetMorganGenerator(radius=3)
     if fp_type == "rdkfp":
         return rdFingerprintGenerator.GetRDKitFPGenerator()
     raise ValueError(f"unknown dissim fp_type {fp_type!r}; expected one of {_SUPPORTED_FP_TYPES}")
@@ -34,7 +36,7 @@ def _fingerprint_for_mol(mol: Chem.Mol, fp_type: str, generator: Any) -> Any | N
     scaffold = MurckoScaffold.GetScaffoldForMol(mol)
     if scaffold is None or scaffold.GetNumAtoms() == 0:
         return None
-    if fp_type == "gen_murcko_ecfp4":
+    if fp_type.startswith("gen_"):
         scaffold = MurckoScaffold.MakeScaffoldGeneric(scaffold)
     return generator.GetSparseCountFingerprint(scaffold)
 
@@ -42,12 +44,12 @@ def _fingerprint_for_mol(mol: Chem.Mol, fp_type: str, generator: Any) -> Any | N
 class Dissimilarity2DScorer(Scorer):
     """Raw unfolded sparse-count 2D Tanimoto similarity to ``reference_smiles``.
 
-    All three modes (``murcko_ecfp4``, ``gen_murcko_ecfp4``, ``rdkfp``) compute unfolded
-    sparse count Tanimoto similarity to avoid folded path-fingerprint bit collisions and
-    molecular-size bias. Returns raw similarity in ``[0, 1]`` where ``0.0`` is maximally
-    dissimilar and ``1.0`` is identical — or invalid/unparseable, or acyclic under
-    scaffold modes (``murcko_ecfp4``, ``gen_murcko_ecfp4``) which lack a Bemis-Murcko
-    ring scaffold (via :data:`DISSIM_FAILURE_VALUE`). Pair with a flat-top descending
+    All five modes (``murcko_ecfp4``, ``gen_murcko_ecfp4``, ``murcko_ecfp6``,
+    ``gen_murcko_ecfp6``, ``rdkfp``) compute unfolded sparse count Tanimoto similarity to avoid
+    folded path-fingerprint bit collisions and molecular-size bias. Returns raw similarity in
+    ``[0, 1]`` where ``0.0`` is maximally dissimilar and ``1.0`` is identical — or
+    invalid/unparseable, or acyclic under scaffold modes (which lack a Bemis-Murcko ring
+    scaffold, via :data:`DISSIM_FAILURE_VALUE`). Pair with a flat-top descending
     :class:`ClippedScore(lower_x=r_zero, upper_x=r_one)` so true cyclic hops tie at
     ``1.0`` while clones, invalid inputs, and ring-deleted acyclic chains map to ``0.0``.
     """

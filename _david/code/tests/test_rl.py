@@ -1234,7 +1234,7 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
     def test_dissim2d_failure_is_worst_value_not_best(self):
         egcg = Config().reference_smiles
         cyclic_hop = "O=C(c1ccc2[nH]cnc2c1)N1CCOCC1"
-        for fp_type in ("murcko_ecfp4", "gen_murcko_ecfp4", "rdkfp"):
+        for fp_type in ("murcko_ecfp4", "gen_murcko_ecfp4", "murcko_ecfp6", "gen_murcko_ecfp6", "rdkfp"):
             cfg = small(dissim_fp=fp_type)
             r_one, r_zero = cfg.resolved_dissim_bounds()
             scorer = dissimilarity.Dissimilarity2DScorer(
