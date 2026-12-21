@@ -3,6 +3,8 @@
 .*
 !.gitignore
 !.gitattributes
+!.agents/
+!.agents/**
 /build/
 /base_test/
 /drugex/_version.py
