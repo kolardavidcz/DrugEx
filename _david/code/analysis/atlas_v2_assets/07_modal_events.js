@@ -105,17 +105,9 @@ function spacePlot(run) {
   const W = 560, H = 250, m = 34;
   const allX = [...t.stop.x, ...t.prior.x];
   const allY = [...t.stop.y, ...t.prior.y];
-  // Check if reference point is available in thumb or calculate estimate relative to desired cluster
   let refX = null, refY = null;
-  if (t.ref && typeof t.ref.x === 'number') {
+  if (t.ref && typeof t.ref.x === 'number' && typeof t.ref.y === 'number') {
     refX = t.ref.x; refY = t.ref.y;
-  } else if (t.stop.desired && t.stop.desired.length) {
-    // If exact PCA projection wasn't cached, center of top desired policy mass represents EGCG-targeted locus
-    const desIdxs = t.stop.desired.map((d, i) => d ? i : -1).filter(i => i >= 0);
-    if (desIdxs.length) {
-      refX = desIdxs.reduce((acc, i) => acc + t.stop.x[i], 0) / desIdxs.length;
-      refY = desIdxs.reduce((acc, i) => acc + t.stop.y[i], 0) / desIdxs.length;
-    }
   }
   if (refX != null) { allX.push(refX); allY.push(refY); }
 
@@ -315,7 +307,7 @@ function showRunModal(r) {
     ${r.repeats && r.repeats.length ? `<h3>What it collapsed onto (${r.repeats.length} modes)</h3>
       <div class="mols">${r.repeats.map(m => `
         <div class="mol">${MOL_SVG(m)}
-          <div class="meta"><b>${m.count}× per 5000</b> · ROCS ${num(m.rocs)}<br>${esc(m.smiles)}</div>
+          <div class="meta"><b>${m.count}× per ${s.n || r.n_expected || 5000}</b> · ROCS ${num(m.rocs)}<br>${esc(m.smiles)}</div>
         </div>`).join('')}</div>` : ''}
 
     ${r.missing && r.missing.length ? `<h3>Incomplete Arms</h3>
@@ -508,7 +500,42 @@ function setupEvents() {
   };
   bindParamSlice('btn-slice-fdef', 'color_ff', 'fdef');
   bindParamSlice('btn-slice-raw', 'minimize', 'false');
-  bindParamSlice('btn-slice-opt', 'minimize', 'true');
+  const _ensureArchiveAxis = () => {
+    const v5Missing = new Set(['butina_desired', 'butina_all', 'scaffold_butina_desired', 'sed_csk_desired', 'csk_desired', 'butina_unfolded_desired']);
+    if (v5Missing.has(state.mapX)) {
+      state.mapX = 'eff';
+      if ($('map-x-metric')) $('map-x-metric').value = 'eff';
+    }
+  };
+  if ($('btn-slice-opt')) {
+    $('btn-slice-opt').onclick = () => {
+      const next = state.paramFilters.minimize === 'true' ? '' : 'true';
+      setParamFilter('minimize', next);
+      if (next === 'true' && !state.showArchived && DATA.runs.some(r => r.archived)) {
+        state.showArchived = true;
+        state.regimeSlice = 'all';
+        _ensureArchiveAxis();
+      }
+      refreshActiveView();
+    };
+  }
+  if ($('btn-toggle-archived')) {
+    $('btn-toggle-archived').onclick = () => {
+      state.showArchived = !state.showArchived;
+      state.regimeSlice = state.showArchived ? 'all' : 'active';
+      refreshActiveView();
+    };
+  }
+  if ($('slice-regime')) {
+    $('slice-regime').onchange = () => {
+      state.regimeSlice = $('slice-regime').value || 'active';
+      state.showArchived = state.regimeSlice !== 'active';
+      if (state.regimeSlice === 'etkdg_mmff_ref' || state.regimeSlice === 'mmff94s') {
+        _ensureArchiveAxis();
+      }
+      refreshActiveView();
+    };
+  }
   bindParamSlice('btn-slice-k4', 'reference_conformers', '4');
   bindParamSlice('btn-slice-c20', 'max_conformers', '20');
   bindParamSlice('btn-slice-prtd', 'scheme', 'PRTD');
@@ -563,6 +590,8 @@ function setupEvents() {
       state.rocsWeightSlice = '';
       state.onlyPhase2 = false;
       state.dissimSlice = '';
+      state.showArchived = false;
+      state.regimeSlice = 'active';
       state.mapOptGrayDom = false;
       state.highlightGrayLow = false;
       if ($('map-opt-gray-dom')) $('map-opt-gray-dom').checked = false;

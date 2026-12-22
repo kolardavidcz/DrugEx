@@ -144,11 +144,11 @@ def commands_for(
             "_david.code.rl.run",
             "--tag",
             spec["name"],
+            *spec["args"],
             "--set",
             f"output_root={output_root}",
             "--set",
             f"n_jobs={cpus}",
-            *spec["args"],
         ]
     ]
 
@@ -185,7 +185,11 @@ def free_destination(root: Path, name: str) -> Path:
 
 
 def copy_results(
-    output_root: Path, storage_output: Path, submission: Path | None = None
+    output_root: Path,
+    storage_output: Path,
+    submission: Path | None = None,
+    *,
+    existing_destinations: dict[str, Path] | None = None,
 ) -> list[Path]:
     if not output_root.is_dir():
         return []
@@ -196,8 +200,14 @@ def copy_results(
     storage_output.mkdir(parents=True, exist_ok=True)
     copied = []
     for run_dir in directories:
-        destination = free_destination(storage_output, run_dir.name)
-        shutil.copytree(run_dir, destination, symlinks=True)
+        if existing_destinations and run_dir.name in existing_destinations:
+            destination = existing_destinations[run_dir.name]
+            shutil.copytree(run_dir, destination, symlinks=True, dirs_exist_ok=True)
+        else:
+            destination = free_destination(storage_output, run_dir.name)
+            shutil.copytree(run_dir, destination, symlinks=True)
+            if existing_destinations is not None:
+                existing_destinations[run_dir.name] = destination
         copied.append(destination)
     return copied
 
@@ -283,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
     install_signal_handlers()
     status = 1
     submission = None
+    copied_destinations: dict[str, Path] = {}
     try:
         output_root.mkdir(parents=True, exist_ok=True)
         temp_root.mkdir(parents=True, exist_ok=True)
@@ -306,33 +317,10 @@ def main(argv: list[str] | None = None) -> int:
                     failed.append((unit, code))
                     print(f"FAILED ({code}): {' '.join(command)}", file=sys.stderr)
                 status = status or code
-            if status == 0:
-                for post_cmd in post_analysis_commands(
-                    venv_python(storage), output_root, storage_output, spec
-                ):
-                    try:
-                        active = subprocess.Popen(post_cmd, cwd=release_copy, env=env_for_job)
-                        returncode = active.wait()
-                        active = None
-                    except OSError as error:
-                        active = None
-                        print(
-                            f"POST-RUN WARNING ({error}): {' '.join(post_cmd)}",
-                            file=sys.stderr,
-                            flush=True,
-                        )
-                        continue
-                    code = 128 - returncode if returncode < 0 else returncode
-                    if code:
-                        print(
-                            f"POST-RUN WARNING ({code}): {' '.join(post_cmd)}",
-                            file=sys.stderr,
-                            flush=True,
-                        )
         except _SignalExit:
+            for signum in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(signum, signal.SIG_IGN)
             if active is not None and active.poll() is None:
-                for signum in (signal.SIGTERM, signal.SIGINT):
-                    signal.signal(signum, signal.SIG_IGN)
                 with suppress(OSError):
                     active.terminate()
                 try:
@@ -343,6 +331,69 @@ def main(argv: list[str] | None = None) -> int:
                     with suppress(OSError):
                         active.wait()
             raise
+
+        if status == 0:
+            # Persist completed training outputs BEFORE post-analysis so walltime SIGTERM
+            # during figures/diversity can never destroy a finished training run.
+            for destination in copy_results(
+                output_root,
+                storage_output,
+                submission,
+                existing_destinations=copied_destinations,
+            ):
+                print(f"results copied to {destination}", flush=True)
+            post_cmds = post_analysis_commands(
+                venv_python(storage), output_root, storage_output, spec
+            )
+            if post_cmds:
+                post_active: subprocess.Popen | None = None
+                try:
+                    for post_cmd in post_cmds:
+                        try:
+                            post_active = subprocess.Popen(post_cmd, cwd=release_copy, env=env_for_job)
+                            returncode = post_active.wait()
+                            post_active = None
+                        except OSError as error:
+                            post_active = None
+                            print(
+                                f"POST-RUN WARNING ({error}): {' '.join(post_cmd)}",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                            continue
+                        code = 128 - returncode if returncode < 0 else returncode
+                        if code:
+                            print(
+                                f"POST-RUN WARNING ({code}): {' '.join(post_cmd)}",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                except _SignalExit:
+                    for signum in (signal.SIGTERM, signal.SIGINT):
+                        signal.signal(signum, signal.SIG_IGN)
+                    if post_active is not None and post_active.poll() is None:
+                        with suppress(OSError):
+                            post_active.terminate()
+                        try:
+                            post_active.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            with suppress(OSError):
+                                post_active.kill()
+                            with suppress(OSError):
+                                post_active.wait()
+                    print(
+                        "POST-RUN WARNING: signalled during post-analysis; training results already preserved",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                if copied_destinations:
+                    with suppress(OSError, shutil.Error):
+                        copy_results(
+                            output_root,
+                            storage_output,
+                            submission,
+                            existing_destinations=copied_destinations,
+                        )
         if failed:
             print(f"{len(failed)} of {len(commands)} unit(s) failed: {failed}", file=sys.stderr)
     except _SignalExit as error:
@@ -354,12 +405,13 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         for signum in (signal.SIGTERM, signal.SIGINT):
             signal.signal(signum, signal.SIG_IGN)
-        try:
-            for destination in copy_results(output_root, storage_output, submission):
-                print(f"results copied to {destination}")
-        except OSError as error:
-            print(f"result transfer FAILED ({error}); scratch kept at {scratch}", file=sys.stderr)
-            return 1
+        if not copied_destinations:
+            try:
+                for destination in copy_results(output_root, storage_output, submission):
+                    print(f"results copied to {destination}")
+            except (OSError, shutil.Error) as error:
+                print(f"result transfer FAILED ({error}); scratch kept at {scratch}", file=sys.stderr)
+                return 1
         clean_scratch(scratch)
     return status
 

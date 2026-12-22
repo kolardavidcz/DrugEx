@@ -288,20 +288,24 @@ function renderMeeting() {
 
 // ----------------------------------------------------------------------------- HYPERPARAMETER TRENDS (CONTROLLED MATCHED-PAIR)
 const TREND_FACTORS = [
+  { key: 'regime', label: 'Campaign Regime / Era', get: r => String(r.regime || 'active_butina'), order: ['active_butina', 'wave1_greedy', 'etkdg_mmff_ref', 'mmff94s', 'other_archive'] },
   { key: 'n_samples', label: 'Samples / Epoch (n_samples)', get: r => (r.axes || {}).n_samples == null ? '—' : `N=${Number((r.axes || {}).n_samples).toLocaleString()}`, order: ['N=1,000', 'N=2,500', 'N=5,000', 'N=10,000'] },
   { key: 'include_qed', label: 'Objective (QED)', get: r => (r.axes || {}).include_qed ? '+QED' : 'SA+ROCS', order: ['SA+ROCS', '+QED'] },
   { key: 'minimize', label: 'Minimization (MMFF94s)', get: r => (r.axes || {}).minimize ? 'opt' : 'raw', order: ['raw', 'opt'] },
   { key: 'epsilon', label: 'Exploration ε', get: r => (r.axes || {}).epsilon == null ? '—' : String((r.axes || {}).epsilon), order: ['0', '0.02', '0.05', '0.1', '0.15', '0.2'] },
   { key: 'reward', label: 'Reward Scheme', get: r => (r.factors || {}).reward || '—', order: ['WS', 'PRCD', 'PRTD (min)', 'PRTD (mean)', 'PRTD (mutual)', 'HARR'] },
-  { key: 'reference_conformers', label: 'Ref Conformers K', get: r => (r.axes || {}).reference_conformers == null ? '—' : `K=${(r.axes || {}).reference_conformers}`, order: ['K=1', 'K=4', 'K=8', 'K=10', 'K=15', 'K=16'] },
+  { key: 'reference_conformers', label: 'Ref Conformers K', get: r => (r.axes || {}).reference_conformers == null ? '—' : `K=${(r.axes || {}).reference_conformers}`, order: ['K=1', 'K=2', 'K=4', 'K=8', 'K=10', 'K=15', 'K=16'] },
   { key: 'max_conformers', label: 'Conformer Budget C', get: r => (r.axes || {}).max_conformers == null ? '—' : `C=${(r.axes || {}).max_conformers}`, order: ['C=5', 'C=10', 'C=20', 'C=30', 'C=40'] },
   { key: 'color_ff', label: 'Colour Force Field', get: r => String((r.axes || {}).color_ff || 'default'), order: ['default', 'fdef', 'oe_mills_dean'] },
-  { key: 'alignment_shape_weight', label: 'Align Shape Weight w', get: r => String((r.axes || {}).alignment_shape_weight ?? 0.5), order: ['0.1', '0.2', '0.3', '0.4', '0.5'] },
+  { key: 'alignment_shape_weight', label: 'Align Shape Weight w', get: r => String((r.axes || {}).alignment_shape_weight ?? 0.5), order: ['0.1', '0.2', '0.3', '0.4', '0.5', '0.7', '0.8'] },
   { key: 'cs_ratio', label: 'ROCS C:S Weight Ratio', get: r => {
       const cw = (r.axes || {}).rocs_color_weight ?? 1, sw = (r.axes || {}).rocs_shape_weight ?? 1;
       return `${Number(cw)}:${Number(sw)}`;
-    }, order: ['1:1', '1.2:0.8', '1.4:0.6'] },
+    }, order: ['0.8:1.2', '1:1', '1.2:0.8', '1.4:0.6'] },
   { key: 'rocs_color_alpha', label: 'ROCS Colour Tversky α', get: r => String(Number((r.axes || {}).rocs_color_alpha ?? 1)), order: ['0.2', '0.3', '0.5', '0.7', '1'] },
+  { key: 'rocs_color_beta', label: 'ROCS Colour Tversky β', get: r => String(Number((r.axes || {}).rocs_color_beta ?? 1)), order: ['0.5', '0.7', '0.8', '1'] },
+  { key: 'rocs_shape_alpha', label: 'ROCS Shape Tversky α', get: r => String(Number((r.axes || {}).rocs_shape_alpha ?? 1)), order: ['0.2', '0.3', '0.5', '0.7', '1'] },
+  { key: 'rocs_shape_beta', label: 'ROCS Shape Tversky β', get: r => String(Number((r.axes || {}).rocs_shape_beta ?? 1)), order: ['0.5', '0.7', '0.8', '1'] },
   { key: 'dissim', label: '2D Dissim · β', get: r => (r.factors || {}).dissim || 'off', order: ['off'] },
 ];
 
@@ -387,15 +391,20 @@ function renderTrends() {
     const bestLv = rankedLevels.length ? rankedLevels[0][0] : null;
     const worstLv = rankedLevels.length > 1 ? rankedLevels[rankedLevels.length - 1][0] : null;
 
-    // Pairwise delta across matched strata containing both worstLv and bestLv (or adjacent endpoints)
+    // Pairwise delta across matched strata (ordered worst -> best by global rankedLevels)
+    const rankOrder = rankedLevels.map(([lv]) => lv);
     const deltas = [];
     let wins = 0;
     const pairs = [];
     strata.forEach(st => {
-      const lvsPresent = allLevels.filter(lv => st.levelStats.has(lv));
-      if (lvsPresent.length < 2) return;
-      const aLv = (worstLv && st.levelStats.has(worstLv) && bestLv && st.levelStats.has(bestLv)) ? worstLv : lvsPresent[0];
-      const bLv = (worstLv && st.levelStats.has(worstLv) && bestLv && st.levelStats.has(bestLv)) ? bestLv : lvsPresent[lvsPresent.length - 1];
+      const rankedPresent = rankOrder.filter(lv => st.levelStats.has(lv));
+      if (rankedPresent.length < 2) return;
+      const aLv = (worstLv && st.levelStats.has(worstLv) && bestLv && st.levelStats.has(bestLv))
+        ? worstLv
+        : rankedPresent[rankedPresent.length - 1];
+      const bLv = (worstLv && st.levelStats.has(worstLv) && bestLv && st.levelStats.has(bestLv))
+        ? bestLv
+        : rankedPresent[0];
       if (aLv === bLv) return;
       const sa = st.levelStats.get(aLv), sb = st.levelStats.get(bLv);
       const d = sb.med - sa.med;

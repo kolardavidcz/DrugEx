@@ -142,7 +142,7 @@ const MAP_FIELDS = {
   eff: {
     group: 'Chemical Diversity (Taylor-Butina)', label: 'Effective Scaffolds (log scale)', short: 'eff.scaf',
     get: r => STOPDIV(r).effective_scaffolds, priorGet: r => PRIORDIV(r).effective_scaffolds,
-    log: true, dir: 'max', prec: 0, hideInDropdown: true,
+    log: true, dir: 'max', prec: 0,
   },
   entropy: {
     group: 'Chemical Diversity (Taylor-Butina)', label: 'Scaffold Entropy Ratio', short: 'scaf entropy',
@@ -891,7 +891,13 @@ function drawScatter() {
         }
       } else {
         const pairKey = state.mapPairBy;
-        const allAxes = ['scheme', 'epsilon', 'minimize', 'reference_conformers', 'max_conformers', 'include_qed', 'color_ff', 'alignment_shape_weight'];
+        const allAxes = [
+          'scheme', 'prtd_distance_metric', 'epsilon', 'n_samples', 'minimize',
+          'reference_conformers', 'max_conformers', 'include_qed', 'color_ff',
+          'alignment_shape_weight', 'rocs_shape_weight', 'rocs_color_weight',
+          'rocs_shape_alpha', 'rocs_shape_beta', 'rocs_color_alpha', 'rocs_color_beta',
+          'dissim_fp', 'beta',
+        ];
         const fixedAxes = allAxes.filter(a => a !== pairKey);
         const order = PARAM_ORDERS[pairKey] || [];
         const groups = new Map();
@@ -1046,6 +1052,9 @@ function drawScatter() {
   }
   if (droppedCount > 0) {
     banner += `<span style="color:var(--v-concentrated);"><b>${droppedCount}</b> hidden (missing ${esc(specX.short)} or ${esc(specY.short)})</span>`;
+    if (state.showArchived && state.mapX !== 'eff') {
+      banner += `<button type="button" class="btn sm" id="btn-map-use-effscaf" style="margin-left:4px;">Plot all via Effective Scaffolds</button>`;
+    }
   }
   if (state.mapPairBy !== 'none') {
     const mx = _median(pairDx), my = _median(pairDy);
@@ -1053,6 +1062,13 @@ function drawScatter() {
     banner += `<span>Matched arrows (<b>${pairArrowCount}</b>): median ΔX=<b>${fmtD(mx, specX)}</b>, ΔY=<b>${fmtD(my, specY)}</b></span>`;
   }
   $('map-summary-banner').innerHTML = banner;
+  if ($('btn-map-use-effscaf')) {
+    $('btn-map-use-effscaf').onclick = () => {
+      state.mapX = 'eff';
+      if ($('map-x-metric')) $('map-x-metric').value = 'eff';
+      drawScatter();
+    };
+  }
 
   // Legend
   let legendHtml = '';

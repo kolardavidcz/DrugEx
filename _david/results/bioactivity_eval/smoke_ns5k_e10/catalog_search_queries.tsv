@@ -1,0 +1,5 @@
+canonical_smiles	inchikey	murcko_scaffold	solves_thq_liabilities	multi_template_top2	egcg_rocs	thq_triad_rocs	non_thq_rocs	pharm3d_score	field_total	esol_logs	cns_mpo	mw	clogp	tpsa	qed	sa_raw
+O=C1C=C(C(=O)NC2Cc3ccccc3OC2c2ccc(Cl)cc2)C=N1	HFJVLELRGKDJGE-UHFFFAOYSA-N	O=C1C=C(C(=O)NC2Cc3ccccc3OC2c2ccccc2)C=N1	1	0.8477	0.9065	0.7888	0.6689	0.9489	0.1191	-4.172	5.246	366.8	3.038	67.76	0.9074	3.5028
+Cn1cc(C(=O)NC2Cc3ccccc3OC2c2ccc3c(c2)OCO3)[nH]c1=O	BHTLUNBIIUGANN-UHFFFAOYSA-N	O=C(NC1Cc2ccccc2OC1c1ccc2c(c1)OCO2)c1c[nH]c(=O)[nH]1	1	0.8079	0.9151	0.7007	0.6339	0.9264	0.1169	-3.723	5.109	393.4	1.917	94.58	0.709	3.555
+CCC(=O)OC1C(=O)c2ccc(F)cc2OC1c1ccc(O)c(OC)c1	BCERFEJEGRTUBL-UHFFFAOYSA-N	O=C1CC(c2ccccc2)Oc2ccccc21	1	0.7991	0.8029	0.7952	0.7579	0.8748	-0.021	-4.154	5.153	360.34	3.178	82.06	0.8436	3.2826
+O=C(OC1Cc2ccc(O)cc2OC1c1ccccc1)C1CCNCC1	BLZASYLYAIWVSE-UHFFFAOYSA-N	O=C(OC1Cc2ccccc2OC1c1ccccc1)C1CCNCC1	1	0.7538	0.8419	0.6658	0.6217	0.8728	-0.0317	-4.052	4.41	353.42	2.98	67.79	0.8306	3.2119

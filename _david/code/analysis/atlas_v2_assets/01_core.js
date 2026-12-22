@@ -137,7 +137,7 @@ function _rocsWeightsTag(r) {
 
 function _hasDissim(r) {
   const fp = (r.axes || {}).dissim_fp;
-  return !!(fp && fp !== 'off' && fp !== 'None');
+  return !!(fp && fp !== 'off' && fp !== 'None' && fp !== 'none');
 }
 
 function _isPhase2Run(r) {
@@ -147,6 +147,10 @@ function _isPhase2Run(r) {
 function _dissimHaloColor(r) {
   const fp = (r.axes || {}).dissim_fp;
   if (fp === 'murcko_ecfp4') return '#0d9488';
+  if (fp === 'gen_murcko_ecfp4') return '#0284c7';
+  if (fp === 'murcko_ecfp6') return '#059669';
+  if (fp === 'gen_murcko_ecfp6') return '#2563eb';
+  if (fp === 'gen_murcko_mcs') return '#d97706';
   if (fp === 'rdkfp') return '#7c3aed';
   return '#f59e0b';
 }
@@ -191,6 +195,7 @@ function getOneHopNeighbors(run) {
   const out = [];
   for (const r2 of DATA.runs) {
     if (r2.run_id === run.run_id || r2.family_key !== run.family_key) continue;
+    if ((r2.regime || 'active_butina') !== (run.regime || 'active_butina')) continue;
     if (r2.verdict === 'pilot' || r2.verdict === 'incomplete') continue;
     const diffs = _axesDiff(ax, r2.axes);
     if (diffs.length === 1) {
@@ -268,6 +273,7 @@ function computeRunInsights() {
     let bestImp = null;
     for (const r2 of active) {
       if (r2.run_id === r.run_id || r2.family_key !== r.family_key || r2.verdict === 'collapsed') continue;
+      if ((r2.regime || 'active_butina') !== (r.regime || 'active_butina')) continue;
       const s2 = crit.get(r2);
       if (s2 == null || Number.isNaN(s2) || s2 <= score + 1e-9) continue;
       const diffs = _axesDiff(r.axes, r2.axes);
@@ -320,6 +326,8 @@ const state = {
   rocsWeightSlice: '',
   onlyPhase2: false,
   dissimSlice: '',
+  showArchived: false,
+  regimeSlice: 'active',
   paramFilters: {},
   tableKey: 'butina_desired', tableDesc: true,
   // 2D / 3D Explorer state (defaults to 2D #Butina Desired × ROCS Median; 3D Cube optional)
@@ -352,7 +360,16 @@ const state = {
   modalScafMode: 'rocs',
 };
 
+function passesRegimeFilter(r) {
+  if (!state.showArchived && r.archived) return false;
+  const reg = state.regimeSlice || (state.showArchived ? 'all' : 'active');
+  if (reg === 'active') return !r.archived;
+  if (reg !== 'all') return (r.regime || 'active_butina') === reg;
+  return true;
+}
+
 function passesGlobalFilters(r, { ignoreFamily = false, ignoreVerdict = false } = {}) {
+  if (!passesRegimeFilter(r)) return false;
   if (!ignoreVerdict && !state.verdictsOn.has(r.verdict)) return false;
   if (!ignoreFamily && state.globalFamily !== 'both' && r.family_key !== state.globalFamily) return false;
   if (state.anchorNeighborhoodOnly && r.baselineDist > 1) return false;
@@ -368,11 +385,10 @@ function passesGlobalFilters(r, { ignoreFamily = false, ignoreVerdict = false } 
   if (rws === 'ca:0.2' && Number((r.axes || {}).rocs_color_alpha ?? 1) !== 0.2) return false;
   const ds = state.dissimSlice || (state.onlyPhase2 ? 'phase2' : '');
   if (ds === 'any_dissim' && !_hasDissim(r)) return false;
-  if (ds === 'murcko_ecfp4' && (r.axes || {}).dissim_fp !== 'murcko_ecfp4') return false;
-  if (ds === 'rdkfp' && (r.axes || {}).dissim_fp !== 'rdkfp') return false;
   if (ds === 'off' && _isPhase2Run(r)) return false;
   if (ds === 'phase2' && !_isPhase2Run(r)) return false;
   if (ds === 'beta20' && !(Number((r.axes || {}).beta || 0) > 0)) return false;
+  if (ds && !['any_dissim', 'off', 'phase2', 'beta20'].includes(ds) && (r.axes || {}).dissim_fp !== ds) return false;
   for (const [k, v] of Object.entries(state.paramFilters)) {
     if (!v) continue;
     if (ignoreFamily && k === 'include_qed') continue;
@@ -392,6 +408,19 @@ function syncSliceButtons() {
     && state.verdictsOn.has('collapsed') && state.verdictsOn.has('unlearned')
     && !state.verdictsOn.has('pilot') && !state.verdictsOn.has('incomplete');
   tog('btn-slice-cleanconc', isFullJudged);
+  const nArch = DATA.runs.filter(r => r.archived).length;
+  const archBtn = $('btn-toggle-archived');
+  const regEl = $('slice-regime');
+  if (archBtn) {
+    archBtn.style.display = nArch > 0 ? '' : 'none';
+    archBtn.classList.toggle('active', !!state.showArchived);
+    archBtn.textContent = state.showArchived ? `📦 Archived ON (${nArch})` : `📦 + Archived (${nArch})`;
+  }
+  if (regEl) {
+    regEl.style.display = nArch > 0 ? '' : 'none';
+    regEl.value = state.regimeSlice || (state.showArchived ? 'all' : 'active');
+    regEl.classList.toggle('active', state.regimeSlice !== 'active');
+  }
   tog('btn-slice-fdef', state.paramFilters.color_ff === 'fdef');
   tog('btn-slice-raw', state.paramFilters.minimize === 'false');
   tog('btn-slice-opt', state.paramFilters.minimize === 'true');
@@ -417,8 +446,21 @@ function syncSliceButtons() {
   });
 }
 
+function updateHeaderCounts() {
+  const pool = DATA.runs.filter(r => passesRegimeFilter(r));
+  const nQed = pool.filter(r => r.family_key === 'qed').length;
+  const nRocs = pool.filter(r => r.family_key === 'rocs').length;
+  document.querySelectorAll('#global-family-seg .seg-btn').forEach(b => {
+    if (b.dataset.gfam === 'qed') b.textContent = `+QED (${nQed})`;
+    else if (b.dataset.gfam === 'rocs') b.textContent = `SA+ROCS (${nRocs})`;
+    else if (b.dataset.gfam === 'both') b.textContent = `All (${pool.length})`;
+  });
+  renderKPIs(pool);
+}
+
 function refreshActiveView() {
   syncSliceButtons();
+  updateHeaderCounts();
   computeDynamicRanks();
   if (state.view === 'view-meeting') renderMeeting();
   if (state.view === 'view-models') renderModelsView();
@@ -495,16 +537,9 @@ function collapseTreeToDepth(targetDepth) {
 }
 
 function init() {
-  const nQed = DATA.runs.filter(r => r.family_key === 'qed').length;
-  const nRocs = DATA.runs.filter(r => r.family_key === 'rocs').length;
-  document.querySelectorAll('#global-family-seg .seg-btn').forEach(b => {
-    if (b.dataset.gfam === 'qed') b.textContent = `+QED (${nQed})`;
-    else if (b.dataset.gfam === 'rocs') b.textContent = `SA+ROCS (${nRocs})`;
-    else if (b.dataset.gfam === 'both') b.textContent = `All (${DATA.runs.length})`;
-  });
   computeDynamicRanks();
   computeRunInsights();
-  renderKPIs();
+  updateHeaderCounts();
   renderFloorControls();
   renderVerdictFilter();
   renderGlobalFilters();
@@ -576,14 +611,16 @@ function setupNavigation() {
 }
 
 // ----------------------------------------------------------------------------- KPIs & Header
-function renderKPIs() {
-  const t = DATA.totals || {};
-  const ce = DATA.cross_eval_summary || {};
+function renderKPIs(pool) {
+  const runs = pool || DATA.runs.filter(r => passesRegimeFilter(r));
+  const nClean = runs.filter(r => r.verdict === 'clean').length;
+  const n3d = runs.filter(r => COMMON3D(r).common_rocs_mean != null).length;
+  const nFrontier = runs.filter(r => r.frontier).length;
   const pills = [
-    [`${t.runs ?? 0}`, 'runs', ''],
-    [`${t.clean ?? 0}`, 'clean', 'green'],
-    [`${ce.n_runs ?? 0}`, '3D-scored', 'indigo'],
-    [`${t.frontier ?? 0}`, 'Pareto ★', 'amber'],
+    [`${runs.length}`, state.showArchived ? 'runs (incl. arch)' : 'active runs', ''],
+    [`${nClean}`, 'clean', 'green'],
+    [`${n3d}`, '3D-scored', 'indigo'],
+    [`${nFrontier}`, 'Pareto ★', 'amber'],
   ];
   $('kpis').innerHTML = pills.map(([val, label, cls]) =>
     `<span class="kpi-pill"><b class="${cls}">${val}</b> ${label}</span>`

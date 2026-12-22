@@ -310,23 +310,38 @@ class Rocs(unittest.TestCase):
                 "CC(C)O",
             )
             mols = [Chem.MolFromSmiles(s) for s in smis] + [None]
+            # Compare against read-only upstream RDKitROCSScorer under color_ff="default"
+            # (upstream fdef still passes explicit-H conformers into BaseFeatures.fdef).
+            cfg_def = replace(cfg, color_ff="default")
             native = RDKitROCSScorer(
-                conformer_generator=conformers.ETKDGConformerGenerator(cfg),
+                conformer_generator=conformers.ETKDGConformerGenerator(cfg_def),
                 references=str(path),
                 score_type="TanimotoCombo",
-                color_ff=cfg.color_ff,
+                color_ff=cfg_def.color_ff,
                 n_jobs=1,
                 show_progress=False,
             )
-            ours = self._scorer(cfg, path)
-            ours_par = self._scorer(replace(cfg, n_jobs=2), path)
+            ours = self._scorer(cfg_def, path)
+            ours_par = self._scorer(replace(cfg_def, n_jobs=2), path)
+            ours_fdef = self._scorer(cfg, path)
+            ours_fdef_par = self._scorer(replace(cfg, n_jobs=2), path)
             try:
                 expected = native.getScores(mols)
-                np.testing.assert_allclose(ours.getScores(mols), expected, atol=0)
-                np.testing.assert_allclose(ours_par.getScores(mols), expected, atol=0)
+                got_ser = ours.getScores(mols)
+                got_par = ours_par.getScores(mols)
+                np.testing.assert_allclose(got_par, got_ser, atol=0)
+                # Under RDKit >=2026.09, AlignShapes(normalize=False) explores all 4 SO(3) flips
+                # whereas read-only upstream RDKitROCSScorer (AlignMol) collapses 2 of 4 flips.
+                self.assertTrue(np.all(got_ser >= expected - 1e-6))
+                np.testing.assert_allclose(got_ser, expected, atol=1e-3)
                 self.assertEqual(ours.getKey(), native.getKey())
+                # Fixed H-suppressed fdef keeps bit-exact serial == parallel parity.
+                np.testing.assert_allclose(
+                    ours_fdef_par.getScores(mols), ours_fdef.getScores(mols), atol=0
+                )
             finally:
                 ours_par.close()
+                ours_fdef_par.close()
 
     def test_internal_chunking_deduplicates_across_chunks_and_preserves_components(self):
         smiles = ["CCO", "CCN", "CCC", "CCO", "c1ccccc1", "CCO"]
@@ -575,17 +590,21 @@ class Rocs(unittest.TestCase):
                         self.assertEqual(par_stereo[idx], sdf_stereo.get(idx, ""))
 
                     if not equalize:
+                        cfg_def = replace(cfg_ser, color_ff="default")
                         native = RDKitROCSScorer(
-                            conformer_generator=conformers.ETKDGConformerGenerator(cfg_ser),
+                            conformer_generator=conformers.ETKDGConformerGenerator(cfg_def),
                             references=str(path),
                             score_type="TanimotoCombo",
-                            color_ff=cfg_ser.color_ff,
+                            color_ff="default",
                             n_jobs=1,
                             show_progress=False,
                         )
+                        ours_def = self._scorer(cfg_def, path)
                         expected = native.getScores(batch)
-                        np.testing.assert_allclose(ser_scores, expected, atol=0)
-                        np.testing.assert_allclose(par_scores, expected, atol=0)
+                        got_def = ours_def.getScores(batch)
+                        self.assertTrue(np.all(got_def >= expected - 1e-6))
+                        np.testing.assert_allclose(got_def, expected, atol=1e-3)
+                        np.testing.assert_allclose(par_scores, ser_scores, atol=0)
                 finally:
                     fused_par.close()
 
@@ -759,7 +778,7 @@ class PriorCacheTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             objectives.reward_scheme("PRTD", prtd_distance_metric="bogus")
-        self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 2)
+        self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 3)
         base_key = prior_cache.prior_cache_key(base)
         self.assertIsNotNone(base_key)
         self.assertTrue(str(base_key).startswith("etkdg_"))
@@ -1508,6 +1527,167 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
             self.assertEqual(st_par, st_ser)
             self.assertIn("@", st_ser[1])  # 1-chiral-center molecule gets explicit 3D stereochemistry
             self.assertIn("@", st_ser[2])  # 2-chiral-center molecule gets explicit 3D stereochemistry
+
+
+class TestPreFreezeAuditInvariants(unittest.TestCase):
+    """High-signal regressions for SO(3) AlignShapes, no_grad sampling, schemas, and PBS workers."""
+
+    def test_align_shapes_so3_rigid_rotation_invariance(self):
+        from rdkit.Chem import rdMolTransforms
+
+        egcg = Chem.AddHs(Chem.MolFromSmiles(EGCG))
+        qry = Chem.AddHs(Chem.MolFromSmiles("CC(C)c1ccc(C2CNc3cc(F)c(F)cc3N2)cc1"))
+        p = AllChem.ETKDGv3()
+        p.randomSeed = 42
+        AllChem.EmbedMolecule(egcg, p)
+        AllChem.EmbedMolecule(qry, p)
+
+        s_self, c_self, _, _ = rocs.pair_scores(egcg, egcg, opt_param=0.5, color_ff="fdef")
+        self.assertAlmostEqual(s_self, 1.0, places=5)
+        self.assertAlmostEqual(c_self, 1.0, places=5)
+
+        rng = np.random.default_rng(7)
+        combos: list[float] = []
+        for _ in range(6):
+            u, _, vh = np.linalg.svd(rng.normal(size=(3, 3)))
+            rot = u @ vh
+            if np.linalg.det(rot) < 0:
+                rot[:, 0] *= -1
+            mat = np.eye(4, dtype=float)
+            mat[:3, :3] = rot
+            mat[:3, 3] = rng.uniform(-30.0, 30.0, size=3)
+            rotated = Chem.Mol(qry)
+            rdMolTransforms.TransformConformer(rotated.GetConformer(0), mat)
+            sh, co, _, _ = rocs.pair_scores(rotated, egcg, opt_param=0.5, color_ff="fdef")
+            combos.append(sh + co)
+        self.assertLess(max(combos) - min(combos), 1e-5)
+
+    def test_sample_runs_under_torch_no_grad(self):
+        observed_grad_flags: list[bool] = []
+
+        class _StubModel:
+            def sample(self, k: int) -> list[str]:
+                observed_grad_flags.append(torch.is_grad_enabled())
+                return ["CCO"] * k
+
+        out = runner.sample(_StubModel(), 5, batch=2)  # type: ignore[arg-type]
+        self.assertEqual(len(out), 5)
+        self.assertTrue(observed_grad_flags)
+        self.assertTrue(all(flag is False for flag in observed_grad_flags))
+
+    def test_final_arm_diagnostics_survives_hypervalent_scaffold(self):
+        df = pd.DataFrame(
+            {
+                "SMILES": [
+                    "c1ccc(P(c2ccccc2)(c2ccccc2)(c2ccccc2)c2ccccc2)cc1",
+                    "Oc1ccccc1",
+                ],
+                "Valid": [1, 1],
+                "Desired": [1, 1],
+                "RDKit_Aggregate_4refs_TanimotoCombo_fdef": [0.6, 0.5],
+            }
+        )
+        diag = butina.final_arm_diagnostics(df)
+        self.assertEqual(diag["n_unique_valid"], 2)
+        self.assertEqual(diag["n_unique_desired"], 2)
+
+    def test_train_batch_logger_locks_stereo_schema_across_empty_epochs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            stub_env = types.SimpleNamespace(getScorerKeys=lambda: ["ROCS", "SA"])
+            stub_exp = types.SimpleNamespace(env=stub_env)
+            logger_obj = runner._TrainBatchLogger(stub_exp, run_dir)
+
+            scores_1 = pd.DataFrame({"Valid": [1], "Desired": [1], "ROCS": [0.5], "SA": [0.8]})
+            logger_obj._epoch = 1
+            logger_obj._append_batch(
+                ["CC(O)c1ccccc1"],
+                scores_1,
+                np.array([[0.75]]),
+                {"ShapeTanimoto": [0.6]},
+                {"BestStereoSMILES": ["C[C@H](O)c1ccccc1"]},
+            )
+            logger_obj._epoch = 2
+            logger_obj._append_batch(
+                ["CCO"],
+                scores_1,
+                np.array([[0.25]]),
+                {"ShapeTanimoto": [0.0]},
+                {"BestStereoSMILES": [""]},
+            )
+            loaded = pd.read_csv(run_dir / "rl_train_smiles.tsv", sep="\t", keep_default_na=False)
+            self.assertEqual(len(loaded), 2)
+            self.assertIn("BestStereoSMILES", loaded.columns)
+            self.assertEqual(loaded["BestStereoSMILES"].tolist(), ["C[C@H](O)c1ccccc1", ""])
+            np.testing.assert_allclose(loaded["Reward"].astype(float).to_numpy(), [0.75, 0.25])
+
+    def test_prepare_environment_survives_prior_cache_publish_oserror(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            cfg = small(n_prior=2, n_jobs=1)
+            ref_mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+            AllChem.EmbedMolecule(ref_mol, AllChem.ETKDGv3())
+            fake_scores = pd.DataFrame(
+                {
+                    "Valid": [1.0, 1.0],
+                    "RDKit_Supermol_TanimotoCombo_fdef": [0.4, 0.5],
+                    "SA": [0.8, 0.9],
+                    "QED": [0.5, 0.6],
+                }
+            )
+            with (
+                patch.object(runner, "is_prior_cache_enabled", return_value=True),
+                patch.object(runner, "load_prior_bundle", return_value=None),
+                patch.object(runner, "build_reference", return_value=[ref_mol]),
+                patch.object(runner, "calibrate_thresholds", return_value=([0.45, 0.5, 0.5], fake_scores)),
+                patch.object(runner, "save_prior_bundle", side_effect=OSError("simulated NFS race")),
+            ):
+                *_, status = runner._prepare_environment(
+                    cfg, run_dir, ["CCO", "CCN"], ParetoCrowdingDistance()
+                )
+            self.assertEqual(status, "publish_failed")
+
+    def test_build_scorers_resolves_auto_n_jobs_from_pbs_env(self):
+        ref_mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+        AllChem.EmbedMolecule(ref_mol, AllChem.ETKDGv3())
+        with patch.dict(os.environ, {"PBS_NUM_PPN": "2", "DRUGEX_SCORE_NJOBS": ""}, clear=False):
+            sc = objectives.build_scorers(small(n_jobs=-1), [ref_mol])[0]
+            self.assertEqual(sc.n_jobs, 2)
+
+    def test_fdef_is_explicit_h_invariant_and_eliminates_spurious_hydrophobes(self):
+        p = AllChem.ETKDGv3()
+        p.randomSeed = 42
+
+        egcg_h = Chem.AddHs(Chem.MolFromSmiles(EGCG))
+        AllChem.EmbedMolecule(egcg_h, p)
+        egcg_noh = Chem.RemoveHs(egcg_h)
+
+        # Verify H-suppressed BaseFeatures.fdef counts on EGCG (+H) and cyclohexane (+H).
+        egcg_annot = rocs._normalize_color_props_fixed(Chem.Mol(egcg_h), True, False, "fdef")
+        lines = [ln for ln in egcg_annot.GetProp("PUBCHEM_PHARMACOPHORE_FEATURES").splitlines()[1:] if ln]
+        self.assertEqual(len(lines), 25)
+        self.assertEqual(sum(1 for ln in lines if ln.endswith(" hydrophobe")), 3)
+
+        cyc_h = Chem.AddHs(Chem.MolFromSmiles("C1CCCCC1"))
+        cyc_annot = rocs._normalize_color_props_fixed(Chem.Mol(cyc_h), True, False, "fdef")
+        self.assertEqual(cyc_annot.GetProp("PUBCHEM_PHARMACOPHORE_FEATURES"), "0\n")
+
+        # Cross-alignment of +H vs noH EGCG must be exact (1.0, 1.0).
+        sh, co, sh_t, co_t = rocs.pair_scores(egcg_h, egcg_noh, opt_param=0.5, color_ff="fdef")
+        self.assertAlmostEqual(sh, 1.0, places=5)
+        self.assertAlmostEqual(co, 1.0, places=5)
+        self.assertAlmostEqual(sh_t, 1.0, places=5)
+        self.assertAlmostEqual(co_t, 1.0, places=5)
+
+        # Interleaved explicit H (atom 0 is H) must also map 1-based indices cleanly.
+        inter = Chem.MolFromSmiles("[H]c1ccccc1O", sanitize=False)
+        Chem.SanitizeMol(inter)
+        inter_h = Chem.AddHs(inter)
+        AllChem.EmbedMolecule(inter_h, p)
+        inter_noh = Chem.RemoveHs(inter_h)
+        sh2, co2, _, _ = rocs.pair_scores(inter_h, inter_noh, opt_param=0.5, color_ff="fdef")
+        self.assertAlmostEqual(sh2, 1.0, places=5)
+        self.assertAlmostEqual(co2, 1.0, places=5)
 
 
 if __name__ == "__main__":

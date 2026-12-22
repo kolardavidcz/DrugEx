@@ -35,13 +35,13 @@ from drugex.training.scorers.parallel import (
 )
 from drugex.training.scorers.rocs_rdkit import (
     _AXIS_SIGN_FLIPS,
+    _COLOR_FACTORY,
+    _FAMILY_TO_COLOR,
     RDKitROCSScorer,
     _annotate_color_features,
     _canonicalize_conformer_inplace,
     _flip_conformer,
     _normalize_color_props,
-    _prepare_query_mol,
-    _prepare_ref_mol,
     _self_overlaps,
     _tversky_from_tanimoto,
 )
@@ -89,12 +89,109 @@ def lookup_by_smiles(mapping: Mapping[str, _T], value: Any) -> _T | None:
     return found
 
 
+_HAS_ALIGN_SHAPES_NO_NORM = hasattr(rdShapeAlign, "AlignShapes") and hasattr(
+    rdShapeAlign.ShapeInputOptions(), "normalize"
+)
+
+
+def _shape_input_options(use_colors: bool) -> Any:
+    """Build ``ShapeInputOptions`` with ``normalize=False`` so manual SO(3) flips stay intact."""
+    opts = rdShapeAlign.ShapeInputOptions()
+    opts.useColors = use_colors
+    if hasattr(opts, "normalize"):
+        opts.normalize = False
+    return opts
+
+
+def _normalize_color_props_fixed(
+    mol: Chem.Mol, use_colors: bool, inject_color: bool, color_ff: str
+) -> Chem.Mol:
+    """Annotate ``PUBCHEM_PHARMACOPHORE_FEATURES`` with H-suppressed ``BaseFeatures.fdef``.
+
+    RDKit's BSD-3 ``BaseFeatures.fdef`` defines ``Hydrophobe`` via ``[D3,D4]`` (explicit bond
+    degree), assuming an H-suppressed graph. Evaluating it on H-retained conformers injects
+    spurious hydrophobes on every aromatic ``cH`` and aliphatic ``CH2``/``CH3``. Perceiving on
+    ``Chem.RemoveHs`` and mapping original 1-based heavy-atom indices back onto ``mol`` fixes
+    the bug cleanly without modifying upstream ``drugex/``.
+    """
+    if mol is None:
+        return mol
+    if use_colors and (inject_color or color_ff != "default") and color_ff != "oe_mills_dean":
+        if _COLOR_FACTORY is None:
+            if mol.HasProp("PUBCHEM_PHARMACOPHORE_FEATURES"):
+                mol.ClearProp("PUBCHEM_PHARMACOPHORE_FEATURES")
+            return mol
+        tagged = Chem.Mol(mol)
+        for atom in tagged.GetAtoms():
+            atom.SetIntProp("_orig_idx", atom.GetIdx())
+        heavy = Chem.RemoveHs(tagged)
+        lines: list[str] = []
+        for feat in _COLOR_FACTORY.GetFeaturesForMol(heavy):
+            color = _FAMILY_TO_COLOR.get(feat.GetFamily())
+            if color is None:
+                continue
+            ids = [
+                str(heavy.GetAtomWithIdx(i).GetIntProp("_orig_idx") + 1)
+                for i in feat.GetAtomIds()
+            ]
+            lines.append(f"{len(ids)} " + " ".join(ids) + f" {color}")
+        mol.SetProp(
+            "PUBCHEM_PHARMACOPHORE_FEATURES",
+            f"{len(lines)}\n" + ("\n".join(lines) + "\n" if lines else ""),
+        )
+        return mol
+    return _normalize_color_props(mol, use_colors, inject_color, color_ff)
+
+
+def _prepare_query_mol_fixed(
+    query_mol: Chem.Mol,
+    use_colors: bool,
+    inject_color: bool,
+    color_ff: str,
+    use_tversky: bool,
+) -> list[tuple[int, list[Chem.Mol], float, float]]:
+    """Pre-build canonicalized flipped probe copies and optional self-overlaps with fixed ``fdef``."""
+    if query_mol is None or query_mol.GetNumConformers() == 0:
+        return []
+    query_work = Chem.Mol(query_mol)
+    _normalize_color_props_fixed(query_work, use_colors, inject_color, color_ff)
+    opts = _shape_input_options(use_colors) if use_tversky else None
+    prepared: list[tuple[int, list[Chem.Mol], float, float]] = []
+    for qc in query_work.GetConformers():
+        qc_id = qc.GetId()
+        probe_canon = Chem.Mol(query_work)
+        _canonicalize_conformer_inplace(probe_canon, qc_id)
+        sov_q, sof_q = _self_overlaps(query_work, qc_id, opts) if use_tversky else (0.0, 0.0)
+        flipped = [_flip_conformer(probe_canon, qc_id, signs) for signs in _AXIS_SIGN_FLIPS]
+        prepared.append((qc_id, flipped, sov_q, sof_q))
+    return prepared
+
+
+def _prepare_ref_mol_no_norm(
+    ref_mol: Chem.Mol, use_colors: bool, inject_color: bool, color_ff: str
+) -> list[tuple[Any, float, float]]:
+    """Build right-handed canonicalized ``ShapeInput`` tuples without RDKit re-normalization."""
+    if ref_mol is None or ref_mol.GetNumConformers() == 0:
+        return []
+    ref_work = Chem.Mol(ref_mol)
+    _normalize_color_props_fixed(ref_work, use_colors, inject_color, color_ff)
+    for rc in ref_work.GetConformers():
+        _canonicalize_conformer_inplace(ref_work, rc.GetId())
+    opts = _shape_input_options(use_colors) if _HAS_ALIGN_SHAPES_NO_NORM else rdShapeAlign.ShapeInputOptions()
+    opts.useColors = use_colors
+    return [
+        (si, si.sov, si.sof)
+        for rc in ref_work.GetConformers()
+        for si in (rdShapeAlign.PrepareConformer(ref_work, rc.GetId(), opts),)
+    ]
+
+
 def prepare_reference(
     reference: Chem.Mol, *, use_colors: bool = True, color_ff: str = "fdef"
 ) -> Chem.Mol:
     """Return a canonicalized, pharmacophore-annotated copy of ``reference``."""
     prepared = Chem.Mol(reference)
-    _normalize_color_props(prepared, use_colors, False, color_ff)
+    _normalize_color_props_fixed(prepared, use_colors, False, color_ff)
     for conf in prepared.GetConformers():
         _canonicalize_conformer_inplace(prepared, conf.GetId())
     return prepared
@@ -137,31 +234,40 @@ def pair_scores(
     prep_ref = (
         _prepared_ref
         if _prepared_ref is not None
-        else _prepare_ref_mol(reference, use_colors, False, color_ff)
+        else _prepare_ref_mol_no_norm(reference, use_colors, False, color_ff)
     )
     prep_query = (
         _prepared_query
         if _prepared_query is not None
-        else _prepare_query_mol(query, use_colors, False, color_ff, need_tvr)
+        else _prepare_query_mol_fixed(query, use_colors, False, color_ff, need_tvr)
     )
     if not prep_query or not prep_ref:
         return NO_OVERLAY_QUAD
 
+    probe_opts = _shape_input_options(use_colors) if _HAS_ALIGN_SHAPES_NO_NORM else None
     best, best_total = NO_OVERLAY_QUAD, 0.0
     for q_cid, flipped_mols, sov_q, sof_q in prep_query:
         for ref_si, sov_r, sof_r in prep_ref:
             for flipped_mol in flipped_mols:
                 try:
-                    shape_tan, colour_tan = map(
-                        float,
-                        rdShapeAlign.AlignMol(
-                            ref_si,
-                            Chem.Mol(flipped_mol),
-                            probeConfId=q_cid,
-                            useColors=use_colors,
-                            opt_param=opt_param,
-                        ),
-                    )
+                    if _HAS_ALIGN_SHAPES_NO_NORM:
+                        # Fresh ShapeInput per alignment because AlignShapes mutates probe_si in place.
+                        probe_si = rdShapeAlign.PrepareConformer(flipped_mol, q_cid, probe_opts)
+                        shape_raw, colour_raw, _ = rdShapeAlign.AlignShapes(
+                            ref_si, probe_si, opt_param=opt_param
+                        )
+                        shape_tan, colour_tan = float(shape_raw), float(colour_raw)
+                    else:
+                        shape_tan, colour_tan = map(
+                            float,
+                            rdShapeAlign.AlignMol(
+                                ref_si,
+                                Chem.Mol(flipped_mol),
+                                probeConfId=q_cid,
+                                useColors=use_colors,
+                                opt_param=opt_param,
+                            ),
+                        )
                 except (RuntimeError, ValueError, TypeError):
                     continue
                 if need_tvr:
@@ -232,7 +338,7 @@ class PoseSearch:
     def build_prepared_refs(self) -> list[list[tuple[Any, float, float]]]:
         """Build unpicklable ``rdShapeAlign.ShapeInput`` tuples once per process."""
         return [
-            _prepare_ref_mol(ref, self.use_colors, self.inject_color, self.color_ff)
+            _prepare_ref_mol_no_norm(ref, self.use_colors, self.inject_color, self.color_ff)
             for ref in self.references
         ]
 
@@ -285,7 +391,7 @@ class PoseSearch:
         best, best_total = NO_OVERLAY_QUAD, 0.0
         best_conf: Chem.Mol | None = None
         for conf in conformers:
-            prep_q = _prepare_query_mol(
+            prep_q = _prepare_query_mol_fixed(
                 conf, self.use_colors, self.inject_color, self.color_ff, need_tvr
             )
             if not prep_q:
@@ -465,6 +571,7 @@ class ComboROCSScorer(RDKitROCSScorer):
             color_alpha=self.color_alpha,
             color_beta=self.color_beta,
         )
+        self._prepared_refs = self._search.build_prepared_refs()
         self._pool: Any = None
         self._pool_workers: int = 0
         self._pool_finalizer: weakref.finalize | None = None
@@ -482,8 +589,8 @@ class ComboROCSScorer(RDKitROCSScorer):
         self._pool_finalizer = weakref.finalize(self, _shutdown_pool, pool, terminate=True)
         return pool
 
-    def close(self) -> None:
-        """Gracefully close and join any persistent worker pool owned by this scorer."""
+    def close(self, *, terminate: bool = False) -> None:
+        """Close (or terminate on abnormal exit) any persistent worker pool owned by this scorer."""
         pool, finalizer = self._pool, self._pool_finalizer
         self._pool = None
         self._pool_workers = 0
@@ -491,7 +598,7 @@ class ComboROCSScorer(RDKitROCSScorer):
         if finalizer is not None:
             finalizer.detach()
         if pool is not None:
-            _shutdown_pool(pool, terminate=False)
+            _shutdown_pool(pool, terminate=terminate)
 
     def _abort_pool(self) -> None:
         """Immediately terminate and discard a broken worker pool so later calls do not hang."""
@@ -597,6 +704,9 @@ class ComboROCSScorer(RDKitROCSScorer):
                 embed_tasks = build_embed_tasks(
                     unique_smiles, native_kwargs, worker_count=worker_count, pool=active_pool
                 )
+            except (KeyboardInterrupt, SystemExit):
+                self._abort_pool()
+                raise
             except Exception as error:
                 self._abort_pool()
                 logger.error(f"parallel ROCS failed ({error}); aborting")
@@ -613,6 +723,9 @@ class ComboROCSScorer(RDKitROCSScorer):
         if active_pool is not None:
             try:
                 results = active_pool.map(_worker_embed_and_score, embed_tasks, chunksize=1)
+            except (KeyboardInterrupt, SystemExit):
+                self._abort_pool()
+                raise
             except Exception as error:
                 self._abort_pool()
                 logger.error(f"parallel ROCS failed ({error}); aborting")
@@ -670,7 +783,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                         conf_file = self.conformer_generator.genConformers(
                             sub_smiles, tmpdir, pool=active_pool
                         )
-                    except Exception:
+                    except BaseException:
                         self._abort_pool()
                         raise
                 else:
@@ -685,6 +798,9 @@ class ComboROCSScorer(RDKitROCSScorer):
                 tasks_lpt = sorted(tasks, key=lambda item: len(item[1]), reverse=True)
                 try:
                     results = active_pool.map(_worker_score, tasks_lpt, chunksize=1)
+                except (KeyboardInterrupt, SystemExit):
+                    self._abort_pool()
+                    raise
                 except Exception as error:
                     self._abort_pool()
                     logger.error(f"parallel ROCS failed ({error}); aborting")
@@ -736,7 +852,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                 logger.error(f"parallel ROCS pool startup failed ({error}); aborting")
                 raise RuntimeError(f"parallel ROCS pool startup failed: {error}") from error
 
-        if isinstance(self.conformer_generator, ETKDGConformerGenerator):
+        if type(self.conformer_generator) is ETKDGConformerGenerator:
             return self._score_chunk_fused(
                 unique_smiles, worker_count=worker_count, active_pool=active_pool
             )
@@ -751,6 +867,7 @@ class ComboROCSScorer(RDKitROCSScorer):
         self.components = {}
         self.tversky_components = {}
         self.best_stereo = {}
+        self._last_chunk_timeouts = set()
         if not mols:
             return np.zeros((0, num_groups))
 
@@ -777,6 +894,7 @@ class ComboROCSScorer(RDKitROCSScorer):
             else:
                 missing.append((u_idx, smi))
 
+        all_timeouts: set[int] = set()
         for start in range(0, len(missing), SCORE_CHUNK):
             piece_pairs = missing[start : start + SCORE_CHUNK]
             piece = [smi for _, smi in piece_pairs]
@@ -788,6 +906,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                 piece_scores, piece_tan, piece_tvr = chunk_res
                 piece_stereo = {}
             timed_out = self._last_chunk_timeouts
+            all_timeouts.update(piece_pairs[local_id][0] for local_id in timed_out)
             for local_id, (u_idx, smi) in enumerate(piece_pairs):
                 tan_pair = piece_tan.get(local_id, NO_OVERLAY)
                 tvr_pair = piece_tvr.get(local_id, NO_OVERLAY)
@@ -806,6 +925,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                     scores[orig_idx] = piece_scores[local_id]
             if len(missing) > SCORE_CHUNK:
                 gc.collect()
+        self._last_chunk_timeouts = all_timeouts
         self.components = all_tan
         self.tversky_components = all_tvr
         self.best_stereo = all_stereo

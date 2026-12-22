@@ -14,6 +14,8 @@ import logging
 import os
 import re
 import shutil
+import socket
+import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -39,7 +41,7 @@ from drugex.training.scorers.sascorer import calculateScore
 
 logger = logging.getLogger(__name__)
 
-PRIOR_CACHE_SCHEMA_VERSION = 2
+PRIOR_CACHE_SCHEMA_VERSION = 3
 PRIOR_SCORE_COLUMNS = (
     "SMILES",
     "Canonical",
@@ -293,7 +295,8 @@ def _publish_bundle(
 ) -> PriorBundle:
     """Atomically publish an immutable bundle dir (no-op race if another job beat us to it)."""
     bundle_dir.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dir = bundle_dir.parent / f".tmp.{key}.{os.getpid()}"
+    host_tok = re.sub(r"[^A-Za-z0-9._-]+", "_", socket.gethostname()) or "host"
+    tmp_dir = bundle_dir.parent / f".tmp.{key}.{host_tok}.{os.getpid()}.{uuid.uuid4().hex[:8]}"
     shutil.rmtree(tmp_dir, ignore_errors=True)
     tmp_dir.mkdir(parents=True)
     meta: dict[str, Any] = {

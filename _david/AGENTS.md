@@ -8,7 +8,8 @@ Verify numbers against the generating TSVs, `config.json`, and `manifest.json` b
 | :--- | :--- |
 | [`BASE_FACTS.md`](BASE_FACTS.md) | Strictly verified human-confirmed project ground facts (`NMNAT2` target, live pure-`ETKDGv3` protocol, active research priority order). |
 | [`UNREVIEWED_AI_DECISIONS.md`](UNREVIEWED_AI_DECISIONS.md) | **Pending unreviewed AI hypotheses only — never treat as settled truth.** Includes weekly review check (`last_human_review: 2026-12-18`, `review_cadence_days: 7`). |
-| [`data/references/nmnat2_egcg_analogs_curated.tsv`](data/references/nmnat2_egcg_analogs_curated.tsv) | Curated held-out wet-lab `NMNAT2` benchmark (`105` unique compounds: EGCG + `103` tested analogs [`40` active, `22` potent at `500 nM`, `63` inactive] + `1` intermediate `6a` from `Tribble 2024`, `WO2024170772A1`, `Cuřínová 2026`). |
+| [`data/references/nmnat2_egcg_analogs_curated.tsv`](data/references/nmnat2_egcg_analogs_curated.tsv) | Curated held-out wet-lab `NMNAT2` benchmark (`106` unique compounds, `58` source-separated cols: EGCG + `104` tested analogs [`40` active, `22` potent at `500 nM`, `64` inactive] + `1` intermediate `6a` from `Tribble 2024` `MOESM4/5`, `WO2024170772A1`, `Cuřínová 2026`). |
+| [`../.agents/skills/nmnat2-bioactivity/SKILL.md`](../.agents/skills/nmnat2-bioactivity/SKILL.md) | Workspace agent skill (`[AI-UNREVIEWED]`): full `NMNAT2` biology, 3D-SAR pharmacophore, `rdMMPA` cliffs, DMPK bottlenecks, errata ledger, and `bioactivity_eval.py` recipes. |
 | `output/` | Completed RL runs (`new_runs/` active, `archive/` retired/historical). Never hand-edit. |
 | `results/` | Generated audits, scorecards, and candidate tables (`run_audit/`, `scorecard/`, `stage1_candidates/`). Re-verify against `output/` TSVs before citing. |
 | [`results/studies/README.md`](results/studies/README.md) | Standalone mini-studies (`conformer/`, `filter_audit/`, `diversity_audit/`, `parameter_statistics/`, `basin/`, `dossiers/`). |

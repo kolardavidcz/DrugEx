@@ -66,12 +66,26 @@ def isomer_conformer_budgets(
     return [max(1, base + (1 if idx < rem else 0)) for idx in range(n_isomers)]
 
 
-def close_scorers(env: Any) -> None:
-    """Close any persistent worker pools owned by scorers attached to ``env``."""
+def close_scorers(env: Any, *, terminate: bool = False) -> None:
+    """Close (or terminate on abnormal exit) any persistent worker pools owned by scorers."""
     for scorer in getattr(env, "scorers", ()):
+        if terminate:
+            abort = getattr(scorer, "_abort_pool", None)
+            if callable(abort):
+                try:
+                    abort()
+                    continue
+                except Exception:
+                    logger.debug("scorer abort failed", exc_info=True)
         close = getattr(scorer, "close", None)
         if callable(close):
             try:
+                if terminate:
+                    try:
+                        close(terminate=True)
+                        continue
+                    except TypeError:
+                        pass
                 close()
             except Exception:
                 logger.debug("scorer close failed", exc_info=True)

@@ -251,9 +251,13 @@ def final_arm_diagnostics(
             scaf_smi = Chem.MolToSmiles(scaf)
             if scaf_smi:
                 seen_all_murcko.add(scaf_smi)
-                csk_smi = csk_by_murcko.get(scaf_smi, "")
-                if not csk_smi:
-                    csk_smi = Chem.MolToSmiles(MurckoScaffold.MakeScaffoldGeneric(scaf))
+                if scaf_smi in csk_by_murcko:
+                    csk_smi = csk_by_murcko[scaf_smi]
+                else:
+                    try:
+                        csk_smi = Chem.MolToSmiles(MurckoScaffold.MakeScaffoldGeneric(scaf))
+                    except Exception:
+                        csk_smi = ""
                     csk_by_murcko[scaf_smi] = csk_smi
                 if csk_smi:
                     seen_all_csk.add(csk_smi)

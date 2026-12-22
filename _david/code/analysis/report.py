@@ -195,6 +195,8 @@ def _threshold_source(
         return "fixed"
     if objective in from_reference:
         return "reference"
+    if objective == "QED" or objective.startswith("Dissim2D_"):
+        return "fixed"
     return f"p{config['threshold_percentile']:g}"
 
 

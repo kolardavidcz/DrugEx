@@ -115,14 +115,25 @@ class NestedLayoutAndPullTests(unittest.TestCase):
                 patch.object(submit_module, "PROJECT_ROOT", base),
                 patch.object(submit_module, "remote", return_value="ok"),
                 patch.object(submit_module.subprocess, "run", side_effect=_fake_run),
+                patch.object(submit_module.sys.stdout, "isatty", return_value=False),
             ):
                 submit_module.pull("conforge_ablation_v1")
                 submit_module.pull(None)
+            with (
+                patch.object(submit_module, "PROJECT_ROOT", base),
+                patch.object(submit_module, "remote", return_value="ok"),
+                patch.object(submit_module.subprocess, "run", side_effect=_fake_run),
+                patch.object(submit_module.sys.stdout, "isatty", return_value=True),
+            ):
+                submit_module.pull("conforge_ablation_v1")
 
-            self.assertEqual(len(captured), 2)
+            self.assertEqual(len(captured), 3)
             # Both --name and bare pull unconditionally pass --prune-empty-dirs.
             self.assertIn("--prune-empty-dirs", captured[0])
             self.assertIn("--prune-empty-dirs", captured[1])
+            self.assertIn("--info=stats1", captured[0])
+            self.assertIn("--info=stats1", captured[1])
+            self.assertIn("--info=progress2", captured[2])
             self.assertIn("--exclude=/20261111_0358_probe_fix/", captured[1])
             self.assertIn("--exclude=/20261204_0212_conforge_ablation_v1/", captured[1])
             # Local empty skeleton was cleaned up implicitly while new_runs itself remains.
@@ -333,6 +344,113 @@ class SignalHandlingTests(unittest.TestCase):
             copied = storage / "_david" / "output" / run_name
             self.assertTrue((copied / "prior.tsv").is_file())
             self.assertTrue((copied / "report.md").is_file())
+
+    def test_walltime_seconds_rejects_zero(self):
+        with self.assertRaises(ValueError):
+            submit_module.walltime_seconds("00:00:00")
+
+    def test_job_main_preserves_completed_training_on_post_analysis_sigterm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scratch = root / "scratch"
+            storage = root / "storage"
+            release = root / "release"
+            (release / "_david" / "code" / "rl").mkdir(parents=True)
+            (release / "_david" / "code" / "rl" / "run.py").write_text("# stub\n")
+            (storage / ".venv" / "bin").mkdir(parents=True)
+            (storage / ".venv" / "bin" / "python").symlink_to(sys.executable)
+            spec = root / "spec.json"
+            spec.write_text(
+                json.dumps(
+                    {
+                        "name": "post_sig",
+                        "args": [],
+                        "source": str(release),
+                        "revision": "deadbeef",
+                    }
+                )
+            )
+            train_script = root / "train_ok.py"
+            train_script.write_text(
+                "import pathlib, sys\n"
+                "out = pathlib.Path(sys.argv[1])\n"
+                "(out / 'models').mkdir(parents=True, exist_ok=True)\n"
+                "(out / 'config.json').write_text('{}')\n"
+                "(out / 'prior.tsv').write_text('SMILES\\tValid\\nCCO\\t1\\n')\n"
+                "(out / 'models' / 'desired_ratio_at_stop.pkg').write_text('trained_weights')\n"
+            )
+            post_script = root / "post_slow.py"
+            post_script.write_text(
+                "import time\n"
+                "print('post_ready', flush=True)\n"
+                "while True:\n"
+                "    time.sleep(0.05)\n"
+            )
+            harness = root / "run_post_sig.py"
+            harness.write_text(
+                "import sys\n"
+                "from _david.code.tools.metacentrum import job\n"
+                "job.commands_for = lambda py, out_root, *_a: [[sys.executable, "
+                f"{str(train_script)!r}, str(out_root / '20261222_0000_post_sig')]]\n"
+                "job.post_analysis_commands = lambda py, out_root, *_a: [[sys.executable, "
+                f"{str(post_script)!r}]]\n"
+                "job.clean_scratch = lambda s: None\n"
+                "raise SystemExit(job.main())\n"
+            )
+            env = {
+                **os.environ,
+                "PYTHONPATH": str(PROJECT_ROOT),
+                "PBS_JOBID": "2.pbs",
+                "SCRATCHDIR": str(scratch),
+                "STORAGE_DIR": str(storage),
+                "RUN_SPEC": str(spec),
+                "NCPUS": "1",
+            }
+            with subprocess.Popen(
+                [sys.executable, str(harness)],
+                cwd=str(PROJECT_ROOT),
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            ) as proc:
+                for line in iter(proc.stdout.readline, ""):
+                    if line.strip() == "post_ready":
+                        break
+                proc.terminate()
+                code = proc.wait(timeout=15)
+            self.assertEqual(code, 0)
+            copied = (
+                storage / "_david" / "output" / "20261222_0000_post_sig" / "models" / "desired_ratio_at_stop.pkg"
+            )
+            self.assertTrue(copied.is_file())
+            self.assertEqual(copied.read_text(), "trained_weights")
+
+    def test_copy_results_merges_post_analysis_into_colliding_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scratch_out = root / "scratch_out"
+            storage_out = root / "storage_out"
+            run_name = "20261222_1200_collide"
+            (storage_out / run_name).mkdir(parents=True)
+            (scratch_out / run_name).mkdir(parents=True)
+            (scratch_out / run_name / "prior.tsv").write_text("SMILES\nCCO\n")
+
+            copied_map: dict[str, Path] = {}
+            first = job_module.copy_results(
+                scratch_out, storage_out, existing_destinations=copied_map
+            )
+            self.assertEqual([p.name for p in first], [f"{run_name}_2"])
+            self.assertEqual(copied_map, {run_name: storage_out / f"{run_name}_2"})
+
+            (scratch_out / run_name / "report.md").write_text("# post\n")
+            second = job_module.copy_results(
+                scratch_out, storage_out, existing_destinations=copied_map
+            )
+            self.assertEqual([p.name for p in second], [f"{run_name}_2"])
+            self.assertFalse((storage_out / f"{run_name}_3").exists())
+            self.assertTrue((storage_out / f"{run_name}_2" / "prior.tsv").is_file())
+            self.assertTrue((storage_out / f"{run_name}_2" / "report.md").is_file())
 
 
 if __name__ == "__main__":

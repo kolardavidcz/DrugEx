@@ -20,6 +20,7 @@ from _david.code.rl.config import (
     ReferenceScoreThreshold,
     TverskyCombo,
 )
+from _david.code.rl.infra.parallel import resolve_workers
 from _david.code.rl.scorers.conformers import ETKDGConformerGenerator
 from _david.code.rl.scorers.dissimilarity import Dissimilarity2DScorer
 from _david.code.rl.scorers.rocs import ComboROCSScorer
@@ -78,7 +79,7 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
         references=references,
         score_type="TanimotoCombo",
         color_ff=cfg.color_ff,
-        n_jobs=cfg.n_jobs,
+        n_jobs=resolve_workers(cfg.n_jobs),
         show_progress=False,
         alignment_shape_weight=cfg.alignment_shape_weight,
         **rocs_kwargs,

@@ -31,6 +31,8 @@ function _resolveExplorerColorAndSize(validRuns) {
     desired: r => STOP(r).desired_ratio,
     butina_desired: r => STOPDIV(r).butina_desired,
     scaffold_butina_desired: r => STOPDIV(r).scaffold_butina_desired,
+    csk_desired: r => STOPDIV(r).csk_desired,
+    sed_csk_desired: r => STOPDIV(r).sed_csk_desired,
     rocs: r => STOP(r).rocs_median,
     rocs_gain: ROCS_GAIN,
   };
@@ -78,16 +80,25 @@ function drawScatter3D() {
   const canvas = $('scatter-3d-canvas');
   if (!canvas) return;
   const runs = DATA.runs.filter(r => passesGlobalFilters(r));
-  const specX = MAP_FIELDS[state.mapX] || MAP_FIELDS.desired;
-  const specY = MAP_FIELDS[state.mapY] || MAP_FIELDS.rocs;
-  const specZ = MAP_FIELDS[state.mapZ] || MAP_FIELDS.butina_desired;
+  const withDynamicDiscrete = baseSpec => {
+    if (!baseSpec || !baseSpec.discrete) return baseSpec;
+    const list = baseSpec.discrete.map(String);
+    runs.forEach(r => {
+      const v = baseSpec.get(r);
+      if (v != null && !list.includes(String(v))) list.push(String(v));
+    });
+    return { ...baseSpec, discrete: list };
+  };
+  const specX = withDynamicDiscrete(MAP_FIELDS[state.mapX] || MAP_FIELDS.desired);
+  const specY = withDynamicDiscrete(MAP_FIELDS[state.mapY] || MAP_FIELDS.rocs);
+  const specZ = withDynamicDiscrete(MAP_FIELDS[state.mapZ] || MAP_FIELDS.butina_desired);
 
   const toNum = (spec, r) => {
     const v = spec.get(r);
     if (v == null) return null;
     if (spec.discrete) {
-      const idx = spec.discrete.map(String).indexOf(String(v));
-      return idx >= 0 ? idx : 0;
+      const idx = spec.discrete.indexOf(String(v));
+      return idx >= 0 ? idx : null;
     }
     const n = Number(v);
     return Number.isFinite(n) ? (spec.log ? Math.log10(Math.max(n, 1)) : n) : null;
@@ -424,7 +435,7 @@ function renderBestModelsShortlist() {
   const grid = $('best-models-grid');
   if (!grid) return;
   const eligible = DATA.runs
-    .filter(r => passesGlobalFilters(r) && matchSearch(r) && r.verdict !== 'pilot' && r.verdict !== 'incomplete')
+    .filter(r => passesGlobalFilters(r) && matchSearch(r) && r.verdict !== 'pilot' && r.verdict !== 'incomplete' && r.verdict !== 'collapsed')
     .map(r => ({ run: r, score: crit.get(r) }))
     .filter(x => x.score != null && Number.isFinite(x.score))
     .sort((a, b) => b.score - a.score)

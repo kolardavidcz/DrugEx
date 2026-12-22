@@ -30,11 +30,13 @@ PROBE_WORKERS = 8
 TAIL_MINUTES = 12.0
 TAIL_REFERENCE_N = 5000
 
-QUEUES = ("q_4h", "q_1d", "q_2d")
+QUEUES = ("q_4h", "q_1d", "q_2d", "q_4d", "q_1w")
 QUEUE_ROLE = {
     "q_4h": "probe/inspection only -- NOT for training",
-    "q_1d": "DEFAULT -- every training run (24 h)",
-    "q_2d": "only a minimised run honestly >24 h",
+    "q_1d": "DEFAULT -- standard training run (24 h)",
+    "q_2d": "large n_samples=5k/10k or ep=150 runs (48 h)",
+    "q_4d": "extended training runs (96 h)",
+    "q_1w": "week-long runs (168 h)",
 }
 _MEM_UNIT_GB: dict[str, float] = {
     "": 1.0,

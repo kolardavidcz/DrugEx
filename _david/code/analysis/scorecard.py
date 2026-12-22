@@ -1785,7 +1785,7 @@ def select_dual_mode_series(
     work["Canonical"] = work["Canonical"].fillna("").astype(str)
     work = work[work["Canonical"] != ""].copy()
 
-    rocs_col = "ROCS" if "ROCS" in work.columns else _helpers.rocs_column(work)
+    rocs_col = "ROCS" if "ROCS" in work.columns else _helpers._resolve_rocs_column(work, None)
     if rocs_col is not None:
         scale = 1.0 if rocs_col == "ROCS" else _helpers.frame_rocs_scale(work, rocs_col, config or {})
         work["_rocs"] = pd.to_numeric(work[rocs_col], errors="coerce") * scale

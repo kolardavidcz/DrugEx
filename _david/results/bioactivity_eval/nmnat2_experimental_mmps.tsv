@@ -1,0 +1,70 @@
+id_strong	id_weak	curinova_strong	curinova_weak	scaffold_family	shared_concentration	shared_core	transform	tier_strong	tier_weak	fold_strong	fold_weak	fold_delta	class_flip
+CUR_4g	WO_Ex70	4g	4e	tetrahydroquinoxaline	500nM	C[*:1].Fc1ccc2c(c1)NC(c1ccc([*:2])cc1)CN2	CC([*:1])[*:2] >> O([*:1])[*:2]	T4_50nM	T2a_5uM_500nM_neg	2.00	0.95	1.05	1
+WO_Ex63	WO_Ex65	1		tetrahydroquinoxaline	500nM	Fc1cc2c(cc1F)N([*:1])C(c1ccccc1)CN2	[H][*:1] >> C[*:1]	T3_500nM	T2a_5uM_500nM_neg	2.09	1.04	1.047	1
+CUR_R-4b	WO_Ex70	R-4b	4e	tetrahydroquinoxaline	500nM	C[*:1].Fc1ccc2c(c1)NC([*:2])CN2	Fc1cc([*:2])ccc1[*:1] >> c1cc([*:2])ccc1O[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.95	0.95	1.0	1
+CUR_4f	WO_Ex70	4f	4e	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NC([*:2])CN2	F[*:1].Fc1ccccc1[*:2] >> COc1ccc([*:2])cc1.F[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.95	0.95	1.0	1
+CUR_R-4a	WO_Ex70	R-4a	4e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC(c1ccc([*:1])cc1)CN2	[H][*:1] >> CO[*:1]	T3_500nM	T2a_5uM_500nM_neg	1.93	0.95	0.98	1
+CUR_S-4b	WO_Ex70	S-4b	4e	tetrahydroquinoxaline	500nM	C[*:1].Fc1ccc2c(c1)NC([*:2])CN2	Fc1cc([*:2])ccc1[*:1] >> c1cc([*:2])ccc1O[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.92	0.95	0.97	1
+CUR_4c	WO_Ex70	4c	4e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC(c1ccc([*:1])cc1)CN2	Cl[*:1] >> CO[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.88	0.95	0.93	1
+CUR_4g	CUR_4d	4g	4d	tetrahydroquinoxaline	500nM	c1cc([*:1])ccc1C1CNc2ccc([*:2])cc2N1	CC(C)[*:1].F[*:2] >> F[*:1].F[*:2]	T4_50nM	T2a_5uM_500nM_neg	2.00	1.07	0.93	1
+WO_Ex63	CUR_7a	1	7a	tetrahydroquinoxaline	500nM	Fc1cc2c(cc1F)N([*:1])CC(c1ccccc1)N2	[H][*:1] >> C[*:1]	T3_500nM	T1_weak_or_50uM	2.09	1.20	0.89	1
+CUR_R-4b	CUR_4d	R-4b	4d	tetrahydroquinoxaline	500nM	F[*:2].Fc1ccc2c(c1)NC([*:1])CN2	Cc1ccc([*:1])cc1[*:2] >> c1cc([*:2])ccc1[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.95	1.07	0.88	1
+CUR_4f	CUR_4d	4f	4d	tetrahydroquinoxaline	500nM	F[*:2].Fc1ccc2c(c1)NC([*:1])CN2	c1ccc([*:2])c([*:1])c1 >> c1cc([*:2])ccc1[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.95	1.07	0.88	1
+CUR_R-4a	CUR_4d	R-4a	4d	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC(c1ccc([*:1])cc1)CN2	[H][*:1] >> F[*:1]	T3_500nM	T2a_5uM_500nM_neg	1.93	1.07	0.86	1
+CUR_S-4b	CUR_4d	S-4b	4d	tetrahydroquinoxaline	500nM	F[*:2].Fc1ccc2c(c1)NC([*:1])CN2	Cc1ccc([*:1])cc1[*:2] >> c1cc([*:2])ccc1[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.92	1.07	0.85	1
+CUR_3c	WO_Ex69	3c	3e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NCC(c1ccc([*:1])cc1)N2	Cl[*:1] >> CO[*:1]	T4_50nM	T2a_5uM_500nM_neg	2.01	1.16	0.85	1
+CUR_S-4a	WO_Ex70	S-4a	4e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC(c1ccc([*:1])cc1)CN2	[H][*:1] >> CO[*:1]	T3_500nM	T2a_5uM_500nM_neg	1.76	0.95	0.81	1
+CUR_4c	CUR_4d	4c	4d	tetrahydroquinoxaline	500nM	c1cc([*:1])ccc1C1CNc2ccc([*:2])cc2N1	Cl[*:1].F[*:2] >> F[*:1].F[*:2]	T4_50nM	T2a_5uM_500nM_neg	1.88	1.07	0.81	1
+CUR_3a	WO_Ex69	3a	3e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NCC(c1ccc([*:1])cc1)N2	[H][*:1] >> CO[*:1]	T4_50nM	T2a_5uM_500nM_neg	1.97	1.16	0.81	1
+CUR_3c	CUR_5a	3c	5a	tetrahydroquinoxaline	500nM	Clc1ccc(C2CNc3cc([*:1])ccc3N2)cc1	F[*:1] >> FC(F)(F)[*:1]	T4_50nM	T1_weak_or_50uM	2.01	1.20	0.81	1
+CUR_3a	CUR_5a	3a	5a	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	F[*:1].c1ccc([*:2])cc1 >> Clc1ccc([*:2])cc1.FC(F)(F)[*:1]	T4_50nM	T1_weak_or_50uM	1.97	1.20	0.77	1
+CUR_3c	CUR_10a	3c	10a	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)N([*:1])CC(c1ccc(Cl)cc1)N2	[H][*:1] >> CS(=O)(=O)[*:1]	T4_50nM	T1_weak_or_50uM	2.01	1.25	0.76	1
+CUR_3c	CUR_5b	3c	5b	tetrahydroquinoxaline	500nM	Clc1ccc(C2CNc3cc([*:1])ccc3N2)cc1	F[*:1] >> C[*:1]	T4_50nM	T1_weak_or_50uM	2.01	1.30	0.71	1
+CUR_3c	CUR_5c	3c	5c	tetrahydroquinoxaline	500nM	c1cc([*:1])ccc1C1CNc2cc([*:2])ccc2N1	Cl[*:1].F[*:2] >> CO[*:2].Cl[*:1]	T4_50nM	T1_weak_or_50uM	2.01	1.30	0.71	1
+CUR_S-4a	CUR_4d	S-4a	4d	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC(c1ccc([*:1])cc1)CN2	[H][*:1] >> F[*:1]	T3_500nM	T2a_5uM_500nM_neg	1.76	1.07	0.69	1
+CUR_3f	WO_Ex69	3f	3e	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	F[*:1].Fc1ccccc1[*:2] >> COc1ccc([*:2])cc1.F[*:1]	T3_500nM	T2a_5uM_500nM_neg	1.85	1.16	0.69	1
+CUR_3a	CUR_5b	3a	5b	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	F[*:1].c1ccc([*:2])cc1 >> C[*:1].Clc1ccc([*:2])cc1	T4_50nM	T1_weak_or_50uM	1.97	1.30	0.67	1
+CUR_3a	CUR_5c	3a	5c	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	F[*:1].c1ccc([*:2])cc1 >> CO[*:1].Clc1ccc([*:2])cc1	T4_50nM	T1_weak_or_50uM	1.97	1.30	0.67	1
+CUR_3b	WO_Ex69	3b	3e	tetrahydroquinoxaline	500nM	C[*:1].Fc1ccc2c(c1)NCC([*:2])N2	Fc1cc([*:2])ccc1[*:1] >> c1cc([*:2])ccc1O[*:1]	T3_500nM	T2a_5uM_500nM_neg	1.82	1.16	0.66	1
+CUR_3f	CUR_5a	3f	5a	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	F[*:1].Fc1ccccc1[*:2] >> Clc1ccc([*:2])cc1.FC(F)(F)[*:1]	T3_500nM	T1_weak_or_50uM	1.85	1.20	0.65	1
+CUR_4h	WO_Ex70	4h	4e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC([*:1])CN2	C1CCC([*:1])CC1 >> COc1ccc([*:1])cc1	T3_500nM	T2a_5uM_500nM_neg	1.59	0.95	0.64	1
+CUR_3b	CUR_5a	3b	5a	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	Cc1ccc([*:2])cc1F.F[*:1] >> Clc1ccc([*:2])cc1.FC(F)(F)[*:1]	T3_500nM	T1_weak_or_50uM	1.82	1.20	0.62	1
+CUR_3g	WO_Ex69	3g	3e	tetrahydroquinoxaline	500nM	C[*:1].Fc1ccc2c(c1)NCC(c1ccc([*:2])cc1)N2	CC([*:1])[*:2] >> O([*:1])[*:2]	T4_50nM	T2a_5uM_500nM_neg	1.71	1.16	0.55	1
+CUR_3f	CUR_5b	3f	5b	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	F[*:1].Fc1ccccc1[*:2] >> C[*:1].Clc1ccc([*:2])cc1	T3_500nM	T1_weak_or_50uM	1.85	1.30	0.55	1
+CUR_3f	CUR_5c	3f	5c	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	F[*:1].Fc1ccccc1[*:2] >> CO[*:1].Clc1ccc([*:2])cc1	T3_500nM	T1_weak_or_50uM	1.85	1.30	0.55	1
+CUR_4h	CUR_4d	4h	4d	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC([*:1])CN2	C1CCC([*:1])CC1 >> Fc1ccc([*:1])cc1	T3_500nM	T2a_5uM_500nM_neg	1.59	1.07	0.52	1
+CUR_3b	CUR_5b	3b	5b	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	Cc1ccc([*:2])cc1F.F[*:1] >> C[*:1].Clc1ccc([*:2])cc1	T3_500nM	T1_weak_or_50uM	1.82	1.30	0.52	1
+CUR_3b	CUR_5c	3b	5c	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	Cc1ccc([*:2])cc1F.F[*:1] >> CO[*:1].Clc1ccc([*:2])cc1	T3_500nM	T1_weak_or_50uM	1.82	1.30	0.52	1
+CUR_3g	CUR_5a	3g	5a	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	CC(C)c1ccc([*:2])cc1.F[*:1] >> Clc1ccc([*:2])cc1.FC(F)(F)[*:1]	T4_50nM	T1_weak_or_50uM	1.71	1.20	0.51	1
+WO_Ex72	WO_Ex69	3h	3e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NCC([*:1])N2	C1CCC([*:1])CC1 >> COc1ccc([*:1])cc1	T3_500nM	T2a_5uM_500nM_neg	1.59	1.16	0.43	1
+CUR_3g	CUR_5b	3g	5b	tetrahydroquinoxaline	500nM	c1cc2c(cc1[*:1])NCC([*:2])N2	CC(C)c1ccc([*:2])cc1.F[*:1] >> C[*:1].Clc1ccc([*:2])cc1	T4_50nM	T1_weak_or_50uM	1.71	1.30	0.41	1
+CUR_3g	CUR_5c	3g	5c	tetrahydroquinoxaline	500nM	c1cc([*:1])ccc1C1CNc2cc([*:2])ccc2N1	CC(C)[*:1].F[*:2] >> CO[*:2].Cl[*:1]	T4_50nM	T1_weak_or_50uM	1.71	1.30	0.41	1
+WO_Ex66	CUR_7a	7c	7a	tetrahydroquinoxaline	500nM	Fc1cc2c(cc1[*:2])N([*:1])CC(c1ccccc1)N2	FC(F)(F)c1ccc(C[*:1])cc1.F[*:2] >> C[*:1].F[*:2]	T3_500nM	T1_weak_or_50uM	1.50	1.20	0.3	1
+WO_Ex67	CUR_7a	7b	7a	tetrahydroquinoxaline	500nM	Fc1cc2c(cc1[*:2])N([*:1])CC(c1ccccc1)N2	CCCC[*:1].F[*:2] >> C[*:1].F[*:2]	T3_500nM	T1_weak_or_50uM	1.50	1.20	0.3	1
+WO_Ex68	CUR_7a	7d	7a	tetrahydroquinoxaline	500nM	Fc1cc2c(cc1[*:2])N([*:1])CC(c1ccccc1)N2	F[*:2].c1ccc(CC[*:1])cc1 >> C[*:1].F[*:2]	T3_500nM	T1_weak_or_50uM	1.50	1.20	0.3	1
+WO_Ex23	WO_Ex45			benzomorpholine_benzoxazine	5uM	Fc1ccc2c(c1)NCC([*:1])O2	c1ccc([*:1])cc1 >> [H][*:1]	T2u_5uM_500nM_untested	T0_inactive	1.98	1.07	0.915	1
+WO_Ex17	WO_Ex55			chromane_chromene_flavonoid	5uM	Oc1cc(O)c2c(c1)OC(c1cc(O)c([*:1])c(O)c1)C([*:2])C2	O=C(O[*:2])c1cc(O)c(O)c(O)c1.O[*:1] >> O[*:1].O[*:2]	T2u_5uM_500nM_untested	T1_weak_or_50uM	1.79	1.23	0.564	1
+WO_Ex17	WO_Ex56			chromane_chromene_flavonoid	5uM	O=C(OC1Cc2c(O)cc(O)cc2OC1c1cc(O)c(O)c([*:1])c1)c1cc(O)c(O)c(O)c1	O[*:1] >> [H][*:1]	T2u_5uM_500nM_untested	T1_weak_or_50uM	1.79	1.23	0.562	1
+WO_Ex20	WO_Ex31			benzomorpholine_benzoxazine	5uM	Fc1ccc2c(c1)OCCN2[*:1]	[H][*:1] >> O=C(COC1CCCC1)[*:1]	T2u_5uM_500nM_untested	T0_inactive	1.48	0.93	0.55	1
+CUR_4c	CUR_9d	4c	9d	tetrahydroquinoxaline	5uM	Fc1ccc2c(c1)NC(c1ccc(Cl)cc1)CN2[*:1]	[H][*:1] >> CCOC(=O)C[*:1]	T4_50nM	T1_weak_or_50uM	1.81	1.30	0.51	1
+WO_Ex20	WO_Ex30			benzomorpholine_benzoxazine	5uM	Fc1ccc2c(c1)OCCN2[*:1]	[H][*:1] >> OCC[*:1]	T2u_5uM_500nM_untested	T1_weak_or_50uM	1.48	1.06	0.417	1
+WO_Ex20	WO_Ex47			benzomorpholine_benzoxazine	5uM	Fc1ccc2c(c1)OCCN2[*:1]	[H][*:1] >> N#Cc1ccc(C(=O)C[*:1])cc1	T2u_5uM_500nM_untested	T0_inactive	1.48	1.13	0.351	1
+WO_Ex20	WO_Ex26			benzomorpholine_benzoxazine	5uM	Fc1ccc2c(c1)OCCN2[*:1]	[H][*:1] >> OCc1ccc(C[*:1])o1	T2u_5uM_500nM_untested	T1_weak_or_50uM	1.48	1.18	0.299	1
+CUR_9a	CUR_9d	9a	9d	tetrahydroquinoxaline	5uM	C[*:1].Fc1ccc2c(c1)NC(c1ccc(Cl)cc1)CN2[*:2]	O=S(=O)([*:1])[*:2] >> O=C(C[*:2])OC[*:1]	T1_weak_or_50uM	T1_weak_or_50uM	1.40	1.30	0.1	1
+WO_Ex63	WO_Ex66	1	7c	tetrahydroquinoxaline	500nM	Fc1cc2c(cc1F)N([*:1])CC(c1ccccc1)N2	[H][*:1] >> FC(F)(F)c1ccc(C[*:1])cc1	T3_500nM	T3_500nM	2.09	1.50	0.59	0
+WO_Ex63	WO_Ex67	1	7b	tetrahydroquinoxaline	500nM	Fc1cc2c(cc1F)N([*:1])CC(c1ccccc1)N2	[H][*:1] >> CCCC[*:1]	T3_500nM	T3_500nM	2.09	1.50	0.59	0
+WO_Ex63	WO_Ex68	1	7d	tetrahydroquinoxaline	500nM	Fc1cc2c(cc1F)N([*:1])CC(c1ccccc1)N2	[H][*:1] >> c1ccc(CC[*:1])cc1	T3_500nM	T3_500nM	2.09	1.50	0.59	0
+CUR_3c	WO_Ex72	3c	3h	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NCC([*:1])N2	Clc1ccc([*:1])cc1 >> C1CCC([*:1])CC1	T4_50nM	T3_500nM	2.01	1.59	0.42	0
+CUR_4g	CUR_4h	4g	4h	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC([*:1])CN2	CC(C)c1ccc([*:1])cc1 >> C1CCC([*:1])CC1	T4_50nM	T3_500nM	2.00	1.59	0.41	0
+CUR_3a	WO_Ex72	3a	3h	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NCC([*:1])N2	c1ccc([*:1])cc1 >> C1CCC([*:1])CC1	T4_50nM	T3_500nM	1.97	1.59	0.38	0
+CUR_4c	CUR_9e	4c	9e	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC(c1ccc(Cl)cc1)CN2[*:1]	[H][*:1] >> C#CC[*:1]	T4_50nM	T3_500nM	1.88	1.50	0.38	0
+CUR_R-4b	CUR_4h	R-4b	4h	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC([*:1])CN2	Cc1ccc([*:1])cc1F >> C1CCC([*:1])CC1	T4_50nM	T3_500nM	1.95	1.59	0.36	0
+CUR_4f	CUR_4h	4f	4h	tetrahydroquinoxaline	500nM	Fc1ccc2c(c1)NC([*:1])CN2	Fc1ccccc1[*:1] >> C1CCC([*:1])CC1	T4_50nM	T3_500nM	1.95	1.59	0.36	0
+WO_Ex73	WO_Ex38			tetrahydroquinoline	5uM	Fc1ccc2c(c1)CC([*:1])CN2	c1ccc([*:1])cc1 >> [H][*:1]	T3_500nM	T2u_5uM_500nM_untested	2.00	1.35	0.647	0
+WO_Ex23	WO_Ex24			benzomorpholine_benzoxazine	5uM	Fc1ccc2c(c1)N([*:1])CC(c1ccccc1)O2	[H][*:1] >> O=C(C[*:1])c1ccc(F)cc1	T2u_5uM_500nM_untested	T2u_5uM_500nM_untested	1.98	1.43	0.553	0
+WO_Ex49	WO_Ex48			benzomorpholine_benzoxazine	5uM	O=C1Nc2ccc([*:1])cc2OC1c1ccccc1	N[*:1] >> F[*:1]	T1_weak_or_50uM	T0_inactive	1.20	0.77	0.431	0
+CUR_4c	CUR_9a	4c	9a	tetrahydroquinoxaline	5uM	Fc1ccc2c(c1)NC(c1ccc(Cl)cc1)CN2[*:1]	[H][*:1] >> CS(=O)(=O)[*:1]	T4_50nM	T1_weak_or_50uM	1.81	1.40	0.41	0
+WO_Ex22	CUR_4c		4c	tetrahydroquinoxaline	5uM	Fc1ccc2c(c1)NC([*:1])CN2	[H][*:1] >> Clc1ccc([*:1])cc1	T2u_5uM_500nM_untested	T4_50nM	2.20	1.81	0.39	0
+WO_Ex22	CUR_3b		3b	tetrahydroquinoxaline	5uM	Fc1ccc2c(c1)NCC([*:1])N2	[H][*:1] >> Cc1ccc([*:1])cc1F	T2u_5uM_500nM_untested	T3_500nM	2.20	1.82	0.38	0
+WO_Ex42	WO_Ex48			benzomorpholine_benzoxazine	5uM	O=C1Nc2ccc(F)cc2OC1[*:1]	[H][*:1] >> c1ccc([*:1])cc1	T0_inactive	T0_inactive	1.14	0.77	0.369	0
+WO_Ex22	CUR_S-4a		S-4a	tetrahydroquinoxaline	5uM	Fc1ccc2c(c1)NC([*:1])CN2	[H][*:1] >> c1ccc([*:1])cc1	T2u_5uM_500nM_untested	T3_500nM	2.20	1.85	0.35	0

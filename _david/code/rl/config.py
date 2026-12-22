@@ -227,6 +227,12 @@ class Config:
             raise ValueError("patience must be non-negative")
         if self.min_epochs > self.epochs:
             raise ValueError("min_epochs cannot exceed epochs")
+        if not math.isfinite(self.beta):
+            raise ValueError(f"beta must be finite, got {self.beta!r}")
+        if not (math.isfinite(self.sa_reward_one) and math.isfinite(self.sa_reward_zero)):
+            raise ValueError(
+                f"sa_reward_one and sa_reward_zero must be finite, got {(self.sa_reward_one, self.sa_reward_zero)!r}"
+            )
         if self.sa_reward_one >= self.sa_reward_zero:
             raise ValueError("sa_reward_one must be below sa_reward_zero")
         if self.monitor_sample_size < 0:

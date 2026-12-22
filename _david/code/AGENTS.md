@@ -7,10 +7,10 @@ Code is the single source of truth. Read [`rl/config.py`](rl/config.py) (`Config
 | Package | Role | Key Modules |
 | :--- | :--- | :--- |
 | `rl/` | Human-steered RL training & 3D scoring loop | `config.py`, `objectives.py`, `run.py`, `scorers/{conformers,rocs,dissimilarity}.py`, `infra/{butina,parallel,prior_cache,provenance}.py` |
-| `analysis/` | Post-hoc diagnostics & cross-run scorecards | `health.py`, `collapse.py`, `diversity.py`, `cross_eval.py`, `atlas_v2.py` + `atlas_v2_assets/`, `scorecard.py`, `figures.py`, `metrics.py`, `report.py` |
+| `analysis/` | Post-hoc diagnostics & cross-run scorecards | `health.py`, `collapse.py`, `diversity.py`, `cross_eval.py`, `sar_3d.py`, `bioactivity_eval.py`, `atlas_v2.py` + `atlas_v2_assets/`, `scorecard.py`, `figures.py`, `metrics.py`, `report.py` |
 | `tools/` | Stop-arm rebuild & MetaCentrum PBS tooling | `score_arms.py`, `metacentrum/{submit,monitor,job}.py`, `metacentrum/README.md` |
 | `micro_studies/` | Standalone conformer/basin/diversity studies | `conformer/`, `basin/`, `diversity_audit/`, `campaign_history.py` *(study configs never auto-change `rl/config.py`)* |
-| `tests/` | High-signal behavioural & invariant tests | `test_rl.py`, `test_analysis.py`, `test_tools.py` |
+| `tests/` | High-signal behavioural & invariant tests | `test_rl.py`, `test_analysis.py`, `test_bioactivity_eval.py`, `test_tools.py` |
 
 **Acyclic dependency boundaries** (enforced by `TestArchitectureBoundaries` in `tests/test_rl.py`): `rl/` imports nothing from `tools/`, `analysis/`, `micro_studies/`, or `_david/archive/`; `tools/metacentrum/job.py` uses Python stdlib only.
 
@@ -49,5 +49,6 @@ $PY -m _david.code.analysis.health
 $PY -m _david.code.analysis.collapse
 $PY -m _david.code.analysis.atlas_v2
 $PY -m _david.code.analysis.scorecard --preset all
+$PY -m _david.code.analysis.bioactivity_eval score <run_dir> --top-3d 100
 $PY -m _david.code.tools.score_arms <run_dir>
 ```

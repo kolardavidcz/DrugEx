@@ -46,6 +46,15 @@
       </div>
       <input class="search-box" id="search" placeholder="search run ID, scheme…">
       <button type="button" class="btn sm active" id="btn-slice-cleanconc" title="All full-scale runs incl. collapsed &amp; unlearned (excludes pilot &amp; incomplete); click to narrow to Clean + Conc only">Clean + Col</button>
+      <button type="button" class="btn sm" id="btn-toggle-archived" title="Toggle archived older training regimes (Wave-1 greedy ref, ETKDG+MMFF ref, MMFF94s)">📦 + Archived</button>
+      <select id="slice-regime" class="filter-pill-select" title="Filter by training era / reference-selection regime">
+        <option value="active">Era: Active (Butina)</option>
+        <option value="all">Era: All (Active + Archived)</option>
+        <option value="wave1_greedy">Archived: Wave-1 (Greedy ref)</option>
+        <option value="etkdg_mmff_ref">Archived: ETKDG + MMFF ref</option>
+        <option value="mmff94s">Archived: MMFF94s</option>
+        <option value="other_archive">Archived: Other</option>
+      </select>
       <button type="button" class="btn sm" id="btn-slice-fdef" title="color_ff = fdef">fdef</button>
       <button type="button" class="btn sm" id="btn-slice-raw" title="minimize = false (pure ETKDGv3)">raw</button>
       <button type="button" class="btn sm" id="btn-slice-opt" title="minimize = true (archived MMFF94s)">opt</button>
@@ -66,6 +75,10 @@
         <option value="">2D Dissim: All</option>
         <option value="any_dissim">Only 2D Dissim</option>
         <option value="murcko_ecfp4">murcko_ecfp4</option>
+        <option value="gen_murcko_ecfp4">gen_murcko_ecfp4</option>
+        <option value="murcko_ecfp6">murcko_ecfp6</option>
+        <option value="gen_murcko_ecfp6">gen_murcko_ecfp6</option>
+        <option value="gen_murcko_mcs">gen_murcko_mcs</option>
         <option value="rdkfp">rdkfp</option>
         <option value="off">No 2D Dissim (Phase 1)</option>
         <option value="phase2">All Phase 2 (incl. β=0.2)</option>

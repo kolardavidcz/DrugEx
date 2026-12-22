@@ -304,7 +304,7 @@ def butina_clusters_sparse_keys(
     key_sets: Sequence[set[int] | frozenset[int] | Sequence[int] | None],
     *,
     sim_threshold: float = BUTINA_UNFOLDED_SIM,
-    chunk_size: int = 1024,
+    chunk_size: int = 256,
 ) -> dict[str, Any]:
     """Exact CSR-accelerated Taylor-Butina clustering (Butina 1999, ``reordering=True``) on unfolded keys.
 
@@ -512,16 +512,19 @@ def alien_ecfp4_bit_ratio(
     return alien / len(keys)
 
 
-def _scaled_shannon_entropy(counts: Sequence[int]) -> float | None:
-    """Normalized Shannon entropy in [0, 1]: -sum(p log2 p) / log2(n) (RuSH SI Eq. S1)."""
+def _scaled_shannon_entropy(
+    counts: Sequence[int], *, max_bins: int | None = None
+) -> float | None:
+    """Normalized Shannon entropy in [0, 1]: -sum(p log2 p) / log2(bins) (RuSH SI Eq. S1)."""
     arr = np.asarray([c for c in counts if c > 0], dtype=float)
     n = arr.size
     if n == 0:
         return None
-    if n == 1:
+    bins = max(n, int(max_bins)) if max_bins is not None else n
+    if bins <= 1 or n == 1:
         return 0.0
     p = arr / arr.sum()
-    return round(float(-(p * np.log2(p)).sum() / math.log2(n)), 4)
+    return round(float(-(p * np.log2(p)).sum() / math.log2(bins)), 4)
 
 
 def scaffold_entropy_metrics(
@@ -603,7 +606,7 @@ def scaffold_entropy_metrics(
         "eff_scaffolds": eff_scaff,
         "f50": f50,
         "sse_all": _scaled_shannon_entropy(ordered),
-        "sse_10": _scaled_shannon_entropy(ordered[:10]),
+        "sse_10": _scaled_shannon_entropy(ordered[:10], max_bins=10),
         "acyclic_pct": acyclic_pct,
     }
 

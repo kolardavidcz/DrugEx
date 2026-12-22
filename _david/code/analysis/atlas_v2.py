@@ -258,6 +258,24 @@ def _attach_mol_3d(
     return out
 
 
+def _run_regime(run_dir: Path | None) -> tuple[bool, str]:
+    """Classify a run directory as ``(is_archived, regime_key)`` from its path."""
+    if run_dir is None:
+        return False, "active_butina"
+    parts = run_dir.parts
+    if "archive" not in parts:
+        return False, "active_butina"
+    arch_idx = parts.index("archive")
+    bucket = parts[arch_idx + 1] if arch_idx + 1 < len(parts) else ""
+    if bucket == "wave1_greedy_ref":
+        return True, "wave1_greedy"
+    if bucket == "ETKDG_mmff_ref":
+        return True, "etkdg_mmff_ref"
+    if bucket == "MMFF94s":
+        return True, "mmff94s"
+    return True, "other_archive"
+
+
 def _tree_run(
     record: dict[str, Any],
     run_dir: Path | None = None,
@@ -267,6 +285,7 @@ def _tree_run(
 ) -> dict[str, Any]:
     """Convert one collapse scan record into the template's run object."""
     axes = record.get("axes") or {}
+    is_archived, regime = _run_regime(run_dir)
     m3d = mol_3d_map or {}
     best_clean = _attach_mol_3d(record.get("best_clean") or [], m3d)
     best_desired = _attach_mol_3d(record.get("best_desired") or [], m3d)
@@ -281,6 +300,8 @@ def _tree_run(
         "verdict": record["verdict"],
         "repo": record["repo"],
         "legacy": bool(record.get("legacy")),
+        "archived": is_archived,
+        "regime": regime,
         "state": record["state"],
         "hours": record.get("hours"),
         "epochs_run": record.get("epochs_run"),
@@ -289,7 +310,12 @@ def _tree_run(
         "factors": _factors(axes),
         "arms": record.get("arms") or {},
         "chemistry": record.get("chemistry") or {},
-        "medchem": record.get("medchem") or {},
+        "medchem": {
+            k: v
+            for k, v in (record.get("medchem") or {}).items()
+            if "circles" not in k
+            and k not in ("wetlab_near_hits", "clean_true_hop_butina", "novelty_rate", "prior_echo_rate")
+        },
         "hac_drift": record.get("hac_drift"),
         "postpeak_decay": record.get("postpeak_decay"),
         "curve": record.get("curve") or {},
@@ -310,9 +336,21 @@ def _tree_run(
     if run_3d_map and record["run"] in run_3d_map:
         tree_run["common_3d"] = run_3d_map[record["run"]]
 
-    profile = load_profile(run_dir or (OUTPUT_ROOT / record["run"]))
-    summary = record.get("diversity") or {}
-    source = profile or summary
+    from _david.code.analysis.collapse import _strip_retired_diversity
+
+    target_dir = run_dir or (OUTPUT_ROOT / record["run"])
+    profile = load_profile(target_dir)
+    if profile is None and is_archived:
+        raw_div_path = target_dir / "cache_stats" / "diversity.json"
+        if raw_div_path.is_file():
+            try:
+                raw_prof = json.loads(raw_div_path.read_text(encoding="utf-8"))
+                if isinstance(raw_prof, dict):
+                    profile = _strip_retired_diversity(raw_prof)
+            except (OSError, json.JSONDecodeError):
+                profile = None
+    summary = _strip_retired_diversity(record.get("diversity") or {})
+    source = _strip_retired_diversity(profile) if isinstance(profile, dict) else summary
     diversity = {key: source[key] for key in ("arms", "thumb") if source.get(key)}
     if diversity:
         stop_arm = diversity.setdefault("arms", {}).setdefault("stop", {})
@@ -565,6 +603,7 @@ def tree_payload(
         "generated": scan.get("generated"),
         "roots": scan.get("roots") or [],
         "since": scan.get("since"),
+        "has_archived": any(r.get("archived") for r in runs),
         "runs": runs,
         "families": families,
         "available_layers": [dict(layer) for layer in LAYERS],
@@ -640,8 +679,10 @@ def render(payload: dict[str, Any], out: Path) -> None:
             _add(scaf.get("best_mol_smiles"))
 
     payload["svgs"] = svgs
-    payload_no_svgs = {**payload, "svgs": {}}
-    serialized = json.dumps(payload_no_svgs, ensure_ascii=False, separators=(",", ":"))
+    payload_no_svgs = _sanitize_json({**payload, "svgs": {}})
+    serialized = json.dumps(
+        payload_no_svgs, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
     # Escape closing tag prefixes so embedded strings cannot terminate <script>.
     serialized = serialized.replace("</", "<\\/")
     svgs_raw = json.dumps(svgs, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -655,8 +696,21 @@ def render(payload: dict[str, Any], out: Path) -> None:
     logger.info(f"wrote {out} ({out.stat().st_size / 1e6:.1f} MB, {len(svgs)} SVGs)")
 
 
+def _sanitize_json(obj: Any) -> Any:
+    """Recursively replace non-finite floats (NaN/Inf) with None so JSON.parse never breaks."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_json(v) for v in obj]
+    if isinstance(obj, tuple):
+        return [_sanitize_json(v) for v in obj]
+    return obj
+
+
 def _scan_is_stale(scan_path: Path, output_root: Path, *, include_archive: bool = False) -> bool:
-    """Return True if ``scan_path`` is missing, mismatched on archive flag, or older than a run."""
+    """Return True if ``scan_path`` is missing, mismatched on archive flag/run set, or older than a run."""
     if not scan_path.is_file():
         return True
     try:
@@ -665,12 +719,19 @@ def _scan_is_stale(scan_path: Path, output_root: Path, *, include_archive: bool 
             return True
     except (OSError, UnicodeError, json.JSONDecodeError):
         return True
+    cached_runs = {
+        str(r.get("run") or "") for r in (cached.get("runs") or []) if isinstance(r, dict)
+    }
     scan_mtime = scan_path.stat().st_mtime_ns
+    disk_runs: set[str] = set()
     for run_dir in iter_run_dirs(output_root, include_archive=include_archive):
         manifest = run_dir / "manifest.json"
-        if manifest.is_file() and manifest.stat().st_mtime_ns > scan_mtime:
+        if not manifest.is_file():
+            continue
+        disk_runs.add(run_dir.name)
+        if manifest.stat().st_mtime_ns > scan_mtime:
             return True
-    return False
+    return disk_runs != cached_runs
 
 
 def main(argv: list[str] | None = None) -> int:

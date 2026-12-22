@@ -131,10 +131,11 @@ def load_models(cfg: Config) -> tuple[VocSmiles, SequenceRNN, SequenceRNN]:
 
 
 def sample(model: SequenceRNN, n: int, batch: int = 500) -> list[str]:
-    """Sample exactly ``n`` SMILES from ``model`` in batches of ``batch``."""
+    """Sample exactly ``n`` SMILES from ``model`` in batches of ``batch`` under ``torch.no_grad()``."""
     drawn: list[str] = []
-    while len(drawn) < n:
-        drawn.extend(model.sample(min(batch, n - len(drawn))))
+    with torch.no_grad():
+        while len(drawn) < n:
+            drawn.extend(model.sample(min(batch, n - len(drawn))))
     return drawn[:n]
 
 
@@ -311,6 +312,7 @@ class _TrainBatchLogger:
         self._saved: list[tuple[Any, str, Any]] = []
         self._epoch = 0
         self._raw_smiles: list[str] | None = None
+        self._stereo_keys: list[str] | None = None
 
     def _patch(self, obj: Any, attr: str, replacement: Any) -> None:
         self._saved.append((obj, attr, getattr(obj, attr)))
@@ -327,7 +329,9 @@ class _TrainBatchLogger:
         raw_smiles = self._raw_smiles or scored_smiles
         obj_keys = list(self.explorer.env.getScorerKeys())
         flat_rewards = np.asarray(rewards, dtype=float).ravel()
-        active_stereo = {k: v for k, v in stereo_diag.items() if any(v)}
+        if self._stereo_keys is None:
+            self._stereo_keys = list(stereo_diag.keys())
+        locked_stereo_keys = self._stereo_keys
 
         by_raw: dict[str, dict[str, Any]] = {}
         for idx, smi in enumerate(scored_smiles):
@@ -345,7 +349,8 @@ class _TrainBatchLogger:
                 entry[key] = round(float(val), 6) if pd.notna(val) else 0.0
             for dkey, dvals in diag.items():
                 entry[dkey] = round(float(dvals[idx]), 6) if idx < len(dvals) and valid == 1 else 0.0
-            for skey, svals in active_stereo.items():
+            for skey in locked_stereo_keys:
+                svals = stereo_diag.get(skey, ())
                 entry[skey] = str(svals[idx]) if idx < len(svals) and valid == 1 else ""
             by_raw[smi] = entry
 
@@ -368,7 +373,7 @@ class _TrainBatchLogger:
                 rec[key] = matched[key] if matched else 0.0
             for dkey in diag:
                 rec[dkey] = matched[dkey] if matched else 0.0
-            for skey in active_stereo:
+            for skey in locked_stereo_keys:
                 rec[skey] = matched[skey] if matched else ""
             rec["Reward"] = matched["Reward"] if matched else 0.0
             records.append(rec)
@@ -517,20 +522,27 @@ def _prepare_environment(
     env = build_environment(scorers, thresholds, scheme)
     prior_diag = components(env, prior_smiles)
     prior_stereo = stereo_components(env, prior_smiles)
-    saved = (
-        save_prior_bundle(
-            cfg,
-            run_dir / "reference.sdf",
-            prior_smiles,
-            prior_scores,
-            prior_diag,
-            stereo_diagnostics=prior_stereo,
-            origin=f"run:{run_dir.name}",
-        )
-        if use_cache
-        else None
-    )
-    status = f"miss:{saved.key}" if saved is not None else "bypassed"
+    had_timeouts = any(bool(getattr(s, "_last_chunk_timeouts", None)) for s in getattr(env, "scorers", ()))
+    if not use_cache:
+        status = "bypassed"
+    elif had_timeouts:
+        logger.warning("prior scoring had per-molecule timeouts; skipping prior cache publish")
+        status = "skipped:timeout"
+    else:
+        try:
+            saved = save_prior_bundle(
+                cfg,
+                run_dir / "reference.sdf",
+                prior_smiles,
+                prior_scores,
+                prior_diag,
+                stereo_diagnostics=prior_stereo,
+                origin=f"run:{run_dir.name}",
+            )
+            status = f"miss:{saved.key}" if saved is not None else "bypassed"
+        except OSError as exc:
+            logger.warning(f"prior cache publish failed ({exc}); continuing with local prior scores")
+            status = "publish_failed"
     return references, env, thresholds, prior_scores, prior_diag, prior_stereo, None, status
 
 
@@ -560,46 +572,70 @@ def _train_policy(
     if on_main:
         signal.signal(signal.SIGTERM, _on_sigterm)
 
-    with _TrainBatchLogger(explorer, run_dir):
-        monitor = _MetricsMonitor(
-            str(run_dir / "rl"),
-            save_smiles=True,
-            agent=agent if cfg.monitor_sample_size > 0 else None,
-            sample_size=cfg.monitor_sample_size,
-            seed=cfg.seed,
-            probe_dir=run_dir / "eval_probes" if cfg.monitor_sample_size > 0 else None,
-        )
-        completed = False
-        try:
-            explorer.fit(
-                monitor=monitor,
-                epochs=cfg.epochs,
-                patience=cfg.patience,
-                reload_interval=cfg.epochs + 1,
-                criteria="desired_ratio",
-                min_epochs=cfg.min_epochs,
+    # Wrap upstream SequenceRNN.sample/evolve in torch.no_grad() (11x faster, zero backprop graph).
+    saved_agent_methods: list[tuple[str, bool, Any]] = []
+    for attr in ("sample", "evolve"):
+        orig_method = getattr(agent, attr, None)
+        if callable(orig_method):
+            had_inst = attr in getattr(agent, "__dict__", {})
+            saved_agent_methods.append((attr, had_inst, orig_method))
+
+            def _make_nograd(fn: Any) -> Any:
+                def _wrapped(*args: Any, **kwargs: Any) -> Any:
+                    with torch.no_grad():
+                        return fn(*args, **kwargs)
+
+                return _wrapped
+
+            setattr(agent, attr, _make_nograd(orig_method))
+
+    try:
+        with _TrainBatchLogger(explorer, run_dir):
+            monitor = _MetricsMonitor(
+                str(run_dir / "rl"),
+                save_smiles=True,
+                agent=agent if cfg.monitor_sample_size > 0 else None,
+                sample_size=cfg.monitor_sample_size,
+                seed=cfg.seed,
+                probe_dir=run_dir / "eval_probes" if cfg.monitor_sample_size > 0 else None,
             )
-            completed = True
-        finally:
-            if on_main:
-                signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            completed = False
             try:
-                monitor.close()
-            except Exception:
-                pass
-            target = stop_path if completed else interrupted_path
-            try:
-                _save_model(explorer.getModel(), target)
-            except Exception:
-                logger.exception(f"failed to save {target.name}")
-            best_state = getattr(explorer, "bestState", None)
-            if completed and isinstance(best_state, dict):
+                explorer.fit(
+                    monitor=monitor,
+                    epochs=cfg.epochs,
+                    patience=cfg.patience,
+                    reload_interval=cfg.epochs + 1,
+                    criteria="desired_ratio",
+                    min_epochs=cfg.min_epochs,
+                )
+                completed = True
+            finally:
+                if on_main:
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
                 try:
-                    _save_model(best_state, run_dir / "models" / "best_desired_ratio.pkg")
+                    monitor.close()
                 except Exception:
-                    logger.exception("failed to save best_desired_ratio.pkg")
-            if on_main and previous is not None:
-                signal.signal(signal.SIGTERM, previous)
+                    pass
+                target = stop_path if completed else interrupted_path
+                try:
+                    _save_model(explorer.getModel(), target)
+                except Exception:
+                    logger.exception(f"failed to save {target.name}")
+                best_state = getattr(explorer, "bestState", None)
+                if isinstance(best_state, dict):
+                    try:
+                        _save_model(best_state, run_dir / "models" / "best_desired_ratio.pkg")
+                    except Exception:
+                        logger.exception("failed to save best_desired_ratio.pkg")
+                if on_main and previous is not None:
+                    signal.signal(signal.SIGTERM, previous)
+    finally:
+        for attr, had_inst, orig_method in saved_agent_methods:
+            if had_inst:
+                setattr(agent, attr, orig_method)
+            elif attr in getattr(agent, "__dict__", {}):
+                delattr(agent, attr)
 
     summary = _training_summary(run_dir / "rl_fit.tsv", cfg)
     logger.info(f"training summary: {summary}")
@@ -660,6 +696,7 @@ def _pipeline(
         _prepare_environment(cfg, run_dir, prior_smiles, scheme)
     )
     pipeline_timing["env_prepare_s"] = round(time.perf_counter() - t_env, 3)
+    abnormal = True
     try:
         objectives = env.getScorerKeys()
         ref_mol_for_rmsd = Chem.MolFromSmiles(cfg.reference_smiles)
@@ -713,24 +750,32 @@ def _pipeline(
         stop_arms, stop_timing = _evaluate_stop_arm(cfg, run_dir, agent, env)
         arms.update(stop_arms)
         pipeline_timing.update(stop_timing)
+        abnormal = False
     finally:
-        close_scorers(env)
+        close_scorers(env, terminate=abnormal)
 
     resolved.update(summary=summary, arms=arms)
     atomic_write_text(run_dir / "config.json", json.dumps(resolved, indent=2) + "\n")
     complete = stop_arm_complete(run_dir, cfg.n_final)
     if not complete:
         logger.error(f"incomplete stop arm: {STOP_ARM}")
+    checkpoints: dict[str, dict[str, str | None]] = {
+        STOP_ARM: {
+            "file": f"models/{STOP_ARM}.pkg",
+            "sha256": digest(run_dir / "models" / f"{STOP_ARM}.pkg"),
+        }
+    }
+    best_ckpt = run_dir / "models" / "best_desired_ratio.pkg"
+    if best_ckpt.is_file():
+        checkpoints["best_desired_ratio"] = {
+            "file": "models/best_desired_ratio.pkg",
+            "sha256": digest(best_ckpt),
+        }
     manifest.update(
         summary=summary,
         arms=arms,
         timing=pipeline_timing,
-        checkpoints={
-            STOP_ARM: {
-                "file": f"models/{STOP_ARM}.pkg",
-                "sha256": digest(run_dir / "models" / f"{STOP_ARM}.pkg"),
-            }
-        },
+        checkpoints=checkpoints,
         artifacts={name: desc for name, desc in ARTIFACTS.items() if (run_dir / name).exists()},
         state="complete" if complete else "failed",
         finished=datetime.now().isoformat(timespec="seconds"),

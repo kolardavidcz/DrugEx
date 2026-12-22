@@ -142,19 +142,22 @@ def _entropy_shannon(weights: list[int] | np.ndarray) -> float | None:
 
 
 def _scaffold_counts(
-    canonicals: list[str], mols: list[Chem.Mol | None] | None = None
+    canonicals: list[str],
+    mols: list[Chem.Mol | None] | None = None,
+    weights: list[int] | None = None,
 ) -> Counter[str]:
     counts: Counter[str] = Counter()
     parsed = mols if mols is not None else [Chem.MolFromSmiles(c) for c in canonicals]
-    for mol in parsed:
-        if mol is None:
+    mol_weights = weights if weights is not None else [1] * len(parsed)
+    for mol, weight in zip(parsed, mol_weights, strict=True):
+        if mol is None or weight <= 0:
             continue
         try:
             scaffold = MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
         except Exception:  # pragma: no cover - RDKit refuses some valences
             continue
         if scaffold:
-            counts[scaffold] += 1
+            counts[scaffold] += int(weight)
     return counts
 
 
@@ -392,7 +395,7 @@ def arm_profile(uniques: ArmUniques) -> dict[str, Any]:
     """Compute per-arm Taylor-Butina and effective scaffold diversity statistics."""
     effective = _entropy_shannon(uniques.counts)
     effective_molecules = round(effective, 1) if effective is not None else None
-    scaffolds = _scaffold_counts(uniques.canonicals, mols=uniques.mols)
+    scaffolds = _scaffold_counts(uniques.canonicals, mols=uniques.mols, weights=uniques.counts)
     effective_scaffolds = (
         round(_entropy_shannon(list(scaffolds.values())), 1) if scaffolds else None
     )

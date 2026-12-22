@@ -630,12 +630,16 @@ def frame_rocs_scale(
             stored = pd.to_numeric(frame[col], errors="coerce")
             s_comp = pd.to_numeric(frame[comp_pair[0]], errors="coerce")
             c_comp = pd.to_numeric(frame[comp_pair[1]], errors="coerce")
-            sw = float((config or {}).get("rocs_shape_weight", 1.0) or 1.0)
-            cw = float((config or {}).get("rocs_color_weight", 1.0) or 1.0)
+            raw_sw = (config or {}).get("rocs_shape_weight")
+            raw_cw = (config or {}).get("rocs_color_weight")
+            sw = 1.0 if raw_sw is None else float(raw_sw)
+            cw = 1.0 if raw_cw is None else float(raw_cw)
             if sw == 1.0 and cw == 1.0:
                 combo = s_comp + c_comp
-            else:
+            elif sw + cw > 0.0:
                 combo = 2.0 * (sw * s_comp + cw * c_comp) / (sw + cw)
+            else:
+                combo = s_comp + c_comp
             mask = (stored > 1e-6) & combo.notna()
             if mask.any():
                 ratio = float((combo[mask] / stored[mask]).median())
@@ -810,9 +814,15 @@ def align_lead_to_bank(
     alignment_shape_weight: float = 0.5,
 ) -> tuple[Chem.Mol, Chem.Mol, float, float, float, int] | None:
     """Generate conformers with ``generator`` and return the best overlay across ``refs``."""
+    from rdkit.Chem import rdMolTransforms
+
+    from _david.code.rl.scorers.rocs import (
+        _HAS_ALIGN_SHAPES_NO_NORM,
+        _normalize_color_props_fixed,
+        _shape_input_options,
+    )
     from drugex.training.scorers.rocs_rdkit import (
         _AXIS_SIGN_FLIPS,
-        _annotate_color_features,
         _canonicalize_conformer_inplace,
         _flip_conformer,
     )
@@ -823,14 +833,20 @@ def align_lead_to_bank(
     if not poses or not refs:
         return None
 
-    prep_refs = []
+    probe_opts = _shape_input_options(True) if _HAS_ALIGN_SHAPES_NO_NORM else None
+    prep_refs: list[tuple[Chem.Mol, int, Any]] = []
     for ref in refs:
         rc = Chem.Mol(ref)
         for cid in [c.GetId() for c in rc.GetConformers()]:
             _canonicalize_conformer_inplace(rc, cid)
-        if color_ff != "default" and not rc.HasProp("PUBCHEM_PHARMACOPHORE_FEATURES"):
-            _annotate_color_features(rc, color_ff=color_ff)
-        prep_refs.append(rc)
+        _normalize_color_props_fixed(rc, True, False, color_ff)
+        ref_cid = rc.GetConformer().GetId()
+        ref_si = (
+            rdShapeAlign.PrepareConformer(rc, ref_cid, probe_opts)
+            if _HAS_ALIGN_SHAPES_NO_NORM
+            else None
+        )
+        prep_refs.append((rc, ref_cid, ref_si))
 
     best_combo = -1.0
     best_result = None
@@ -838,29 +854,40 @@ def align_lead_to_bank(
         probe_base = Chem.Mol(pose)
         for cid in [c.GetId() for c in probe_base.GetConformers()]:
             _canonicalize_conformer_inplace(probe_base, cid)
-        if color_ff != "default" and not probe_base.HasProp("PUBCHEM_PHARMACOPHORE_FEATURES"):
-            _annotate_color_features(probe_base, color_ff=color_ff)
+        _normalize_color_props_fixed(probe_base, True, False, color_ff)
 
-        for ref_idx, ref_mol in enumerate(prep_refs):
-            ref_cid = ref_mol.GetConformer().GetId()
+        for ref_idx, (ref_mol, ref_cid, ref_si) in enumerate(prep_refs):
             for probe_conf in probe_base.GetConformers():
                 probe_cid = probe_conf.GetId()
                 for signs in _AXIS_SIGN_FLIPS:
                     trial = _flip_conformer(probe_base, probe_cid, signs)
                     try:
-                        res = rdShapeAlign.AlignMol(
-                            ref_mol,
-                            trial,
-                            refConfId=ref_cid,
-                            probeConfId=probe_cid,
-                            useColors=True,
-                            opt_param=float(alignment_shape_weight),
-                        )
+                        if _HAS_ALIGN_SHAPES_NO_NORM:
+                            probe_si = rdShapeAlign.PrepareConformer(trial, probe_cid, probe_opts)
+                            sh_raw, col_raw, xform = rdShapeAlign.AlignShapes(
+                                ref_si,
+                                probe_si,
+                                opt_param=float(alignment_shape_weight),
+                            )
+                            sh, col = float(sh_raw), float(col_raw)
+                            mat = np.eye(4, dtype=float)
+                            mat[:3, :3] = np.asarray(xform[:9], dtype=float).reshape(3, 3)
+                            mat[:3, 3] = np.asarray(xform[9:12], dtype=float)
+                            rdMolTransforms.TransformConformer(trial.GetConformer(probe_cid), mat)
+                        else:
+                            res = rdShapeAlign.AlignMol(
+                                ref_mol,
+                                trial,
+                                refConfId=ref_cid,
+                                probeConfId=probe_cid,
+                                useColors=True,
+                                opt_param=float(alignment_shape_weight),
+                            )
+                            if not isinstance(res, (tuple, list)) or len(res) < 2:
+                                continue
+                            sh, col = float(res[0]), float(res[1])
                     except Exception:
                         continue
-                    if not isinstance(res, (tuple, list)) or len(res) < 2:
-                        continue
-                    sh, col = float(res[0]), float(res[1])
                     if not (math.isfinite(sh) and math.isfinite(col)):
                         continue
                     combo = sh + col

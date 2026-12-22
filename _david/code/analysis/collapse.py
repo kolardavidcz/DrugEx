@@ -575,17 +575,6 @@ def _curate_stop_arm(
     sa_vals = [c["sa"] for _, _, c in curated if math.isfinite(c["sa"])]
     clean_rocs = [rocs for _, rocs, _ in clean_all]
 
-    clean_th_butina = (
-        int(
-            butina_clusters_sparse_keys(
-                [c["sparse_keys"] for _, _, c in clean_b],
-                sim_threshold=LEAD_UNFOLDED_SIM_GATE,
-            )["n_clusters"]
-        )
-        if clean_b
-        else 0
-    )
-
     seen_2ring: set[str] = set()
     clean_2ring_keys: list[tuple[int, ...]] = []
     for _, _, c in clean_all:
@@ -616,7 +605,6 @@ def _curate_stop_arm(
         wl_best_sim = round(float(best_wl_item[2]["nearest_active_sim"]), 3)
         wl_best_id = best_wl_item[2]["nearest_active_id"] or None
     wl_p90 = round(float(np.percentile(wl_sims, 90)), 3) if wl_sims else None
-    wl_near_hits = sum(1 for _, _, c in clean_all if c["wetlab_near_hit"])
 
     medchem: dict[str, Any] = {
         "n_desired_unique": n_tot,
@@ -632,10 +620,8 @@ def _curate_stop_arm(
         "sa_median": round(float(np.median(sa_vals)), 2) if sa_vals else None,
         "clean_rocs_median": round(float(np.median(clean_rocs)), 3) if clean_rocs else None,
         "true_hop_rocs_max": round(float(clean_b[0][1]), 3) if clean_b else None,
-        "clean_true_hop_butina": clean_th_butina,
         "clean_meaningful_scaffolds": clean_mean_scafs,
         "wetlab_active_sim_p90": wl_p90,
-        "wetlab_near_hits": wl_near_hits,
         "wetlab_best_sim": wl_best_sim,
         "wetlab_best_id": wl_best_id,
     }
@@ -1005,7 +991,10 @@ def _training_curve(run: Path) -> dict[str, Any]:
     }
     for key, column in columns.items():
         if column in frame.columns:
-            curve[key] = [round(float(v), 4) for v in frame[column]]
+            curve[key] = [
+                round(float(v), 4) if (pd.notna(v) and math.isfinite(float(v))) else None
+                for v in frame[column]
+            ]
     return curve
 
 
@@ -1126,12 +1115,98 @@ def _collapse_sources(run: Path) -> dict[str, list[int]]:
     return out
 
 
+_RETIRED_DIV_KEYS = frozenset(
+    {
+        "internal_diversity",
+        "scaffold_internal_diversity",
+        "sidechain_internal_diversity",
+        "effective_desired_yield",
+        "nn_sim_p50",
+        "nn_sim_p90",
+        "nn_sim_max",
+        "near_dup_rate",
+        "min_sim",
+        "novelty_rate",
+        "prior_echo_rate",
+        "series_score",
+        "clean_true_hop_butina",
+        "wetlab_near_hits",
+        "cross",
+        "prior_sim_p50",
+        "rotb_gt3_pct",
+    }
+)
+
+
+def _strip_retired_dict(d: dict[str, Any]) -> dict[str, Any]:
+    """Return a shallow copy of ``d`` with retired diversity/medchem keys removed."""
+    return {
+        k: v
+        for k, v in d.items()
+        if "circles" not in k and k not in _RETIRED_DIV_KEYS
+    }
+
+
+def _strip_retired_diversity(div: dict[str, Any]) -> dict[str, Any]:
+    """Strip retired keys recursively from a run's ``diversity`` dict and its ``arms`` subdicts."""
+    cleaned = _strip_retired_dict(div)
+    arms = cleaned.get("arms")
+    if isinstance(arms, dict):
+        cleaned["arms"] = {
+            arm_name: (_strip_retired_dict(arm_val) if isinstance(arm_val, dict) else arm_val)
+            for arm_name, arm_val in arms.items()
+        }
+    return cleaned
+
+
 def _load_collapse_cache(run: Path) -> dict[str, Any] | None:
     cache = run / "cache_stats" / "collapse_run.json"
     try:
         data = json.loads(cache.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+    record = data.get("record")
+    if not isinstance(record, dict):
+        return None
+
+    # Fast read-through for frozen archived runs (version >= 9): avoids hours of recomputing
+    # Butina/t-SNE across 368 historical MMFF94s / ETKDG_mmff_ref / wave1 runs while stripping
+    # all retired metric keys so they never enter collapse_scan.json or Atlas v2.
+    if "archive" in run.parts and int(data.get("version") or 0) >= 9:
+        cfg_file = run / "config.json"
+        if cfg_file.is_file():
+            with contextlib.suppress(OSError, json.JSONDecodeError):
+                cfg_raw = json.loads(cfg_file.read_text(encoding="utf-8"))
+                if isinstance(cfg_raw, dict):
+                    fresh_axes = _axes(cfg_raw)
+                    cur_axes = record.get("axes")
+                    if not isinstance(cur_axes, dict):
+                        record["axes"] = fresh_axes
+                    else:
+                        for ak, av in fresh_axes.items():
+                            if av is not None and cur_axes.get(ak) is None:
+                                cur_axes[ak] = av
+        div = record.get("diversity")
+        if isinstance(div, dict):
+            record["diversity"] = _strip_retired_diversity(div)
+        else:
+            record["diversity"] = {}
+        if isinstance(record.get("medchem"), dict):
+            record["medchem"] = _strip_retired_dict(record["medchem"])
+        div_cache = run / "cache_stats" / "diversity.json"
+        if div_cache.is_file():
+            with contextlib.suppress(OSError, json.JSONDecodeError):
+                raw_prof = json.loads(div_cache.read_text(encoding="utf-8"))
+                if isinstance(raw_prof, dict):
+                    clean_prof = _strip_retired_diversity(raw_prof)
+                    prof_ver = int(raw_prof.get("version") or 0)
+                    rec_stop_div = (record["diversity"].get("arms") or {}).get("stop") or {}
+                    prefer_fresh = prof_ver >= 9 and rec_stop_div.get("butina_desired") is None
+                    for key in ("arms", "thumb"):
+                        if clean_prof.get(key) and (prefer_fresh or not record["diversity"].get(key)):
+                            record["diversity"][key] = clean_prof[key]
+        return record
+
     if (
         data.get("version") != COLLAPSE_CACHE_VERSION
         or data.get("diversity_version") != _diversity_version()
@@ -1139,8 +1214,7 @@ def _load_collapse_cache(run: Path) -> dict[str, Any] | None:
         return None
     if data.get("sources") != _collapse_sources(run):
         return None
-    record = data.get("record")
-    return record if isinstance(record, dict) else None
+    return record
 
 
 def _save_collapse_cache(run: Path, record: dict[str, Any]) -> None:

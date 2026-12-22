@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,7 +70,10 @@ def walltime_seconds(value: str) -> int:
     if not match:
         raise ValueError(f"Invalid walltime {value!r}: expected HH:MM:SS")
     hours, minutes, seconds = (int(part) for part in match.groups())
-    return hours * 3600 + minutes * 60 + seconds
+    total = hours * 3600 + minutes * 60 + seconds
+    if total <= 0:
+        raise ValueError(f"Walltime must be positive, got {value!r}")
+    return total
 
 
 def routed_queue(walltime: str) -> str:
@@ -199,25 +204,56 @@ def head_revision() -> str:
 
 
 def _release_exists(revision: str) -> bool:
-    probe = f"test -d {shlex.quote(f'{STORAGE}/releases/{revision}')} && echo yes || echo no"
+    release = f"{STORAGE}/releases/{revision}"
+    pkg_rel = "tutorial/data/models/pretrained/smiles-rnn/Papyrus05.5_smiles_rnn_PT/Papyrus05.5_smiles_rnn_PT.pkg"
+    probe = (
+        f"test -d {shlex.quote(release)} && test -f {shlex.quote(f'{release}/{pkg_rel}')} "
+        "&& echo yes || echo no"
+    )
     return remote(probe).strip() == "yes"
 
 
 def ensure_release(revision: str | None = None, *, force: bool = False) -> str:
-    """Implicitly stage ``$STORAGE/releases/<sha>`` only if absent (or ``force=True``)."""
-    revision = revision or head_revision()
+    """Implicitly stage ``$STORAGE/releases/<sha>`` atomically only if absent (or ``force=True``)."""
+    revision = (
+        _git("rev-parse", "--verify", f"{revision}^{{commit}}").strip()
+        if revision
+        else head_revision()
+    )
     release = f"{STORAGE}/releases/{revision}"
     if not force and _release_exists(revision):
         remote(f"ln -sfn {shlex.quote(release)} {shlex.quote(STORAGE + '/current')}")
         return revision
 
+    tmp_release = f"{STORAGE}/releases/.tmp.{revision}.{os.getpid()}"
     archive = _run(["git", "-C", str(PROJECT_ROOT), "archive", revision]).stdout
-    remote(f"mkdir -p {shlex.quote(release)} && tar -xf - -C {shlex.quote(release)}", stdin=archive)
+    try:
+        remote(
+            f"rm -rf {shlex.quote(tmp_release)} && mkdir -p {shlex.quote(tmp_release)} "
+            f"&& tar -xf - -C {shlex.quote(tmp_release)}",
+            stdin=archive,
+        )
 
-    pkg, vocab = Config().pretrained()
-    relative = pkg.parent.relative_to(PROJECT_ROOT)
-    remote(f"mkdir -p {shlex.quote(f'{release}/{relative}')}")
-    _run(["rsync", "-a", str(pkg), str(vocab), f"{HOST}:{release}/{relative}/"])
+        pkg, vocab = Config().pretrained()
+        relative = pkg.parent.relative_to(PROJECT_ROOT)
+        remote(f"mkdir -p {shlex.quote(f'{tmp_release}/{relative}')}")
+        _run(["rsync", "-a", str(pkg), str(vocab), f"{HOST}:{tmp_release}/{relative}/"])
+
+        if force:
+            remote(
+                f"rm -rf {shlex.quote(release)} && mv {shlex.quote(tmp_release)} {shlex.quote(release)}"
+            )
+        else:
+            remote(
+                f"if test -d {shlex.quote(release)}; then rm -rf {shlex.quote(tmp_release)}; "
+                f"else mv {shlex.quote(tmp_release)} {shlex.quote(release)}; fi"
+            )
+    except BaseException:
+        try:
+            remote(f"rm -rf {shlex.quote(tmp_release)}")
+        except BaseException:
+            pass
+        raise
 
     local_cache = PROJECT_ROOT / "_david" / "prior_cache"
     if local_cache.is_dir() and any(local_cache.iterdir()):
@@ -249,9 +285,18 @@ def stage_spec(job: Job, revision: str) -> str:
 def submit(job: Job, revision: str | None = None, *, force_sync: bool = False) -> str:
     """Ensure release is staged (implicit), upload spec, and queue one PBS job."""
     for delta in job.args:
-        name = delta.split("=", 1)[0]
+        name = delta.split("=", 1)[0].strip()
         if name in RESERVED:
             raise SystemExit(f"{name} is owned by the PBS job; drop it from deltas")
+
+    active_ids = remote(
+        f"qselect -u {shlex.quote(USER)} -N {shlex.quote(job.name)} 2>/dev/null || true"
+    ).split()
+    if active_ids:
+        raise SystemExit(
+            f"active PBS job(s) already exist with name {job.name!r} ({', '.join(active_ids)}); "
+            "pick a unique --name or cancel the existing job first to avoid clobbering spec.json"
+        )
 
     revision = ensure_release(revision, force=force_sync)
     release = f"{STORAGE}/releases/{revision}"
@@ -268,14 +313,16 @@ def submit(job: Job, revision: str | None = None, *, force_sync: bool = False) -
         f"RUN_SPEC={spec},STORAGE_DIR={STORAGE},RELEASE_DIR={release}",
         f"{release}/{PACKAGE}/tools/metacentrum/pbs_launcher.sh",
     ]
-    print(f"queue    : {job.queue_label}")
-    print(f"resources: {job.resources}, walltime={job.walltime}")
-    if job.mode == "rebuild":
-        print(f"rebuild  : {len(job.runs)} run(s) -> {' '.join(job.runs)}")
-    else:
-        print(f"deltas   : {' '.join(job.args) or '(none)'}")
     job_id = remote(shlex.join(command)).strip()
-    print(f"\nsubmitted {job.name}: {job_id}")
+    detail = (
+        f"rebuild={len(job.runs)}({','.join(job.runs)})"
+        if job.mode == "rebuild"
+        else (" ".join(job.args) or "(defaults)")
+    )
+    print(
+        f"submitted {job.name}: {job_id} "
+        f"[{job.queue_label}, {job.ncpus}c/{job.mem_gb}g/{job.walltime}] {detail}"
+    )
     return job_id
 
 
@@ -413,7 +460,8 @@ def pull(name: str | None) -> None:
     studies_root = PROJECT_ROOT / "_david" / "studies"
     destination = output_root / "new_runs"
     destination.mkdir(parents=True, exist_ok=True)
-    command = ["rsync", "-az", "--prune-empty-dirs", "--info=progress2"]
+    info_flag = "--info=progress2" if sys.stdout.isatty() else "--info=stats1"
+    command = ["rsync", "-azu", "--prune-empty-dirs", info_flag]
     if name:
         command += ["--include=*/", f"--include=*_{name}/***", "--exclude=*"]
     else:
@@ -467,7 +515,7 @@ def stale_runs() -> list[str]:
     script = (
         f"cd {shlex.quote(STORAGE + '/_david/output')} 2>/dev/null || exit 0\n"
         'for d in */; do d=${d%/}; '
-        '[ -f "$d/manifest.json" ] && [ -d "$d/models" ] || continue; '
+        '[ -f "$d/manifest.json" ] && [ -f "$d/models/desired_ratio_at_stop.pkg" ] || continue; '
         f'[ -f "$d/final_{STOP_ARM}.tsv" ] && continue; '
         'echo "$d"; done'
     )
