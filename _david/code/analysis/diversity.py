@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem.Scaffolds import MurckoScaffold
+from rdkit.SimDivFilters import rdSimDivPickers
 from scipy.stats import entropy as shannon_entropy
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
@@ -161,17 +162,29 @@ def _scaffold_counts(
     return counts
 
 
+def _diverse_subsample(
+    pairs: list[tuple[Any, int]], limit: int = THUMB_POINTS, *, seed: int = 42
+) -> list[tuple[Any, int]]:
+    """Select up to ``limit`` chemically diverse molecules via RDKit MaxMinPicker."""
+    if len(pairs) <= limit:
+        return pairs
+    fps = [fp for fp, _ in pairs]
+    picked = list(rdSimDivPickers.MaxMinPicker().LazyBitVectorPick(fps, len(fps), limit, seed=seed))
+    return [pairs[i] for i in picked]
+
+
 def _thumb_coordinates(
     stop: Any,
     prior: Any,
     *,
     reference_smiles: str = EGCG,
 ) -> dict[str, Any] | None:
-    """2-D exact-Tanimoto t-SNE (Orlov et al. 2024) of stop, prior, and true reference ligand.
+    """2-D exact-Tanimoto PCA-initialized t-SNE (Kobak & Berens 2019; Orlov et al. 2024).
 
-    Embeds up to ``THUMB_POINTS`` molecules per arm plus ``reference_smiles`` into one shared
-    ECFP4 Tanimoto distance matrix via :class:`sklearn.manifold.TSNE`, falling back to
-    :class:`sklearn.decomposition.PCA` when the combined pool has fewer than 10 items.
+    Samples up to ``THUMB_POINTS`` diverse molecules per arm via RDKit ``MaxMinPicker`` plus
+    ``reference_smiles``, and embeds their shared ECFP4 Tanimoto distance matrix via PCA-initialized
+    :class:`sklearn.manifold.TSNE` (falling back to :class:`sklearn.decomposition.PCA` when
+    ``n < 10`` or ``init="random"`` if PCA initialization is degenerate).
     """
     stop_pairs = [
         (fp, int(flag))
@@ -186,10 +199,8 @@ def _thumb_coordinates(
     if len(stop_pairs) + len(prior_pairs) < 3:
         return None
 
-    stop_step = max(1, len(stop_pairs) // THUMB_POINTS)
-    prior_step = max(1, len(prior_pairs) // THUMB_POINTS)
-    sub_stop = stop_pairs[::stop_step]
-    sub_prior = prior_pairs[::prior_step]
+    sub_stop = _diverse_subsample(stop_pairs, THUMB_POINTS, seed=42)
+    sub_prior = _diverse_subsample(prior_pairs, THUMB_POINTS, seed=42)
 
     ref_mol = Chem.MolFromSmiles(reference_smiles) if reference_smiles else None
     ref_fp = morgan_fp(ref_mol) if ref_mol is not None else None
@@ -208,6 +219,10 @@ def _thumb_coordinates(
             "desired": [int(d) for d in flags],
         }
 
+    matrix = np.zeros((n_all, FINGERPRINT_BITS), dtype=np.float32)
+    for row, fp in enumerate(fps):
+        DataStructs.ConvertToNumpyArray(fp, matrix[row])
+
     if n_all >= 10:
         dist = np.zeros((n_all, n_all), dtype=np.float32)
         for i in range(n_all - 1):
@@ -218,10 +233,18 @@ def _thumb_coordinates(
             dist[i, i + 1 :] = d_row
             dist[i + 1 :, i] = d_row
         perp = float(min(30, max(5, (n_all - 1) // 3)))
+        init_opt: Any = "random"
+        try:
+            pca_xy = PCA(n_components=2, random_state=42).fit_transform(matrix).astype(np.float32)
+            std0 = float(np.std(pca_xy[:, 0]))
+            if math.isfinite(std0) and std0 > 1e-12 and np.all(np.isfinite(pca_xy)):
+                init_opt = (pca_xy / std0 * 1e-4).astype(np.float32)
+        except Exception:
+            init_opt = "random"
         coords = TSNE(
             n_components=2,
             metric="precomputed",
-            init="random",
+            init=init_opt,
             learning_rate="auto",
             perplexity=perp,
             random_state=42,
@@ -240,9 +263,6 @@ def _thumb_coordinates(
             "prior": _pack(coords[n_stop : n_stop + n_prior], [d for _, d in sub_prior]),
         }
 
-    matrix = np.zeros((n_all, FINGERPRINT_BITS), dtype=np.float32)
-    for row, fp in enumerate(fps):
-        DataStructs.ConvertToNumpyArray(fp, matrix[row])
     pca = PCA(n_components=2)
     pca.fit(matrix[: n_stop + n_prior])
     projections = pca.transform(matrix)

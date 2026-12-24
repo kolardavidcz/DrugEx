@@ -7,7 +7,6 @@ and tests can import pure metrics without pulling in plotting or preset orchestr
 from __future__ import annotations
 
 import bisect
-import heapq
 import json
 import math
 from collections import Counter, defaultdict
@@ -19,13 +18,18 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
-from rdkit.Chem import QED, FilterCatalog, MACCSkeys, rdFingerprintGenerator
+from rdkit.Chem import QED, MACCSkeys, rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from scipy import sparse
 
 from _david.code.analysis import _helpers
 from _david.code.rl.config import EGCG, PROJECT_ROOT
-from _david.code.rl.infra.butina import BUTINA_SIM_DEFAULT, butina_clusters, butina_summary
+from _david.code.rl.infra.butina import (
+    BUTINA_SIM_DEFAULT,
+    butina_clusters,
+    butina_from_neighbors,
+    butina_summary,
+)
 
 RDLogger.DisableLog("rdApp.*")
 
@@ -98,22 +102,9 @@ _MAX_INTRINSIC_CACHE = 40_000
 
 
 @lru_cache(maxsize=1)
-def _filter_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
-    """Lazily construct RDKit PAINS (split A/B/C), BRENK, and ChEMBL Glaxo filter catalogs."""
-    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
-    specs = {
-        "pains_a": enums.PAINS_A,
-        "pains_b": enums.PAINS_B,
-        "pains_c": enums.PAINS_C,
-        "brenk": enums.BRENK,
-        "glaxo": enums.CHEMBL_Glaxo,
-    }
-    out: dict[str, FilterCatalog.FilterCatalog] = {}
-    for key, cat_enum in specs.items():
-        params = FilterCatalog.FilterCatalogParams()
-        params.AddCatalog(cat_enum)
-        out[key] = FilterCatalog.FilterCatalog(params)
-    return out
+def _filter_catalogs() -> dict[str, Any]:
+    """Lazily retrieve shared RDKit PAINS (split A/B/C), BRENK, and ChEMBL Glaxo catalogs."""
+    return _helpers.get_filter_catalogs(("pains_a", "pains_b", "pains_c", "brenk", "glaxo"))
 
 
 @lru_cache(maxsize=8)
@@ -395,47 +386,7 @@ def butina_clusters_sparse_keys(
         if len(nbrs) > 1:
             nbrs.sort()
 
-    deg = [len(nbrs) for nbrs in neighbors]
-    heap: list[tuple[int, int]] = [(-deg[i], -i) for i in range(m) if deg[i] > 1]
-    heapq.heapify(heap)
-    seen = [False] * m
-    cluster_list: list[tuple[int, ...]] = []
-
-    while heap:
-        neg_d, neg_idx = heapq.heappop(heap)
-        idx = -neg_idx
-        if seen[idx]:
-            continue
-        cur_d = deg[idx]
-        if cur_d <= 1:
-            continue
-        if -neg_d != cur_d:
-            heapq.heappush(heap, (-cur_d, neg_idx))
-            continue
-
-        members_local = [idx]
-        seen[idx] = True
-        for nbr in neighbors[idx]:
-            if not seen[nbr]:
-                members_local.append(nbr)
-                seen[nbr] = True
-        cluster_list.append(tuple(orig_idx[pt] for pt in members_local))
-
-        affected: set[int] = set()
-        for pt in members_local:
-            for nbr in neighbors[pt]:
-                if not seen[nbr]:
-                    deg[nbr] -= 1
-                    affected.add(nbr)
-        for pt in affected:
-            if deg[pt] > 1:
-                heapq.heappush(heap, (-deg[pt], -pt))
-
-    for idx in range(m - 1, -1, -1):
-        if not seen[idx]:
-            cluster_list.append((orig_idx[idx],))
-
-    clusters = tuple(cluster_list)
+    clusters = butina_from_neighbors(neighbors, orig_idx)
     n_cl = len(clusters)
     cl_sizes = [len(c) for c in clusters]
     n_single = sum(1 for s in cl_sizes if s == 1)
@@ -880,16 +831,84 @@ def fast_pareto_ranks_3d(points: np.ndarray, max_rank: int | None = None) -> np.
     return ranks
 
 
-def exact_hv_3d(points: np.ndarray) -> float:
-    """Exact 3D dominated hypervolume above origin ``(0, 0, 0)``, pruning dominated interior first."""
+def pareto_ranks(points: np.ndarray, max_rank: int | None = None) -> np.ndarray:
+    """Assign exact 1-based Non-Dominated Sorting (NDS) ranks in arbitrary dimensions (2D/3D/4D+).
+
+    All objective columns are maximized; non-finite rows receive rank ``0``. Uses ``pymoo``'s
+    :class:`NonDominatedSorting` when installed (with ``fast_pareto_ranks_3d`` for 3D and an
+    exact pure-NumPy peeling fallback when ``pymoo`` is absent on cluster hosts).
+    """
+    pts = np.asarray(points, dtype=float)
+    n = len(pts)
+    if n == 0:
+        return np.zeros(0, dtype=int)
+    if pts.ndim != 2:
+        raise ValueError(f"points must be a 2D array, got shape {pts.shape}")
+    if pts.shape[1] == 3:
+        return fast_pareto_ranks_3d(pts, max_rank=max_rank)
+
+    finite_mask = np.all(np.isfinite(pts), axis=1)
+    ranks = np.zeros(n, dtype=int)
+    if not np.any(finite_mask):
+        return ranks
+    finite_idx = np.flatnonzero(finite_mask)
+    finite_pts = pts[finite_idx]
+
+    try:
+        from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
+
+        fronts = NonDominatedSorting().do(-finite_pts)
+        for f_idx, front in enumerate(fronts):
+            rank_val = f_idx + 1 if max_rank is None else min(f_idx + 1, max_rank + 1)
+            ranks[finite_idx[np.asarray(front, dtype=int)]] = rank_val
+        return ranks
+    except ImportError:
+        pass
+
+    remaining = np.arange(len(finite_pts), dtype=int)
+    cur_rank = 1
+    while remaining.size > 0:
+        if max_rank is not None and cur_rank > max_rank:
+            ranks[finite_idx[remaining]] = max_rank + 1
+            break
+        mask = _helpers.pareto_mask(finite_pts[remaining])
+        ranks[finite_idx[remaining[mask]]] = cur_rank
+        remaining = remaining[~mask]
+        cur_rank += 1
+    return ranks
+
+
+def exact_hv(points: np.ndarray) -> float:
+    """Exact dominated hypervolume above origin ``0^m`` in arbitrary dimensions (2D/3D/4D+).
+
+    All columns are maximized and clipped at ``0.0``. Uses ``pymoo.indicators.hv.HV`` when
+    installed, falling back cleanly to :func:`_helpers.dominated_volume`.
+    """
     pts = np.asarray(points, dtype=float)
     if not pts.size:
         return 0.0
+    if pts.ndim != 2:
+        raise ValueError(f"points must be a 2D array, got shape {pts.shape}")
     pts = pts[np.all(np.isfinite(pts), axis=1)]
     if not pts.size:
         return 0.0
-    front = pts[fast_pareto_mask_3d(pts)]
-    return round(float(_helpers.dominated_volume(front)), 5)
+    clipped = np.clip(pts, 0.0, None)
+    n_obj = clipped.shape[1]
+    front = clipped[fast_pareto_mask_3d(clipped)] if n_obj == 3 else clipped[_helpers.pareto_mask(clipped)]
+    if not len(front):
+        return 0.0
+    try:
+        from pymoo.indicators.hv import HV
+
+        val = float(HV(ref_point=np.zeros(n_obj, dtype=float))(-front))
+        return round(val, 5)
+    except ImportError:
+        return round(float(_helpers.dominated_volume(front)), 5)
+
+
+def exact_hv_3d(points: np.ndarray) -> float:
+    """Exact 3D dominated hypervolume above origin ``(0, 0, 0)``, pruning dominated interior first."""
+    return exact_hv(points)
 
 
 def attach_pooled_pareto_metrics(

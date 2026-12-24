@@ -19,9 +19,8 @@ from rdkit.Chem import rdShapeAlign
 
 from _david.code.rl.infra.parallel import (
     SCORE_CHUNK,
-    _embed_one_isomer,
+    _embed_one_isomer_mols,
     build_embed_tasks,
-    parse_sdf_text,
     pool_can_run,
     resolve_workers,
     use_double_precision_pickling,
@@ -470,8 +469,7 @@ def _worker_embed_and_score(
     """Embed one stereoisomer with ETKDGv3 and score its conformers in-memory against ``_PREPARED_REFS``."""
     if _SEARCH is None:
         raise RuntimeError("ROCS worker pool was not initialized")
-    mol_idx, iso_idx, sdf_text = _embed_one_isomer(task)
-    confs = parse_sdf_text(sdf_text)
+    mol_idx, iso_idx, confs = _embed_one_isomer_mols(task)
     if not confs:
         return mol_idx, iso_idx, False, [], "", False
     groups, stereo, timed_out = _SEARCH.best_with_stereo(confs, prepared_refs=_PREPARED_REFS)
@@ -733,8 +731,7 @@ class ComboROCSScorer(RDKitROCSScorer):
         else:
             results = []
             for task in embed_tasks:
-                mol_idx, iso_idx, sdf_text = _embed_one_isomer(task)
-                confs = parse_sdf_text(sdf_text)
+                mol_idx, iso_idx, confs = _embed_one_isomer_mols(task)
                 if not confs:
                     results.append((mol_idx, iso_idx, False, [], "", False))
                     continue

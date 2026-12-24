@@ -92,7 +92,12 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
         Property("SA", modifier=ClippedScore(lower_x=cfg.sa_reward_zero, upper_x=cfg.sa_reward_one)),
     ]
     if cfg.include_qed:
-        scorers.append(Property("QED", modifier=None))
+        qed_mod = (
+            ClippedScore(lower_x=0.0, upper_x=cfg.qed_reward_one)
+            if cfg.qed_reward_one < 1.0
+            else None
+        )
+        scorers.append(Property("QED", modifier=qed_mod))
     if cfg.uses_2d_dissimilarity():
         r_one, r_zero = cfg.resolved_dissim_bounds()
         scorers.append(
@@ -101,6 +106,8 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
                 fp_type=cfg.dissim_fp,
                 modifier=ClippedScore(lower_x=r_zero, upper_x=r_one),
                 n_jobs=cfg.n_jobs,
+                alpha=cfg.dissim_alpha,
+                beta=cfg.dissim_beta,
             )
         )
     return scorers
@@ -123,6 +130,10 @@ def thresholds_from_scores(
         rule = rules[key]
         if isinstance(rule, FixedThreshold):
             cut = rule.value
+            if key == "QED" and not cfg.fixed_thresholds:
+                mod = by_key[key].getModifier()
+                if mod is not None:
+                    cut = float(np.asarray(mod(np.array([cut], dtype=float))).ravel()[0])
         elif isinstance(rule, ReferenceScoreThreshold):
             if ref_mol is None:
                 ref_mol = Chem.MolFromSmiles(cfg.reference_smiles)

@@ -59,8 +59,14 @@ _ENTRYPOINTS = (
     f"{PACKAGE}/rl/run.py",
     f"{PACKAGE}/analysis/report.py",
     f"{PACKAGE}/analysis/diversity.py",
+    f"{PACKAGE}/analysis/collapse.py",
+    f"{PACKAGE}/analysis/scorecard.py",
     f"{PACKAGE}/tools/metacentrum/job.py",
     f"{PACKAGE}/tools/metacentrum/pbs_launcher.sh",
+)
+_SYNC_REFERENCE_FILES = (
+    Path("_david/data/references/nmnat2_egcg_analogs_curated.tsv"),
+    Path("_david/data/cache/references/papyrus_sillywalks_ref.json"),
 )
 _STUDY_COMPLETE_MARKERS = ("summary.json", "report.md", "REPORT.md", "config.json")
 
@@ -115,6 +121,18 @@ class Job:
                 raise ValueError("a rebuild takes no deltas: it replays the run's config")
         elif self.runs:
             raise ValueError("runs only apply to mode='rebuild'")
+        elif self.args:
+            if len(self.args) % 2 != 0:
+                raise ValueError(
+                    "Job.args for mode='train' must be ('--set', 'NAME=VALUE') pairs"
+                )
+            for idx in range(0, len(self.args), 2):
+                flag, value = self.args[idx], self.args[idx + 1]
+                if flag != "--set" or "=" not in value or value.startswith("-"):
+                    raise ValueError(
+                        f"Job.args for mode='train' must be ('--set', 'NAME=VALUE') pairs, "
+                        f"got ({flag!r}, {value!r})"
+                    )
         if min(self.ncpus, self.mem_gb, self.scratch_gb) < 1:
             raise ValueError("PBS resources must be positive")
         needed = MEM_GB_PER_CORE * self.ncpus
@@ -238,6 +256,12 @@ def ensure_release(revision: str | None = None, *, force: bool = False) -> str:
         relative = pkg.parent.relative_to(PROJECT_ROOT)
         remote(f"mkdir -p {shlex.quote(f'{tmp_release}/{relative}')}")
         _run(["rsync", "-a", str(pkg), str(vocab), f"{HOST}:{tmp_release}/{relative}/"])
+        for rel_ref in _SYNC_REFERENCE_FILES:
+            local_ref = PROJECT_ROOT / rel_ref
+            if local_ref.is_file():
+                remote_parent = f"{tmp_release}/{rel_ref.parent.as_posix()}"
+                remote(f"mkdir -p {shlex.quote(remote_parent)}")
+                _run(["rsync", "-a", str(local_ref), f"{HOST}:{remote_parent}/"])
 
         if force:
             remote(

@@ -11,16 +11,23 @@ from rdkit import Chem
 from rdkit.Chem import rdMolAlign
 
 from _david.code.analysis.bioactivity_eval import (
+    _attach_medchem_batch_columns,
+    audit_decoy_multivariate_bias,
     bedroc_score,
     calibrated_survival_funnel,
-    cns_mpo,
     compute_medchem_dmpk,
     enrichment_factor,
     esol_log_s,
     evaluate_nmnat2_sar_flags,
     extract_experimental_mmps,
+    extract_thq_rgroup_matrix,
     generate_property_matched_decoys,
     roc_auc_score_exact,
+    rule_of_cns,
+    spacial_score,
+    standardize_mol_chembl,
+    stratified_bootstrap_auc,
+    syba_score,
 )
 from _david.code.analysis.sar_3d import (
     NMNAT2FieldMap,
@@ -29,12 +36,15 @@ from _david.code.analysis.sar_3d import (
     align_best_conformer,
     build_or_load_templates,
     embed_etkdg,
+    esp_shape_similarity,
     load_curated_records,
 )
 
 
 class TestBioactivityInvariants(unittest.TestCase):
-    def test_esol_and_cns_mpo_bounds_and_sanity(self) -> None:
+    def test_esol_parity_rule_of_cns_sps_syba_and_chembl_standardizer(self) -> None:
+        from datamol.predictors import esol as dm_esol
+
         caffeine = Chem.MolFromSmiles("Cn1cnc2c1c(=O)n(C)c(=O)n2C")
         egcg = Chem.MolFromSmiles(
             "O=C(O[C@@H]1Cc2c(O)cc(O)cc2O[C@@H]1c1cc(O)c(O)c(O)c1)c1cc(O)c(O)c(O)c1"
@@ -43,14 +53,33 @@ class TestBioactivityInvariants(unittest.TestCase):
         assert caffeine is not None and egcg is not None and cur3c is not None
 
         for mol in (caffeine, egcg, cur3c):
-            mpo = cns_mpo(mol)
-            self.assertGreaterEqual(mpo, 0.0)
-            self.assertLessEqual(mpo, 6.0)
-            self.assertTrue(math.isfinite(esol_log_s(mol)))
+            self.assertAlmostEqual(esol_log_s(mol), float(dm_esol(mol)), places=12)
 
-        self.assertGreater(cns_mpo(caffeine), 5.0)
-        self.assertLess(cns_mpo(egcg), 3.5)
+        diazepam = Chem.MolFromSmiles("CN1C(=O)CN=C(c2ccccc2)c2cc(Cl)ccc21")
+        assert diazepam is not None
         self.assertGreater(esol_log_s(caffeine), esol_log_s(cur3c))
+        self.assertTrue(rule_of_cns(diazepam))
+        self.assertTrue(rule_of_cns(cur3c))
+        self.assertFalse(rule_of_cns(egcg))
+        self.assertGreater(spacial_score(cur3c), 10.0)
+
+        # ChEMBL parent standardizer strips counterion salt cleanly.
+        parent = standardize_mol_chembl("Fc1ccc2c(c1)NCCC2.Cl")
+        assert parent is not None
+        self.assertNotIn(".", Chem.MolToSmiles(parent))
+
+        # UCT Prague radius-2 SYBA scores benzene > 5 and EGCG finite.
+        self.assertGreater(syba_score("c1ccccc1"), 5.0)
+        self.assertTrue(math.isfinite(syba_score(egcg)))
+
+        # Batch medchem columns (NIBR, CommonAlerts, Bredt, ring_infraction, Lilly) attach cleanly.
+        df_mc = pd.DataFrame({"canonical_smiles": ["Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2", "C1=C2CCC1CC2"]})
+        annotated = _attach_medchem_batch_columns(df_mc, include_lilly=True)
+        for col in ("nibr_pass", "common_alerts_pass", "bredt_pass", "ring_infraction_pass", "lilly_pass"):
+            self.assertIn(col, annotated.columns)
+        self.assertEqual(int(annotated.loc[0, "nibr_pass"]), 1)
+        self.assertEqual(int(annotated.loc[0, "bredt_pass"]), 1)
+        self.assertEqual(int(annotated.loc[1, "bredt_pass"]), 0)
 
     def test_align_best_conformer_quickcopy_single_aligned_pose(self) -> None:
         """Regression guard for Bug 0A: aligned output must have 1 conformer at confId=0 that actually moved."""
@@ -244,6 +273,60 @@ class TestBioactivityInvariants(unittest.TestCase):
             self.assertLess(float(row["max_ecfp4_to_actives"]), 0.35)
             self.assertIn("tpsa", row)
             self.assertIn("ring_count", row)
+
+    def test_esp_shape_similarity_and_scorer3d_esp(self) -> None:
+        m = embed_etkdg("Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2", n_confs=1, seed=42)
+        assert m is not None
+        esp_self, shape_self = esp_shape_similarity(m, m)
+        self.assertAlmostEqual(esp_self, 1.0, places=4)
+        self.assertAlmostEqual(shape_self, 1.0, places=4)
+
+        templates = build_or_load_templates()
+        scorer = NMNAT2Scorer3D(templates=templates)
+        res = scorer.score_smiles("Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2", n_confs=3, include_esp=True)
+        self.assertTrue(math.isfinite(res["egcg_esp_sim"]))
+        self.assertTrue(math.isfinite(res["thq_triad_esp_lto"]))
+        self.assertGreater(res["thq_triad_esp_lto"], 0.3)
+
+    def test_thq_rgroup_matrix_multivariate_decoy_bias_and_bca_bootstrap(self) -> None:
+        # 1. RDKit RGroupDecompose matches all 37 curated THQ analogs.
+        rg_df = extract_thq_rgroup_matrix()
+        self.assertEqual(len(rg_df), 37)
+        for col in ("Core", "R1", "R2", "R3", "R4"):
+            self.assertIn(col, rg_df.columns)
+
+        # 2. Multivariate RF decoy bias catches blatantly unmatched decoys.
+        actives = [
+            {"canonical_smiles": "Fc1cc2c(cc1F)NC(c1ccccc1)CN2"},
+            {"canonical_smiles": "Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2"},
+            {"canonical_smiles": "CC(C)c1ccc(C2CNc3cc(F)ccc3N2)cc1"},
+            {"canonical_smiles": "Cc1ccc(C2CNc3cc(F)ccc3N2)cc1"},
+            {"canonical_smiles": "COc1ccc(C2CNc3cc(F)ccc3N2)cc1"},
+            {"canonical_smiles": "Fc1ccc2c(c1)NCC(c1ccccc1)N2"},
+        ]
+        bad_decoys = [
+            {"canonical_smiles": "O=C(O)CC(O)(CC(=O)O)C(=O)O"},
+            {"canonical_smiles": "OCC(O)C(O)C(O)C(O)CO"},
+            {"canonical_smiles": "O=C(O)C(O)C(O)C(=O)O"},
+            {"canonical_smiles": "NCC(=O)NCC(=O)NCC(=O)O"},
+            {"canonical_smiles": "O=C(O)CCC(=O)O"},
+            {"canonical_smiles": "NC(CCC(=O)O)C(=O)O"},
+        ]
+        mv = audit_decoy_multivariate_bias(actives, bad_decoys, n_splits=3, seed=42)
+        self.assertGreater(mv["rf_cv_auc"], 0.90)
+
+        # 3. Stratified BCa bootstrap returns ordered finite CIs and handles degenerate ties cleanly.
+        y = np.array([1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0])
+        s = np.array([0.9, 0.8, 0.7, 0.65, 0.4, 0.3, 0.5, 0.35, 0.25, 0.2, 0.15, 0.1])
+        auc, lo, hi = stratified_bootstrap_auc(y, s, n_boot=500, seed=42)
+        self.assertTrue(math.isfinite(lo) and math.isfinite(hi))
+        self.assertLessEqual(lo, auc)
+        self.assertLessEqual(auc, hi)
+
+        auc_t, lo_t, hi_t = stratified_bootstrap_auc(y, np.ones_like(s), n_boot=200, seed=42)
+        self.assertAlmostEqual(auc_t, 0.5, places=6)
+        self.assertAlmostEqual(lo_t, 0.5, places=6)
+        self.assertAlmostEqual(hi_t, 0.5, places=6)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ import pandas as pd
 from _david.code.rl.config import PROJECT_ROOT
 from _david.code.rl.infra.provenance import iter_run_dirs
 from _david.code.tools.metacentrum import job as job_module
+from _david.code.tools.metacentrum import monitor as monitor_module
 from _david.code.tools.metacentrum import submit as submit_module
 
 
@@ -334,12 +335,18 @@ class SignalHandlingTests(unittest.TestCase):
                 rc = job_module.main(["--release", str(release)])
 
             self.assertEqual(rc, 0)
-            self.assertEqual(len(seen), 3)
+            self.assertEqual(len(seen), 5)
             self.assertIn("POST-RUN WARNING (1)", err_buf.getvalue())
             self.assertIn("_david.code.rl.run", seen[0])
             self.assertEqual(seen[1][-2:], ["_david.code.analysis", str(scratch_run)])
             self.assertEqual(
                 seen[2][-3:], ["_david.code.analysis.diversity", "--run", str(scratch_run)]
+            )
+            self.assertEqual(
+                seen[3][-3:], ["_david.code.analysis.collapse", "--run", str(scratch_run)]
+            )
+            self.assertEqual(
+                seen[4][-3:], ["_david.code.analysis.scorecard", "--run", str(scratch_run)]
             )
             copied = storage / "_david" / "output" / run_name
             self.assertTrue((copied / "prior.tsv").is_file())
@@ -451,6 +458,75 @@ class SignalHandlingTests(unittest.TestCase):
             self.assertFalse((storage_out / f"{run_name}_3").exists())
             self.assertTrue((storage_out / f"{run_name}_2" / "prior.tsv").is_file())
             self.assertTrue((storage_out / f"{run_name}_2" / "report.md").is_file())
+
+    def test_job_rejects_bare_deltas_and_commands_for_normalizes_legacy_args(self):
+        with self.assertRaises(ValueError):
+            submit_module.Job(name="bad_bare", args=("epochs=10",))
+        ok_job = submit_module.Job(name="good_set", args=("--set", "epochs=10"))
+        self.assertEqual(ok_job.args, ("--set", "epochs=10"))
+        cmd = job_module.commands_for(
+            Path("python"),
+            Path("/tmp/out"),
+            Path("/tmp/storage"),
+            8,
+            {"name": "legacy_bare", "mode": "train", "args": ["epochs=10", "--set", "epsilon=0.1"]},
+        )[0]
+        self.assertEqual(
+            cmd,
+            [
+                "python",
+                "-u",
+                "-m",
+                "_david.code.rl.run",
+                "--tag",
+                "legacy_bare",
+                "--set",
+                "epochs=10",
+                "--set",
+                "epsilon=0.1",
+                "--set",
+                "output_root=/tmp/out",
+                "--set",
+                "n_jobs=8",
+            ],
+        )
+
+    def test_monitor_parses_cpu_percent_and_collapses_ssh_unreachable_spam(self):
+        qstat_text = "\n".join(
+            f"Job Id: {26719320 + i}.pbs-m1.metacentrum.cz\n"
+            f"    Job_Name = v2_run_{i}\n"
+            f"    Job_Owner = kolardavidcz@tarkil.metacentrum.cz\n"
+            f"    job_state = R\n"
+            f"    queue = q_2d\n"
+            f"    exec_host = tyra{i}/0*32\n"
+            f"    resources_used.walltime = 10:00:00\n"
+            f"    resources_used.cput = 220:00:00\n"
+            f"    resources_used.cpupercent = {2200 + i}\n"
+            f"    Resource_List.walltime = 48:00:00\n"
+            for i in range(4)
+        )
+        jobs = monitor_module.parse_qstat_full(qstat_text)
+        self.assertEqual(len(jobs), 4)
+        self.assertEqual(jobs[0].cpu_pct, 2200)
+        self.assertEqual(jobs[0].cput, 220 * 3600)
+        reports = [
+            {
+                "id": j.short_id,
+                "name": j.name,
+                "probe_error": "Connection closed by 78.128.238.23 port 22",
+            }
+            for j in jobs
+        ]
+        rows = monitor_module.table_rows(jobs, reports)
+        self.assertIn("CPU%", rows[0])
+        self.assertIn("2200%", rows[1])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            monitor_module.print_table(jobs, reports)
+        rendered = buf.getvalue()
+        self.assertIn("compute-node SSH unreachable on 4 running jobs", rendered)
+        self.assertIn("CPU% above is read live from qstat", rendered)
+        self.assertNotIn("unreachable v2_run_0", rendered)
 
 
 if __name__ == "__main__":

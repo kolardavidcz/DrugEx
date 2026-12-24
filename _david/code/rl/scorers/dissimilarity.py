@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -40,9 +41,15 @@ def _generic_scaffold_smiles(mol: Chem.Mol) -> str | None:
     return Chem.MolToSmiles(generic)
 
 
-def _mcs_tanimoto_task(args: tuple[str, str]) -> tuple[float, bool]:
-    """Compute exact symmetric MCS Tanimoto on generic Murcko graphs; fail safe on timeout."""
-    ref_gsc_smi, cand_gsc_smi = args
+def _mcs_tanimoto_task(
+    args: tuple[str, str] | tuple[str, str, float, float],
+) -> tuple[float, bool]:
+    """Compute exact MCS Tanimoto/Tversky similarity on generic Murcko graphs; fail safe on timeout."""
+    if len(args) == 2:
+        ref_gsc_smi, cand_gsc_smi = args
+        alpha, beta = 1.0, 1.0
+    else:
+        ref_gsc_smi, cand_gsc_smi, alpha, beta = args
     if cand_gsc_smi == ref_gsc_smi:
         return 1.0, False
     ref_mol = _cached_mol(ref_gsc_smi)
@@ -60,8 +67,8 @@ def _mcs_tanimoto_task(args: tuple[str, str]) -> tuple[float, bool]:
     n_ref = ref_mol.GetNumAtoms()
     n_cand = cand_mol.GetNumAtoms()
     n_mcs = res.numAtoms
-    denom = n_ref + n_cand - n_mcs
-    return (float(n_mcs / denom) if denom > 0 else 0.0), False
+    denom = n_mcs + alpha * (n_ref - n_mcs) + beta * (n_cand - n_mcs)
+    return (float(n_mcs / denom) if denom > 0.0 else 0.0), False
 
 
 def _build_generator(fp_type: str) -> Any:
@@ -110,17 +117,27 @@ class Dissimilarity2DScorer(Scorer):
         fp_type: str,
         modifier: Any = None,
         n_jobs: int = 1,
+        alpha: float = 1.0,
+        beta: float = 1.0,
     ) -> None:
         super().__init__(modifier)
         if fp_type not in _SUPPORTED_FP_TYPES:
             raise ValueError(
                 f"unknown dissim fp_type {fp_type!r}; expected one of {_SUPPORTED_FP_TYPES}"
             )
+        for name, val in (("alpha", alpha), ("beta", beta)):
+            if not math.isfinite(val) or val < 0.0:
+                raise ValueError(f"{name} must be finite and >= 0, got {val!r}")
+        if alpha + beta <= 0.0:
+            raise ValueError("alpha + beta must be positive")
         ref_mol = Chem.MolFromSmiles(reference_smiles)
         if ref_mol is None:
             raise ValueError(f"reference_smiles does not parse: {reference_smiles!r}")
         self.reference_smiles = str(reference_smiles)
         self.fp_type = str(fp_type)
+        self.alpha = float(alpha)
+        self.beta = float(beta)
+        self._is_tanimoto = self.alpha == 1.0 and self.beta == 1.0
         self._n_jobs = int(n_jobs)
         self._mcs_cache: dict[str, float] = {}
         self._ref_gsc_smi: str | None = None
@@ -172,7 +189,7 @@ class Dissimilarity2DScorer(Scorer):
         if uncached:
             workers = max(resolve_workers(self._n_jobs), 1)
             chunk = max(1, min(8, len(uncached) // (workers * 8) or 1))
-            tasks = [(self._ref_gsc_smi, gsmi) for gsmi in uncached]
+            tasks = [(self._ref_gsc_smi, gsmi, self.alpha, self.beta) for gsmi in uncached]
             results = map_tasks(_mcs_tanimoto_task, tasks, self._n_jobs, chunksize=chunk)
             for gsmi, (sim, canceled) in zip(uncached, results, strict=True):
                 batch_sims[gsmi] = sim
@@ -208,11 +225,12 @@ class Dissimilarity2DScorer(Scorer):
                 continue
             try:
                 fp = _fingerprint_for_mol(mol, self.fp_type, self._generator)
-                sim = (
-                    DISSIM_FAILURE_VALUE
-                    if fp is None
-                    else float(DataStructs.TanimotoSimilarity(self._ref_fp, fp))
-                )
+                if fp is None:
+                    sim = DISSIM_FAILURE_VALUE
+                elif self._is_tanimoto:
+                    sim = float(DataStructs.TanimotoSimilarity(self._ref_fp, fp))
+                else:
+                    sim = float(DataStructs.TverskySimilarity(self._ref_fp, fp, self.alpha, self.beta))
                 scores[idx] = sim
                 can = Chem.MolToSmiles(mol)
                 recorded[can] = sim

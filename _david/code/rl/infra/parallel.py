@@ -281,6 +281,37 @@ def _prep_smiles_batch(
     return prepared
 
 
+def _embed_one_isomer_mols(
+    task: tuple[int, int, Chem.Mol, int, int],
+) -> tuple[int, int, list[Chem.Mol]]:
+    """Embed one stereoisomer with ETKDGv3 and split conformers in memory (full float64 precision)."""
+    mol_idx, iso_idx, iso, max_conformers, timeout = task
+    etkdg = AllChem.ETKDGv3()
+    etkdg.randomSeed = 0xC0FFEE
+    etkdg.numThreads = 1
+    etkdg.pruneRmsThresh = 0.5
+    if timeout > 0:
+        etkdg.timeout = timeout
+
+    name = f"mol_{mol_idx}+{iso_idx}"
+    iso.SetProp("_Name", name)
+    confs: list[Chem.Mol] = []
+    try:
+        conf_ids = [
+            cid
+            for cid in AllChem.EmbedMultipleConfs(iso, numConfs=max_conformers, params=etkdg)
+            if cid >= 0
+        ]
+        for conf_id in conf_ids:
+            single = Chem.Mol(iso, True)
+            single.AddConformer(iso.GetConformer(conf_id), assignId=True)
+            single.SetProp("_Name", name)
+            confs.append(single)
+    except (RuntimeError, ValueError):
+        confs = []
+    return mol_idx, iso_idx, confs
+
+
 def _embed_one_isomer(task: tuple[int, int, Chem.Mol, int, int]) -> tuple[int, int, str]:
     """Embed one stereoisomer with ETKDGv3 and format its SDF text in memory."""
     mol_idx, iso_idx, iso, max_conformers, timeout = task

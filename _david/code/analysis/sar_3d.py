@@ -569,6 +569,61 @@ class NMNAT2FieldMap:
 
 
 # ---------------------------------------------------------------------------
+# Quantitative 3D Electrostatic Potential + Shape Similarity (Bolcato et al. 2022)
+# ---------------------------------------------------------------------------
+
+
+def esp_shape_similarity(
+    query_aligned: Chem.Mol,
+    ref_mol: Chem.Mol,
+    *,
+    metric: str = "tanimoto",
+    renormalize: bool = True,
+    partial_charges: str = "mmff",
+) -> tuple[float, float]:
+    """Compute peer-reviewed 3D ``(esp_sim, shape_sim)`` via ``espsim`` on pre-aligned poses.
+
+    Adds explicit hydrogens with 3D coordinates (required for accurate MMFF94 electrostatic
+    potentials) without mutating callers. Returns ``(nan, nan)`` gracefully when ``espsim``
+    is absent (e.g. on cluster hosts) or conformers/charges fail.
+    """
+    try:
+        import espsim
+    except ImportError:
+        return math.nan, math.nan
+
+    if (
+        query_aligned is None
+        or ref_mol is None
+        or query_aligned.GetNumConformers() == 0
+        or ref_mol.GetNumConformers() == 0
+    ):
+        return math.nan, math.nan
+
+    try:
+        q_h = Chem.AddHs(query_aligned, addCoords=True)
+        r_h = Chem.AddHs(ref_mol, addCoords=True)
+        shape_sim = float(espsim.GetShapeSim(q_h, r_h, prbCid=0, refCid=0))
+        esp_sim = float(
+            espsim.GetEspSim(
+                q_h,
+                r_h,
+                prbCid=0,
+                refCid=0,
+                metric=metric,
+                partialCharges=partial_charges,
+                renormalize=renormalize,
+                nocheck=True,
+            )
+        )
+        if not (math.isfinite(esp_sim) and math.isfinite(shape_sim)):
+            return math.nan, math.nan
+        return esp_sim, shape_sim
+    except Exception:
+        return math.nan, math.nan
+
+
+# ---------------------------------------------------------------------------
 # Multi-Template 3D Shape+Color ROCS Scorer
 # ---------------------------------------------------------------------------
 
@@ -579,7 +634,8 @@ class NMNAT2Scorer3D:
     Scores true 1:1 ``TanimotoCombo = ShapeTanimoto + ColorTanimoto`` (``[0, 2]``) plus
     asymmetric candidate-fit ``TverskyCombo`` (``alpha=0.2, beta=0.8`` against EGCG so
     compact drug-like hops are not size-penalized against 458 Da EGCG). Supports strict
-    Leave-Template-Out exclusion via ``exclude_template_ids``.
+    Leave-Template-Out exclusion via ``exclude_template_ids`` and optional post-hoc 3D
+    electrostatic similarity via ``espsim`` (``include_esp=True``).
     """
 
     def __init__(
@@ -595,6 +651,22 @@ class NMNAT2Scorer3D:
             for tid, mol in self.templates.items()
         }
         self.anchor_shape = _prepare_shape_input(self.templates[THQ_TRIAD_IDS[0]], conf_id=0)
+        self._egcg_singles: list[tuple[Chem.Mol, Any]] | None = None
+        self._template_shapes: dict[str, Any] | None = None
+
+    def _ensure_esp_shapes(self) -> None:
+        if self._egcg_singles is None:
+            singles: list[tuple[Chem.Mol, Any]] = []
+            for conf in self.egcg_bank.GetConformers():
+                single = Chem.Mol(self.egcg_bank, True)
+                single.AddConformer(Chem.Conformer(conf), assignId=True)
+                _canonicalize_conformer_inplace(single, 0)
+                singles.append((single, _prepare_shape_input(single, conf_id=0)))
+            self._egcg_singles = singles
+        if self._template_shapes is None:
+            self._template_shapes = {
+                tid: _prepare_shape_input(mol, conf_id=0) for tid, mol in self.templates.items()
+            }
 
     def score_smiles(
         self,
@@ -604,11 +676,12 @@ class NMNAT2Scorer3D:
         seed: int | None = None,
         exclude_template_ids: set[str] | frozenset[str] | None = None,
         include_aligned_pose: bool = False,
+        include_esp: bool = False,
     ) -> dict[str, Any]:
         """Score ``smiles`` across EGCG and all non-excluded 3D templates (true Shape+Color)."""
         query = embed_etkdg(smiles, n_confs=n_confs, seed=seed)
         if query is None:
-            return {
+            empty_out: dict[str, Any] = {
                 "embed_ok": False,
                 "egcg_combo": 0.0,
                 "egcg_shape": 0.0,
@@ -619,6 +692,11 @@ class NMNAT2Scorer3D:
                 "multi_template_top2": 0.0,
                 "per_template_combo": {},
             }
+            if include_esp:
+                empty_out["egcg_esp_sim"] = math.nan
+                empty_out["thq_triad_esp_lto"] = math.nan
+                empty_out["per_template_esp"] = {}
+            return empty_out
 
         # 1. Symmetric 1:1 TanimotoCombo vs EGCG K=4 bank
         e_st, e_ct, _, _ = pair_scores(
@@ -681,6 +759,38 @@ class NMNAT2Scorer3D:
             "multi_template_top2": round(top2_mean, 4),
             "per_template_combo": {k: round(v, 4) for k, v in tmpl_scores.items()},
         }
+        if include_esp:
+            self._ensure_esp_shapes()
+            assert self._egcg_singles is not None and self._template_shapes is not None
+            best_egcg_combo = -1.0
+            best_egcg_pair: tuple[Chem.Mol, Chem.Mol] | None = None
+            for ref_single, ref_si in self._egcg_singles:
+                try:
+                    aln_q, cmb, _, _ = align_best_conformer(query, ref_si, opt_param=0.5)
+                    if cmb > best_egcg_combo:
+                        best_egcg_combo = cmb
+                        best_egcg_pair = (aln_q, ref_single)
+                except ValueError:
+                    continue
+            if best_egcg_pair is not None:
+                egcg_esp, _ = esp_shape_similarity(best_egcg_pair[0], best_egcg_pair[1])
+            else:
+                egcg_esp = math.nan
+
+            per_esp: dict[str, float] = {}
+            for tid in THQ_TRIAD_IDS:
+                if tid in excluded or tid not in self._template_shapes:
+                    continue
+                try:
+                    aln_q, _, _, _ = align_best_conformer(query, self._template_shapes[tid], opt_param=0.5)
+                    esp_val, _ = esp_shape_similarity(aln_q, self.templates[tid])
+                    if math.isfinite(esp_val):
+                        per_esp[tid] = round(esp_val, 4)
+                except ValueError:
+                    continue
+            out["egcg_esp_sim"] = round(egcg_esp, 4) if math.isfinite(egcg_esp) else math.nan
+            out["thq_triad_esp_lto"] = max(per_esp.values()) if per_esp else math.nan
+            out["per_template_esp"] = per_esp
         if include_aligned_pose:
             aligned_pose, _, _, _ = align_best_conformer(query, self.anchor_shape, opt_param=0.5)
             out["aligned_pose"] = aligned_pose

@@ -15,6 +15,7 @@ Outputs land in ``_david/results/scorecard/`` or ``_david/results/stage1_candida
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -32,7 +33,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs, RDLogger
-from rdkit.Chem import QED, FilterCatalog, MACCSkeys
+from rdkit.Chem import QED, MACCSkeys
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.code.analysis import _helpers
@@ -378,7 +379,7 @@ def evaluate_arm(
         return round(100.0 * sum(1 for m in flag_masks if m & bit) / n_unique, 2) if n_unique else 0.0
 
     pains_ab_bit = _FLAG_BIT["pains_ab"]
-    brenk_bit = _FLAG_BIT["brenk"]
+    glaxo_bit = _FLAG_BIT["glaxo"]
     chromane_bit = _FLAG_BIT["chromane"]
     # Diagnostic-only motif mask (never used to exclude 6,6-benzofused cores from Class B hops).
     egcg_lineage_mask = (
@@ -406,7 +407,7 @@ def evaluate_arm(
             and math.isfinite(sa_vals[idx])
             and sa_vals[idx] <= sa_gate
             and not (fm & pains_ab_bit)
-            and not (fm & brenk_bit)
+            and not (fm & glaxo_bit)
         )
         if not base_ok:
             continue
@@ -1113,11 +1114,132 @@ def _df_to_markdown(frame: pd.DataFrame) -> str:
     return "\n".join(lines)
 
 
+SCORECARD_CACHE_VERSION = 1
+
+
+@lru_cache(maxsize=8)
+def _file_sha256_12(path_str: str, size: int, mtime_s: int) -> str:
+    _ = size, mtime_s
+    return hashlib.sha256(Path(path_str).read_bytes()).hexdigest()[:12]
+
+
+def _silly_ref_fingerprint(path: Path | None) -> list[Any] | None:
+    if path is None or not path.is_file():
+        return None
+    st = path.stat()
+    return [int(st.st_size), _file_sha256_12(str(path.resolve()), int(st.st_size), int(st.st_mtime))]
+
+
+def _scorecard_sources(
+    run_dir: Path, arm_file: str, silly_ref_path: Path | None
+) -> dict[str, Any]:
+    """Path-independent, integer-second mtime fingerprint safe across ``rsync -azu`` pulls."""
+    sources: dict[str, Any] = {}
+    for rel in (arm_file, "prior.tsv", "config.json"):
+        p = run_dir / rel
+        if p.is_file():
+            st = p.stat()
+            sources[rel] = [int(st.st_size), int(st.st_mtime)]
+        else:
+            sources[rel] = [-1, -1]
+    sources["silly_ref"] = _silly_ref_fingerprint(silly_ref_path)
+    return sources
+
+
+def ensure_run_scorecard_cache(
+    run_dir: Path,
+    *,
+    arm_file: str = "final_desired_ratio_at_stop.tsv",
+    include_pains_c: bool = False,
+    silly_ref_path: Path | None = DEFAULT_SILLY_REF_PATH,
+    force: bool = False,
+) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFrame]:
+    """Load or compute per-run :func:`evaluate_arm` cache at ``cache_stats/scorecard_arm.json``."""
+    use_silly = silly_ref_path if (silly_ref_path is not None and silly_ref_path.is_file()) else None
+    cache_path = run_dir / "cache_stats" / "scorecard_arm.json"
+    expected_sources = _scorecard_sources(run_dir, arm_file, use_silly)
+
+    if not force and arm_file == "final_desired_ratio_at_stop.tsv" and cache_path.is_file():
+        try:
+            data = json.loads(cache_path.read_text(encoding="utf-8"))
+            if (
+                isinstance(data, dict)
+                and data.get("version") == SCORECARD_CACHE_VERSION
+                and data.get("include_pains_c") == bool(include_pains_c)
+                and data.get("sources") == expected_sources
+                and isinstance(data.get("summary"), dict)
+                and isinstance(data.get("leads"), dict)
+                and isinstance(data.get("clean"), dict)
+            ):
+                leads_df = pd.DataFrame(**data["leads"])
+                clean_df = pd.DataFrame(**data["clean"])
+                if "chromane" in clean_df.columns:
+                    clean_df["chromane"] = clean_df["chromane"].astype(bool)
+                return dict(data["summary"]), leads_df, clean_df
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+
+    arm_path = run_dir / arm_file
+    if not arm_path.is_file():
+        raise FileNotFoundError(f"Missing arm file {arm_path}")
+    cfg_path = run_dir / "config.json"
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
+    prior_path = run_dir / "prior.tsv"
+    prior_df = _read_table(prior_path) if prior_path.is_file() and arm_file != "prior.tsv" else None
+    frame = _read_table(arm_path)
+    ref_smi = str(cfg.get("reference_smiles") or EGCG)
+    known_keys = load_silly_walks_keys(use_silly) if use_silly is not None else None
+    res = evaluate_arm(
+        run_dir.name,
+        frame,
+        ref_smi,
+        config=cfg,
+        prior=prior_df,
+        group="other",
+        known_ecfp4_keys=known_keys,
+        include_pains_c=include_pains_c,
+        return_clean_table=True,
+    )
+    assert len(res) == 3
+    summary, leads_df, clean_df = res
+    summary["run_id"] = run_dir.name
+    summary["arm_file"] = arm_file
+
+    if arm_file == "final_desired_ratio_at_stop.tsv":
+        payload = {
+            "version": SCORECARD_CACHE_VERSION,
+            "include_pains_c": bool(include_pains_c),
+            "sources": expected_sources,
+            "summary": summary,
+            "leads": leads_df.to_dict(orient="split"),
+            "clean": clean_df.to_dict(orient="split"),
+        }
+        try:
+            atomic_write_text(cache_path, json.dumps(payload))
+        except OSError:
+            pass
+    return summary, leads_df, clean_df
+
+
 def _eval_preset_worker(
     task: tuple[int, str, str, str, str, Path, bool, Path | None],
 ) -> tuple[int, dict[str, Any], pd.DataFrame, pd.DataFrame]:
-    """Evaluate one arm in a worker process and return summary, leads, and clean-hit table."""
+    """Evaluate one arm in a worker process (using per-run cache when fresh) and return summary, leads, clean table."""
     idx, label, run_id, arm_file, group, run_dir, include_pains_c, silly_ref_path = task
+    if arm_file == "final_desired_ratio_at_stop.tsv":
+        summary, leads, clean_tbl = ensure_run_scorecard_cache(
+            run_dir,
+            arm_file=arm_file,
+            include_pains_c=include_pains_c,
+            silly_ref_path=silly_ref_path,
+        )
+        summary = dict(summary)
+        summary["arm"] = label
+        summary["group"] = group
+        summary["run_id"] = run_id
+        summary["arm_file"] = arm_file
+        return idx, summary, leads, clean_tbl
+
     arm_path = run_dir / arm_file
     if not arm_path.is_file():
         raise FileNotFoundError(f"Missing arm file {arm_path}")
@@ -1225,7 +1347,7 @@ def run_preset_flagship(
     ]
     silly_desc = _silly_ref_description(use_silly) if use_silly is not None else ""
     gate_desc = (
-        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` "
+        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬Glaxo` "
         "∧ `ECFP4(EGCG) < 0.30`"
         + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else ".")
         + "\nClass B **True Topological Hops** (`true_hop_*`) additionally require `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (pure 2D similarity, no SMARTS ban on 6,6-benzofused cores)."
@@ -1517,7 +1639,7 @@ def run_preset_all(
         f"# Full-Campaign DrugEx RL Scorecard (`n = {len(df)}` Complete Non-Pilot Runs)",
         "",
         "Strict **Clean Hit** & **`#Clean Series`** (Taylor-Butina `ECFP4 Tc ≥ 0.4`) gate:",
-        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30`"
+        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬Glaxo` ∧ `ECFP4(EGCG) < 0.30`"
         + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else "."),
         "",
         "> **Cross-regime & chromane caveats:** Global `pooled_rank1_hits` / `pooled_mean_rank` pool all runs on their in-run ROCS scale (exact uncensored 3D NDS), whereas `regime_*` pools strictly within identical `(color_ff, minimize, alignment_shape_weight)` regimes. `hv_3d_clean_non_chromane` and `nc_*` columns isolate genuine non-chromane hops from collapsed chromane copies.",
@@ -1672,34 +1794,15 @@ def select_stage1_series(
     return centroids_df, clustered_df
 
 
-@lru_cache(maxsize=1)
-def _extended_filter_catalogs() -> dict[str, FilterCatalog.FilterCatalog]:
-    """Lazily construct extended RDKit industry structural-alert catalogs."""
-    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
-    specs = {
-        "pains_a": enums.PAINS_A,
-        "pains_b": enums.PAINS_B,
-        "brenk": enums.BRENK,
-        "glaxo": enums.CHEMBL_Glaxo,
-        "surechembl": enums.CHEMBL_SureChEMBL,
-        "bms": enums.CHEMBL_BMS,
-        "nih": enums.NIH,
-    }
-    out: dict[str, FilterCatalog.FilterCatalog] = {}
-    for key, enum in specs.items():
-        params = FilterCatalog.FilterCatalogParams()
-        params.AddCatalog(enum)
-        out[key] = FilterCatalog.FilterCatalog(params)
-    return out
-
-
 def audit_medchem_catalogs(
     canonicals: Sequence[str],
     *,
     use_medchem_pkg: bool = False,
 ) -> pd.DataFrame:
     """Compute non-destructive RDKit (and optional ``medchem``) alert flags per canonical SMILES."""
-    cats = _extended_filter_catalogs()
+    cats = _helpers.get_filter_catalogs(
+        ("pains_a", "pains_b", "brenk", "glaxo", "surechembl", "bms", "nih")
+    )
     mols = [Chem.MolFromSmiles(str(s)) for s in canonicals]
     data: dict[str, list[Any]] = {"Canonical": [str(s) for s in canonicals]}
     for key, cat in cats.items():
@@ -1716,7 +1819,9 @@ def audit_medchem_catalogs(
     if use_medchem_pkg and len(mols):
         try:
             import datamol as dm
-            from medchem.structural import NIBRFilters
+            from medchem.complexity import SPS
+            from medchem.functional import bredt_filter, ring_infraction_filter
+            from medchem.structural import CommonAlertsFilters, NIBRFilters
 
             dm_mols = [dm.to_mol(str(s)) for s in canonicals]
             nibr = NIBRFilters()(dm_mols)
@@ -1724,6 +1829,15 @@ def audit_medchem_catalogs(
             data["nibr_severity"] = (
                 pd.to_numeric(nibr["severity"], errors="coerce").fillna(0).astype(int).tolist()
             )
+            common = CommonAlertsFilters()(dm_mols)
+            data["common_alerts_pass"] = common["pass_filter"].fillna(False).astype(bool).tolist()
+            data["bredt_pass"] = [bool(v) for v in bredt_filter(dm_mols, progress=False)]
+            data["ring_infraction_pass"] = [
+                bool(v) for v in ring_infraction_filter(dm_mols, progress=False)
+            ]
+            data["sps"] = [
+                round(float(SPS(m)), 3) if m is not None else math.nan for m in dm_mols
+            ]
             try:
                 from medchem.structural.lilly_demerits import LillyDemeritsFilters
 
@@ -2256,7 +2370,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Also include archived legacy/MMFF94s runs under output/archive/.",
     )
+    parser.add_argument(
+        "--run",
+        action="append",
+        type=Path,
+        default=None,
+        help="Pre-compute and cache per-run scorecard metrics into cache_stats/scorecard_arm.json.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Recompute per-run scorecard cache even when fresh (with --run).",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.run:
+        for raw_path in args.run:
+            resolved = raw_path.resolve()
+            summary, _, _ = ensure_run_scorecard_cache(
+                resolved, include_pains_c=args.with_pains_c, force=args.force
+            )
+            print(
+                f"[ok] {resolved.name}: cached scorecard_arm.json "
+                f"(clean_hits={summary['clean_hits']}, series={summary['clean_hit_series']})"
+            )
+        return 0
     default_dir = (
         PROJECT_ROOT / "_david" / "results" / "stage1_candidates"
         if args.preset == "stage1"

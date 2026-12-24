@@ -9,6 +9,7 @@ import math
 import re
 import tempfile
 from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from rdkit import Chem, DataStructs
 from rdkit.Chem import (
     QED,
     Descriptors,
+    FilterCatalog,
     rdDepictor,
     rdFingerprintGenerator,
     rdFMCS,
@@ -63,6 +65,60 @@ __all_reexports__ = (iter_run_dirs,)
 def morgan_fp(mol: Chem.Mol) -> Any:
     """Compute a 2048-bit radius-2 Morgan fingerprint via RDKit's modern generator API."""
     return _MORGAN_GEN.GetFingerprint(mol)
+
+
+_FILTER_CATALOG_ALIASES = frozenset(
+    {
+        "pains_a",
+        "pains_b",
+        "pains_c",
+        "pains_ab",
+        "brenk",
+        "glaxo",
+        "surechembl",
+        "bms",
+        "nih",
+        "lint",
+    }
+)
+
+
+@cache
+def get_filter_catalog(name: str) -> FilterCatalog.FilterCatalog:
+    """Return a cached RDKit :class:`FilterCatalog` by canonical lowercase name.
+
+    Supported names: ``pains_a``, ``pains_b``, ``pains_c``, ``pains_ab``, ``brenk``,
+    ``glaxo``, ``surechembl``, ``bms``, ``nih``, ``lint``.
+    """
+    key = name.strip().lower()
+    if key not in _FILTER_CATALOG_ALIASES:
+        raise ValueError(
+            f"Unknown filter catalog {name!r}; expected one of {sorted(_FILTER_CATALOG_ALIASES)}"
+        )
+    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
+    params = FilterCatalog.FilterCatalogParams()
+    if key == "pains_ab":
+        params.AddCatalog(enums.PAINS_A)
+        params.AddCatalog(enums.PAINS_B)
+    else:
+        mapping = {
+            "pains_a": enums.PAINS_A,
+            "pains_b": enums.PAINS_B,
+            "pains_c": enums.PAINS_C,
+            "brenk": enums.BRENK,
+            "glaxo": enums.CHEMBL_Glaxo,
+            "surechembl": enums.CHEMBL_SureChEMBL,
+            "bms": enums.CHEMBL_BMS,
+            "nih": enums.NIH,
+            "lint": enums.CHEMBL_LINT,
+        }
+        params.AddCatalog(mapping[key])
+    return FilterCatalog.FilterCatalog(params)
+
+
+def get_filter_catalogs(names: Sequence[str]) -> dict[str, FilterCatalog.FilterCatalog]:
+    """Return a dict mapping each requested catalog name to its shared cached RDKit catalog."""
+    return {name: get_filter_catalog(name) for name in names}
 
 
 def run_date(name: str) -> str | None:
@@ -157,6 +213,13 @@ def fused_bicyclic_cores(mol: Chem.Mol, *, fallback_largest: bool = False) -> se
     except Exception:
         return set()
 
+    try:
+        import datamol as dm
+
+        _ring_systems_fn = dm.compute_ring_system
+    except ImportError:
+        _ring_systems_fn = None
+
     ring_systems: list[tuple[int, str]] = []
     for frag in raw_frags:
         work = Chem.Mol(frag)
@@ -164,7 +227,11 @@ def fused_bicyclic_cores(mol: Chem.Mol, *, fallback_largest: bool = False) -> se
             Chem.SanitizeMol(work)
         except Exception:
             continue
-        n_ring_atoms = sum(1 for atom in work.GetAtoms() if atom.IsInRing())
+        if _ring_systems_fn is not None:
+            systems = _ring_systems_fn(work, include_spiro=True)
+            n_ring_atoms = max((len(s) for s in systems), default=0)
+        else:
+            n_ring_atoms = sum(1 for atom in work.GetAtoms() if atom.IsInRing())
         if n_ring_atoms <= 0:
             continue
         try:

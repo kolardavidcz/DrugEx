@@ -38,32 +38,41 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import json
 import logging
 import math
 import os
+import subprocess
+import tempfile
 import urllib.request
 from collections import defaultdict
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem, DataStructs
+from rdkit import Chem, DataStructs, RDLogger
 from rdkit.Chem import (
     QED,
-    AllChem,
     Crippen,
     Descriptors,
-    FilterCatalog,
     inchi,
+    rdFingerprintGenerator,
     rdMMPA,
     rdMolDescriptors,
+    rdRGroupDecomposition,
 )
 from rdkit.Chem.Scaffolds import MurckoScaffold
+from scipy.stats import bootstrap as scipy_bootstrap
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import roc_auc_score as sklearn_roc_auc_score
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
-from _david.code.analysis._helpers import clean_sa_raw, stereo_center_counts
+from _david.code.analysis._helpers import clean_sa_raw, get_filter_catalog, stereo_center_counts
 from _david.code.analysis.sar_3d import (
     ALL_TEMPLATE_IDS,
     CURATED_TSV,
@@ -84,93 +93,259 @@ DEFAULT_OUT_DIR = PROJECT_ROOT / "_david" / "results" / "bioactivity_eval"
 DECOY_CACHE_PATH = PROJECT_ROOT / "_david" / "data" / "cache" / "references" / "nmnat2_property_matched_decoys.tsv"
 CHEMBL_DECOY_POOL_PATH = PROJECT_ROOT / "_david" / "data" / "cache" / "references" / "chembl_low_tpsa_decoy_pool.tsv"
 NEW_RUNS_DIR = PROJECT_ROOT / "_david" / "output" / "new_runs"
-DECOY_CACHE_VERSION = "v4_chembl_prior_tier0"
+DECOY_CACHE_VERSION = "v5_chembl_prior_div"
+
+#: Shared modern ECFP4 (radius=2, 2048-bit) fingerprint generator.
+_MORGAN_FP_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
+
+#: Canonical 1,2,3,4-tetrahydroquinoxaline core SMARTS for RDKit R-group decomposition.
+THQ_CORE_SMARTS = "c1ccc2c(c1)N([*:1])C([*:3])C([*:4])N2([*:2])"
+
+#: Pat Walters RDKit-refitted ESOL fallback coefficients (used only when ``datamol`` is absent).
+_ESOL_RDKIT_INTERCEPT = 0.26121066137801696
+_ESOL_RDKIT_COEF = {
+    "mw": -0.0066138847738667125,
+    "clogp": -0.7416739523408995,
+    "rotb": 0.003451545565957996,
+    "ap": -0.42624840441316975,
+}
 
 # ---------------------------------------------------------------------------
-# Pillar 1: Standard MedChem, ESOL LogS, CNS MPO & NMNAT2-Calibrated Alerts
+# Pillar 1: Standard MedChem, ESOL LogS, Rule of CNS, SYBA, SPS & Alerts
 # ---------------------------------------------------------------------------
 
-_CATALOG_CACHE: dict[str, FilterCatalog.FilterCatalog] = {}
-
-_BASIC_ALIPHATIC_AMINE = Chem.MolFromSmarts("[NX3;H2,H1,H0;!$(NC=O);!$(NS=O);!$([N;a]);!$(N-a);!$(N=*);!$(N#*)]")
-_AMIDINE_GUANIDINE = Chem.MolFromSmarts("[NX3][CX3](=[NX2])[#7,#6]")
-
-
-def _get_catalog(name: str) -> FilterCatalog.FilterCatalog:
-    if name not in _CATALOG_CACHE:
-        params = FilterCatalog.FilterCatalogParams()
-        cat_enum = FilterCatalog.FilterCatalogParams.FilterCatalogs
-        if name == "PAINS_AB":
-            params.AddCatalog(cat_enum.PAINS_A)
-            params.AddCatalog(cat_enum.PAINS_B)
-        elif name == "Glaxo":
-            params.AddCatalog(cat_enum.CHEMBL_Glaxo)
-        elif name == "BRENK":
-            params.AddCatalog(cat_enum.BRENK)
-        elif name == "NIH":
-            params.AddCatalog(cat_enum.NIH)
-        elif name == "LINT":
-            params.AddCatalog(cat_enum.CHEMBL_LINT)
-        else:
-            raise ValueError(f"Unknown alert catalog {name!r}")
-        _CATALOG_CACHE[name] = FilterCatalog.FilterCatalog(params)
-    return _CATALOG_CACHE[name]
+_CATALOG_NAME_MAP: dict[str, str] = {
+    "PAINS_AB": "pains_ab",
+    "Glaxo": "glaxo",
+    "BRENK": "brenk",
+    "NIH": "nih",
+    "LINT": "lint",
+}
 
 
-def _linear_desirability(x: float, low_best: float, high_zero: float) -> float:
-    if x <= low_best:
-        return 1.0
-    if x >= high_zero:
-        return 0.0
-    return float((high_zero - x) / (high_zero - low_best))
+def _get_catalog(name: str) -> Any:
+    return get_filter_catalog(_CATALOG_NAME_MAP.get(name, name))
+
+
+def standardize_mol_chembl(mol_or_smiles: Chem.Mol | str) -> Chem.Mol | None:
+    """Standardize and strip salts to parent molecule via ``chembl_structure_pipeline`` (Bento 2020).
+
+    Falls back to RDKit largest-fragment sanitization on cluster hosts where
+    ``chembl_structure_pipeline`` is not installed.
+    """
+    mol = (
+        Chem.Mol(mol_or_smiles)
+        if isinstance(mol_or_smiles, Chem.Mol)
+        else (Chem.MolFromSmiles(str(mol_or_smiles)) if mol_or_smiles else None)
+    )
+    if mol is None:
+        return None
+    try:
+        from chembl_structure_pipeline import standardizer
+
+        parent, _ = standardizer.get_parent_mol(mol)
+        if parent is not None:
+            return standardizer.standardize_mol(parent)
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+    frags = Chem.GetMolFrags(mol, asMols=True, sanitizeFrags=True)
+    if not frags:
+        return None
+    return max(frags, key=lambda frag: frag.GetNumHeavyAtoms())
 
 
 def esol_log_s(mol: Chem.Mol) -> float:
-    """Delaney (2004) ESOL aqueous solubility ``log10(mol/L)`` (soft advisory diagnostic only)."""
+    """RDKit-refitted Delaney ESOL aqueous solubility ``log10(mol/L)`` via ``datamol.predictors.esol``."""
+    try:
+        from datamol.predictors import esol as dm_esol
+
+        return float(dm_esol(mol))
+    except ImportError:
+        pass
     clogp = float(Crippen.MolLogP(mol))
     mw = float(Descriptors.MolWt(mol))
     rotb = float(rdMolDescriptors.CalcNumRotatableBonds(mol))
     n_heavy = max(1, mol.GetNumHeavyAtoms())
     n_arom = sum(1 for a in mol.GetAtoms() if a.GetIsAromatic())
     ap = n_arom / n_heavy
-    return float(0.16 - 0.63 * clogp - 0.0062 * mw + 0.066 * rotb - 0.74 * ap)
+    return float(
+        _ESOL_RDKIT_INTERCEPT
+        + _ESOL_RDKIT_COEF["clogp"] * clogp
+        + _ESOL_RDKIT_COEF["mw"] * mw
+        + _ESOL_RDKIT_COEF["rotb"] * rotb
+        + _ESOL_RDKIT_COEF["ap"] * ap
+    )
 
 
-def cns_mpo(mol: Chem.Mol) -> float:
-    """Wager et al. (2010/2016) 6-component CNS MPO score on ``[0.0, 6.0]`` (soft advisory only).
+def rule_of_cns(mol: Chem.Mol) -> bool:
+    """Jeffrey & Summerfield (2010) CNS penetrance rule via ``medchem.rules.basic_rules.rule_of_cns``.
 
-    Note: proxies ``cLogD`` with Crippen ``cLogP`` (which overestimates fluorinated THQX logP
-    by ``+1.0–1.3`` log units and over-penalizes basic amines and low-TPSA ``12–24 A^2`` cores);
-    never use as a hard Stage-4 elimination wall on NMNAT2 scaffolds.
+    Checks ``MW in [135, 582] & cLogP in [-0.2, 6.1] & TPSA in [3, 118] & HBD <= 3 & HBA <= 5``
+    (soft advisory diagnostic; falls back to pure-RDKit evaluation when ``medchem`` is absent).
     """
-    clogp = float(Crippen.MolLogP(mol))
+    try:
+        from medchem.rules.basic_rules import rule_of_cns as mc_rule_of_cns
+
+        return bool(mc_rule_of_cns(mol))
+    except ImportError:
+        pass
     mw = float(Descriptors.MolWt(mol))
+    clogp = float(Crippen.MolLogP(mol))
     tpsa = float(rdMolDescriptors.CalcTPSA(mol))
-    hbd = float(rdMolDescriptors.CalcNumHBD(mol))
+    hbd = int(rdMolDescriptors.CalcNumHBD(mol))
+    hba = int(rdMolDescriptors.CalcNumHBA(mol))
+    return (
+        135.0 <= mw <= 582.0
+        and -0.2 <= clogp <= 6.1
+        and 3.0 <= tpsa <= 118.0
+        and hbd <= 3
+        and hba <= 5
+    )
 
-    d_clogp = _linear_desirability(clogp, 3.0, 5.0)
-    d_clogd = _linear_desirability(clogp, 2.0, 4.0)
-    d_mw = _linear_desirability(mw, 360.0, 500.0)
 
-    if tpsa <= 20.0 or tpsa >= 120.0:
-        d_tpsa = 0.0
-    elif 40.0 <= tpsa <= 90.0:
-        d_tpsa = 1.0
-    elif tpsa < 40.0:
-        d_tpsa = (tpsa - 20.0) / 20.0
-    else:
-        d_tpsa = (120.0 - tpsa) / 30.0
+def spacial_score(mol: Chem.Mol) -> float:
+    """Spacial Score (SPS, Krzyzanowski et al. 2023) via ``medchem.complexity.SPS`` (``nan`` if absent)."""
+    try:
+        from medchem.complexity import SPS
 
-    d_hbd = _linear_desirability(hbd, 0.5, 3.5)
+        return float(SPS(mol))
+    except (ImportError, Exception):
+        return math.nan
 
-    if mol.HasSubstructMatch(_AMIDINE_GUANIDINE):
-        d_pka = 0.0
-    elif mol.HasSubstructMatch(_BASIC_ALIPHATIC_AMINE):
-        d_pka = 0.4
-    else:
-        d_pka = 1.0
 
-    return float(d_clogp + d_clogd + d_mw + d_tpsa + d_hbd + d_pka)
+@lru_cache(maxsize=1)
+def _get_syba_classifier() -> Any | None:
+    """Lazily load UCT Prague's published radius-2 SYBA classifier (Voršilák et al. 2020)."""
+    try:
+        import syba as syba_pkg
+        from syba.syba import SybaClassifier
+
+        counts_path = Path(syba_pkg.__file__).parent / "resources" / "syba.csv.gz"
+        if not counts_path.is_file() or counts_path.stat().st_size < 1_000_000:
+            return None
+        clf = SybaClassifier(neighbourhood=2)
+        with gzip.open(counts_path, mode="rt", encoding="utf-8") as fh:
+            clf.fitFromCountFile(fh)
+        return clf
+    except (ImportError, OSError, gzip.BadGzipFile, Exception):
+        return None
+
+
+def syba_score(mol_or_smiles: Chem.Mol | str) -> float:
+    """Compute UCT Prague SYBA synthetic accessibility score (positive = easier; ``nan`` if absent)."""
+    clf = _get_syba_classifier()
+    if clf is None:
+        return math.nan
+    mol = (
+        mol_or_smiles
+        if isinstance(mol_or_smiles, Chem.Mol)
+        else (Chem.MolFromSmiles(str(mol_or_smiles)) if mol_or_smiles else None)
+    )
+    if mol is None:
+        return math.nan
+    RDLogger.DisableLog("rdApp.*")
+    try:
+        return float(clf.predict(mol=mol))
+    except Exception:
+        return math.nan
+
+
+def _attach_medchem_batch_columns(
+    df: pd.DataFrame, *, include_lilly: bool = False
+) -> pd.DataFrame:
+    """Attach batch ``medchem`` structural & Bredt/ring-infraction columns (no-op if ``medchem`` absent)."""
+    if df.empty or "canonical_smiles" not in df.columns:
+        return df
+    out = df.copy()
+    try:
+        import datamol as dm
+        from medchem.functional import bredt_filter, ring_infraction_filter
+        from medchem.structural import CommonAlertsFilters, NIBRFilters
+
+        dm_mols = [dm.to_mol(str(s)) for s in out["canonical_smiles"].tolist()]
+        nibr = NIBRFilters()(dm_mols)
+        out["nibr_pass"] = nibr["pass_filter"].fillna(False).astype(int).tolist()
+        out["nibr_severity"] = (
+            pd.to_numeric(nibr["severity"], errors="coerce").fillna(0).astype(int).tolist()
+        )
+        common = CommonAlertsFilters()(dm_mols)
+        out["common_alerts_pass"] = common["pass_filter"].fillna(False).astype(int).tolist()
+        out["bredt_pass"] = [int(bool(v)) for v in bredt_filter(dm_mols, progress=False)]
+        out["ring_infraction_pass"] = [
+            int(bool(v)) for v in ring_infraction_filter(dm_mols, progress=False)
+        ]
+        if include_lilly:
+            try:
+                from medchem.structural.lilly_demerits import LillyDemeritsFilters
+
+                lilly = LillyDemeritsFilters()(dm_mols)
+                out["lilly_pass"] = lilly["pass_filter"].fillna(False).astype(int).tolist()
+                out["lilly_demerits"] = (
+                    pd.to_numeric(lilly["demerit_score"], errors="coerce").fillna(0.0).tolist()
+                )
+            except Exception:
+                pass
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.warning(f"medchem batch filter annotation skipped: {exc}")
+    return out
+
+
+def run_aizynthfinder_routes(
+    smiles_list: Sequence[str],
+    *,
+    aizynth_python: str | Path | None = None,
+    config_yml: str | Path | None = None,
+    timeout_s: int = 300,
+) -> list[dict[str, Any]]:
+    """Run ``aizynthcli`` / ``aizynthfinder`` in an isolated venv subprocess (never pollutes global RDKit).
+
+    Resolve interpreter from ``aizynth_python`` or ``$AIZYNTH_PYTHON`` and config from ``config_yml``
+    or ``$AIZYNTH_CONFIG``. Raises ``FileNotFoundError`` with exact setup instructions if unset.
+    """
+    py_path = Path(aizynth_python) if aizynth_python else (
+        Path(os.environ["AIZYNTH_PYTHON"]) if os.environ.get("AIZYNTH_PYTHON") else None
+    )
+    cfg_path = Path(config_yml) if config_yml else (
+        Path(os.environ["AIZYNTH_CONFIG"]) if os.environ.get("AIZYNTH_CONFIG") else None
+    )
+    if py_path is None or not py_path.is_file():
+        raise FileNotFoundError(
+            "Isolated AiZynthFinder Python not configured. Create a separate venv (do NOT install "
+            "aizynthfinder into the global RDKit 2026 venv) and pass aizynth_python=... or set $AIZYNTH_PYTHON."
+        )
+    if cfg_path is None or not cfg_path.is_file():
+        raise FileNotFoundError(
+            "AiZynthFinder config.yml not found; pass config_yml=... or set $AIZYNTH_CONFIG."
+        )
+    clean_smiles = [str(s).strip() for s in smiles_list if str(s).strip()]
+    if not clean_smiles:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        smi_file = Path(tmp) / "targets.smi"
+        out_json = Path(tmp) / "routes.json"
+        smi_file.write_text("\n".join(clean_smiles) + "\n", encoding="utf-8")
+        cmd = [
+            str(py_path),
+            "-m",
+            "aizynthfinder.interfaces.aizynthcli",
+            "--smiles",
+            str(smi_file),
+            "--config",
+            str(cfg_path),
+            "--output",
+            str(out_json),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_s, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(f"aizynthcli failed (exit {proc.returncode}): {proc.stderr[-500:]}")
+        payload = json.loads(out_json.read_text(encoding="utf-8"))
+        rows = payload.get("data") if isinstance(payload, dict) else payload
+        return list(rows) if isinstance(rows, list) else []
 
 
 # ---------------------------------------------------------------------------
@@ -245,7 +420,8 @@ def compute_medchem_dmpk(mol: Chem.Mol) -> dict[str, Any]:
     scaf_smi = Chem.MolToSmiles(scaf) if scaf.GetNumAtoms() > 0 else ""
     clogp = float(Crippen.MolLogP(mol))
     logs = esol_log_s(mol)
-    mpo = cns_mpo(mol)
+    cns_ok = int(rule_of_cns(mol))
+    sps_val = spacial_score(mol)
     sar = evaluate_nmnat2_sar_flags(mol)
     return {
         "mw": round(float(Descriptors.MolWt(mol)), 2),
@@ -257,10 +433,11 @@ def compute_medchem_dmpk(mol: Chem.Mol) -> dict[str, Any]:
         "ring_count": int(rdMolDescriptors.CalcNumRings(mol)),
         "aliph_rings": int(rdMolDescriptors.CalcNumAliphaticRings(mol)),
         "fsp3": round(float(rdMolDescriptors.CalcFractionCSP3(mol)), 3),
+        "sps": round(sps_val, 3) if math.isfinite(sps_val) else math.nan,
         "qed": round(float(QED.qed(mol)), 4),
         "sa_raw": round(float(clean_sa_raw(mol)), 4),
         "esol_logs": round(logs, 3),
-        "cns_mpo": round(mpo, 3),
+        "rule_of_cns": cns_ok,
         "total_stereo": int(total_stereo),
         "undef_stereo": int(undef_stereo),
         "pains_ab": int(_get_catalog("PAINS_AB").HasMatch(mol)),
@@ -279,7 +456,7 @@ def potent_thq_baselines(tsv_path: Path = CURATED_TSV) -> dict[str, float]:
     """Compute reference median descriptors across clean potent THQ leads (``T4_50nM`` / ``T3_500nM``)."""
     records = load_curated_records(tsv_path)
     logs_vals: list[float] = []
-    mpo_vals: list[float] = []
+    cns_vals: list[int] = []
     clogp_vals: list[float] = []
     for r in records:
         tier = r.get("potency_tier", "")
@@ -288,13 +465,13 @@ def potent_thq_baselines(tsv_path: Path = CURATED_TSV) -> dict[str, float]:
             mol = Chem.MolFromSmiles(r["canonical_smiles"])
             if mol is not None:
                 logs_vals.append(esol_log_s(mol))
-                mpo_vals.append(cns_mpo(mol))
+                cns_vals.append(int(rule_of_cns(mol)))
                 clogp_vals.append(float(Crippen.MolLogP(mol)))
     return {
         "potent_thq_count": float(len(logs_vals)),
         "potent_thq_clogp_median": round(float(np.median(clogp_vals)), 3) if clogp_vals else 3.85,
-        "potent_thq_esol_median": round(float(np.median(logs_vals)), 3) if logs_vals else -4.28,
-        "potent_thq_cns_mpo_median": round(float(np.median(mpo_vals)), 3) if mpo_vals else 3.35,
+        "potent_thq_esol_median": round(float(np.median(logs_vals)), 3) if logs_vals else -4.65,
+        "potent_thq_rule_of_cns_rate": round(float(np.mean(cns_vals)), 3) if cns_vals else 0.95,
     }
 
 
@@ -380,15 +557,49 @@ def _shared_concentration_delta(
     return "", None, None, False, False
 
 
+def extract_thq_rgroup_matrix(tsv_path: Path = CURATED_TSV) -> pd.DataFrame:
+    """Decompose curated tetrahydroquinoxaline analogs via RDKit ``rdRGroupDecomposition``."""
+    records = load_curated_records(tsv_path)
+    thq_recs = [r for r in records if r.get("scaffold_family") == "tetrahydroquinoxaline"]
+    core = Chem.MolFromSmarts(THQ_CORE_SMARTS)
+    if core is None or not thq_recs:
+        return pd.DataFrame()
+    mols: list[Chem.Mol] = []
+    kept_recs: list[dict[str, str]] = []
+    for rec in thq_recs:
+        mol = Chem.MolFromSmiles(rec["canonical_smiles"])
+        if mol is not None:
+            mols.append(mol)
+            kept_recs.append(rec)
+    if not mols:
+        return pd.DataFrame()
+    groups, unmatched = rdRGroupDecomposition.RGroupDecompose([core], mols, asSmiles=True)
+    unmatched_set = set(unmatched)
+    matched_recs = [rec for idx, rec in enumerate(kept_recs) if idx not in unmatched_set]
+    rows: list[dict[str, Any]] = []
+    for rec, grp in zip(matched_recs, groups, strict=True):
+        rows.append(
+            {
+                "compound_id": rec["compound_id"],
+                "curinova_id": rec.get("curinova_id", ""),
+                "potency_tier": rec.get("potency_tier", ""),
+                "is_active": int(rec["is_active"]) if rec.get("is_active") in ("0", "1") else -1,
+                "canonical_smiles": rec["canonical_smiles"],
+                **grp,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def _mmpa_core_rgroups(mol: Chem.Mol, *, max_cuts: int = 2) -> set[tuple[str, str]]:
-    """Return ``(shared_core, rgroup)`` pairs for ``maxCuts <= 2`` on non-isomeric canonical cores."""
+    """Return ``(shared_core, rgroup)`` pairs via standard Hussain-Rea SMARTS (``maxCuts <= 2``)."""
     flat_mol = Chem.MolFromSmiles(Chem.MolToSmiles(mol, isomericSmiles=False))
     if flat_mol is None:
         return set()
     out: set[tuple[str, str]] = set()
     frags = rdMMPA.FragmentMol(
         flat_mol,
-        pattern="[#6,#7,#8]!@!=!#[!#1]",
+        pattern="[#6+0;!$(*=,#[!#6])]!@!=!#[*]",
         maxCuts=max_cuts,
         maxCutBonds=25,
         resultsAsMols=False,
@@ -447,15 +658,61 @@ def extract_experimental_mmps(
         if r["is_tested"] == "1" and r["is_egcg"] != "1" and r.get("potency_tier", "") != "T_ambig"
     ]
     by_core: dict[str, list[tuple[dict[str, str], str]]] = defaultdict(list)
+    by_flat: dict[str, list[tuple[dict[str, str], str]]] = defaultdict(list)
 
     for rec in records:
         mol = Chem.MolFromSmiles(rec["canonical_smiles"])
         if mol is None:
             continue
+        flat_smi = Chem.MolToSmiles(mol, isomericSmiles=False)
+        iso_smi = Chem.MolToSmiles(mol, isomericSmiles=True)
+        by_flat[flat_smi].append((rec, iso_smi))
         for core, rgroup in _mmpa_core_rgroups(mol, max_cuts=max_cuts):
             by_core[core].append((rec, rgroup))
 
     best_by_pair: dict[tuple[str, str], dict[str, Any]] = {}
+    # Capture explicit stereoisomer / enantiomer pairs (identical flat connectivity, distinct stereo).
+    for flat_smi, items in by_flat.items():
+        if len(items) < 2:
+            continue
+        for i in range(len(items)):
+            rec_i, iso_i = items[i]
+            for j in range(i + 1, len(items)):
+                rec_j, iso_j = items[j]
+                if rec_i["compound_id"] == rec_j["compound_id"] or iso_i == iso_j:
+                    continue
+                conc, fi, fj, na_i, na_j = _shared_concentration_delta(rec_i, rec_j)
+                if not conc or fi is None or fj is None:
+                    continue
+                fold_delta = abs(fi - fj)
+                act_col = f"active_{conc}"
+                ai = rec_i.get(act_col, "")
+                aj = rec_j.get(act_col, "")
+                class_flip = bool(ai in ("0", "1") and aj in ("0", "1") and ai != aj)
+                if not class_flip and fold_delta < min_fold_delta:
+                    continue
+                if fj > fi:
+                    s_rec, s_fold, s_na, w_rec, w_fold, w_na = rec_j, fj, na_j, rec_i, fi, na_i
+                else:
+                    s_rec, s_fold, s_na, w_rec, w_fold, w_na = rec_i, fi, na_i, rec_j, fj, na_j
+                pair_id = tuple(sorted((s_rec["compound_id"], w_rec["compound_id"])))
+                best_by_pair[pair_id] = {
+                    "id_strong": s_rec["compound_id"],
+                    "id_weak": w_rec["compound_id"],
+                    "curinova_strong": s_rec.get("curinova_id", ""),
+                    "curinova_weak": w_rec.get("curinova_id", ""),
+                    "scaffold_family": s_rec["scaffold_family"],
+                    "shared_concentration": conc,
+                    "shared_core": flat_smi,
+                    "transform": "stereoisomer_pair",
+                    "tier_strong": s_rec.get("potency_tier", ""),
+                    "tier_weak": w_rec.get("potency_tier", ""),
+                    "fold_strong": "not_active" if s_na else f"{s_fold:.2f}",
+                    "fold_weak": "not_active" if w_na else f"{w_fold:.2f}",
+                    "fold_delta": round(fold_delta, 3),
+                    "class_flip": int(class_flip),
+                }
+
     for core, items in by_core.items():
         if len(items) < 2:
             continue
@@ -662,6 +919,47 @@ def audit_decoy_property_aucs(
     return out
 
 
+def audit_decoy_multivariate_bias(
+    actives: list[dict[str, str]],
+    decoys: list[dict[str, Any]],
+    *,
+    n_splits: int = 5,
+    seed: int = 42,
+) -> dict[str, float]:
+    """Audit multivariate 7D property leakage via 5-fold stratified Random Forest CV ROC-AUC (Sieg 2019)."""
+    act_vecs = [
+        _prop_vec(m)
+        for r in actives
+        if (m := Chem.MolFromSmiles(r["canonical_smiles"])) is not None
+    ]
+    dec_vecs = [
+        _prop_vec(m)
+        for d in decoys
+        if (m := Chem.MolFromSmiles(d["canonical_smiles"])) is not None
+    ]
+    if len(act_vecs) < 2 or len(dec_vecs) < 2:
+        return {"rf_cv_auc": float("nan"), "n_splits": 0.0}
+    x_mat = np.vstack([np.vstack(act_vecs), np.vstack(dec_vecs)])
+    y_vec = np.concatenate([np.ones(len(act_vecs), dtype=int), np.zeros(len(dec_vecs), dtype=int)])
+    k = min(int(n_splits), len(act_vecs), len(dec_vecs))
+    if k < 2:
+        return {"rf_cv_auc": float("nan"), "n_splits": 0.0}
+    cv = StratifiedKFold(n_splits=k, shuffle=True, random_state=seed)
+    clf = RandomForestClassifier(
+        n_estimators=200,
+        max_depth=4,
+        min_samples_leaf=2,
+        class_weight="balanced",
+        random_state=seed,
+        n_jobs=1,
+    )
+    probs = cross_val_predict(clf, x_mat, y_vec, cv=cv, method="predict_proba")[:, 1]
+    return {
+        "rf_cv_auc": round(float(sklearn_roc_auc_score(y_vec, probs)), 4),
+        "n_splits": float(k),
+    }
+
+
 def generate_property_matched_decoys(
     actives: list[dict[str, str]],
     prior_smiles: list[str],
@@ -669,13 +967,16 @@ def generate_property_matched_decoys(
     ratio: int = 10,
     seed: int = 20261222,
     max_tc: float = 0.35,
+    max_internal_tc: float = 0.60,
     cache_path: Path | None = DECOY_CACHE_PATH,
     force_rebuild: bool = False,
 ) -> list[dict[str, Any]]:
-    """Select nearest-neighbor 7D property-matched decoys (MW, cLogP, HBD, HBA, RotB, TPSA, RingCount).
+    """Select nearest-neighbor 7D property-matched decoys with decoy-to-decoy diversity guard.
 
     Excludes ``WO_Ex17`` (polyphenolic EGCG epimer) from decoy matching and from the
     ``ECFP4 Tc < max_tc`` exclusion list so decoys are not artificially pushed away from EGCG.
+    Also enforces ``max_internal_tc`` between selected decoys (relaxing only if a round would
+    otherwise yield no candidates) to limit redundant congeneric decoy clusters.
     """
     matchable_actives = [r for r in actives if r["compound_id"] != "WO_Ex17"]
     target_total = len(matchable_actives) * ratio
@@ -699,7 +1000,7 @@ def generate_property_matched_decoys(
             continue
         cs = Chem.MolToSmiles(mol, canonical=True)
         act_smis.add(cs)
-        act_fps.append(AllChem.GetMorganFingerprintAsBitVect(mol, 2, nBits=2048))
+        act_fps.append(_MORGAN_FP_GEN.GetFingerprint(mol))
         act_data.append((r["compound_id"], _prop_vec(mol), int(Chem.GetFormalCharge(mol))))
 
     rng = np.random.default_rng(seed)
@@ -710,6 +1011,7 @@ def generate_property_matched_decoys(
     cand_vecs: list[np.ndarray] = []
     cand_charges: list[int] = []
     cand_tcs: list[float] = []
+    cand_fps: list[Any] = []
     seen_canon: set[str] = set(act_smis)
 
     for smi in shuffled:
@@ -723,7 +1025,7 @@ def generate_property_matched_decoys(
         vec = _prop_vec(mol)
         if vec[0] < 120.0 or vec[0] > 500.0 or vec[5] > 95.0:
             continue
-        fp = AllChem.GetMorganFingerprintAsBitVect(mol, 2, nBits=2048)
+        fp = _MORGAN_FP_GEN.GetFingerprint(mol)
         top_tc = max(DataStructs.BulkTanimotoSimilarity(fp, act_fps))
         if top_tc >= max_tc:
             continue
@@ -731,14 +1033,15 @@ def generate_property_matched_decoys(
         cand_vecs.append(vec)
         cand_charges.append(int(Chem.GetFormalCharge(mol)))
         cand_tcs.append(float(top_tc))
+        cand_fps.append(fp)
 
     c_arr = np.vstack(cand_vecs) if cand_vecs else np.zeros((0, len(_DECOY_MATCH_PROPS)), dtype=np.float64)
     c_chg = np.asarray(cand_charges, dtype=int)
     used = np.zeros(len(cand_smiles), dtype=bool)
+    selected_fps: list[Any] = []
     decoys: list[dict[str, Any]] = []
 
-    # Round-robin 1 decoy per active per round with strict Tier-1 exact-HBD / tight-TPSA / tight-RotB
-    # constraints first, falling back to relaxed Tier-2 or unconstrained charge-match only if needed.
+    # Round-robin 1 decoy per active per round with strict Tier-0/1/2 matching + internal Tc diversity.
     for _round in range(ratio):
         for aid, avec, achg in act_data:
             base_avail = (~used) & (c_chg == achg)
@@ -777,10 +1080,27 @@ def generate_property_matched_decoys(
             diffs = (c_arr - avec) / _DECOY_SCALES
             dists = np.sqrt(np.sum(diffs * diffs, axis=1))
             dists[~avail] = np.inf
-            best_idx = int(np.argmin(dists))
-            if not math.isfinite(dists[best_idx]):
+            order = np.argsort(dists)
+            best_idx = -1
+            fallback_idx = -1
+            for cand_i in order:
+                if not math.isfinite(dists[cand_i]):
+                    break
+                if fallback_idx < 0:
+                    fallback_idx = int(cand_i)
+                if (
+                    not selected_fps
+                    or max(DataStructs.BulkTanimotoSimilarity(cand_fps[cand_i], selected_fps))
+                    < max_internal_tc
+                ):
+                    best_idx = int(cand_i)
+                    break
+            if best_idx < 0:
+                best_idx = fallback_idx
+            if best_idx < 0:
                 continue
             used[best_idx] = True
+            selected_fps.append(cand_fps[best_idx])
             v = c_arr[best_idx]
             decoys.append(
                 {
@@ -813,24 +1133,14 @@ def generate_property_matched_decoys(
 
 
 def roc_auc_score_exact(y_true: np.ndarray, y_score: np.ndarray) -> float:
-    """Exact rank-based ROC-AUC with midrank tie handling."""
+    """Exact rank-based ROC-AUC with midrank tie handling via ``sklearn.metrics.roc_auc_score``."""
     y = np.asarray(y_true, dtype=int)
     s = np.asarray(y_score, dtype=np.float64)
     pos = int(np.sum(y == 1))
     neg = int(np.sum(y == 0))
     if pos == 0 or neg == 0:
         return float("nan")
-    order = np.argsort(s, kind="mergesort")
-    ranks = np.empty(len(s), dtype=np.float64)
-    i = 0
-    while i < len(s):
-        j = i + 1
-        while j < len(s) and s[order[j]] == s[order[i]]:
-            j += 1
-        ranks[order[i:j]] = 0.5 * (i + j - 1) + 1.0
-        i = j
-    sum_pos_ranks = float(np.sum(ranks[y == 1]))
-    return float((sum_pos_ranks - pos * (pos + 1) / 2.0) / (pos * neg))
+    return float(sklearn_roc_auc_score(y, s))
 
 
 def bedroc_score(y_true: np.ndarray, y_score: np.ndarray, alpha: float = 20.0) -> float:
@@ -904,7 +1214,11 @@ def stratified_bootstrap_auc(
     n_boot: int = 2000,
     seed: int = 42,
 ) -> tuple[float, float, float]:
-    """Return ``(auc, ci_low, ci_high)`` via stratified bootstrap."""
+    """Return ``(auc, ci_low, ci_high)`` via ``scipy.stats.bootstrap(..., method="BCa")``.
+
+    Resamples positives and negatives independently (stratified) and falls back cleanly to
+    ``method="percentile"`` on degenerate inputs (all-tied scores or perfect separation).
+    """
     y = np.asarray(y_true, dtype=int)
     s = np.asarray(y_score, dtype=np.float64)
     auc = roc_auc_score_exact(y, s)
@@ -912,15 +1226,49 @@ def stratified_bootstrap_auc(
     neg_s = s[y == 0]
     if len(pos_s) == 0 or len(neg_s) == 0:
         return auc, float("nan"), float("nan")
-    rng = np.random.default_rng(seed)
-    n_p, n_n = len(pos_s), len(neg_s)
-    y_b = np.concatenate([np.ones(n_p, dtype=int), np.zeros(n_n, dtype=int)])
-    aucs = np.empty(n_boot, dtype=np.float64)
-    for b in range(n_boot):
-        sb = np.concatenate([rng.choice(pos_s, n_p, replace=True), rng.choice(neg_s, n_n, replace=True)])
-        aucs[b] = roc_auc_score_exact(y_b, sb)
-    lo, hi = np.percentile(aucs, [2.5, 97.5])
-    return float(auc), float(lo), float(hi)
+    y_b = np.concatenate([np.ones(len(pos_s), dtype=int), np.zeros(len(neg_s), dtype=int)])
+
+    def _auc_stat(pos: np.ndarray, neg: np.ndarray) -> float:
+        return float(sklearn_roc_auc_score(y_b, np.concatenate([pos, neg])))
+
+    import warnings
+
+    lo = float("nan")
+    hi = float("nan")
+    if len(pos_s) >= 2 and len(neg_s) >= 2:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                res = scipy_bootstrap(
+                    (pos_s, neg_s),
+                    _auc_stat,
+                    vectorized=False,
+                    paired=False,
+                    n_resamples=n_boot,
+                    confidence_level=0.95,
+                    method="BCa",
+                    random_state=np.random.default_rng(seed),
+                )
+                lo = float(res.confidence_interval.low)
+                hi = float(res.confidence_interval.high)
+            except Exception:
+                lo, hi = float("nan"), float("nan")
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            res = scipy_bootstrap(
+                (pos_s, neg_s),
+                _auc_stat,
+                vectorized=False,
+                paired=False,
+                n_resamples=n_boot,
+                confidence_level=0.95,
+                method="percentile",
+                random_state=np.random.default_rng(seed),
+            )
+            lo = float(res.confidence_interval.low)
+            hi = float(res.confidence_interval.high)
+    return float(auc), lo, hi
 
 
 # ---------------------------------------------------------------------------
@@ -943,18 +1291,19 @@ def _init_3d_worker(force_rebuild: bool = False) -> None:
     }
     egcg_row = [r for r in load_curated_records() if r["is_egcg"] == "1"][0]
     egcg_mol = Chem.MolFromSmiles(egcg_row["canonical_smiles"])
-    _WORKER_EGCG_FP = AllChem.GetMorganFingerprintAsBitVect(egcg_mol, 2, nBits=2048)
+    _WORKER_EGCG_FP = _MORGAN_FP_GEN.GetFingerprint(egcg_mol)
 
 
-def _score_one_3d_task(args: tuple[str, int, str, str]) -> dict[str, Any]:
+def _score_one_3d_task(args: tuple[str, int, str, str, bool]) -> dict[str, Any]:
     """Score one SMILES deterministically (SMILES-hash seed) with strict LTO & LOSO columns."""
-    smi, n_confs, exclude_id, exclude_family = args
+    smi, n_confs, exclude_id, exclude_family, include_esp = args
     assert _WORKER_SCORER is not None and _WORKER_EGCG_FP is not None
     seed = smiles_seed(smi)
     # Score once against ALL templates (returns per_template_combo) so we can derive exact
     # LTO (exclude self template) AND LOSO (exclude all templates of same scaffold_family) in O(1)!
-    res = _WORKER_SCORER.score_smiles(smi, n_confs=n_confs, seed=seed)
+    res = _WORKER_SCORER.score_smiles(smi, n_confs=n_confs, seed=seed, include_esp=include_esp)
     per_t: dict[str, float] = res.pop("per_template_combo", {})
+    per_esp: dict[str, float] = res.pop("per_template_esp", {})
 
     # Strict Leave-Template-Out (exclude self ID)
     lto_thq = [per_t[t] for t in ("CUR_4g", "CUR_R-4b", "WO_Ex66") if t in per_t and t != exclude_id]
@@ -963,6 +1312,9 @@ def _score_one_3d_task(args: tuple[str, int, str, str]) -> dict[str, Any]:
     res["thq_triad_lto"] = round(max(lto_thq) if lto_thq else 0.0, 4)
     res["non_thq_lto"] = round(max(lto_non) if lto_non else 0.0, 4)
     res["multi_template_top2_lto"] = round(float(np.mean(lto_pool[:2])) if len(lto_pool) >= 2 else (lto_pool[0] if lto_pool else 0.0), 4)
+    if include_esp:
+        lto_esp = [per_esp[t] for t in ("CUR_4g", "CUR_R-4b", "WO_Ex66") if t in per_esp and t != exclude_id]
+        res["thq_triad_esp_lto"] = round(max(lto_esp), 4) if lto_esp else math.nan
 
     # Strict Leave-One-Scaffold-Out (exclude ALL templates sharing exclude_family)
     if exclude_family:
@@ -974,7 +1326,7 @@ def _score_one_3d_task(args: tuple[str, int, str, str]) -> dict[str, Any]:
 
     mol = Chem.MolFromSmiles(smi)
     if mol is not None:
-        fp = AllChem.GetMorganFingerprintAsBitVect(mol, 2, nBits=2048)
+        fp = _MORGAN_FP_GEN.GetFingerprint(mol)
         res["ecfp4_to_egcg"] = round(float(DataStructs.TanimotoSimilarity(fp, _WORKER_EGCG_FP)), 4)
     else:
         res["ecfp4_to_egcg"] = 0.0
@@ -987,10 +1339,11 @@ def _score_smiles_parallel(
     *,
     n_confs: int = 15,
     workers: int | None = None,
+    include_esp: bool = False,
 ) -> list[dict[str, Any]]:
     """Score ``[(smiles, exclude_id, exclude_family), ...]`` using up to 2 RAM-safe workers."""
     n_workers = workers if workers is not None else min(2, max(1, (os.cpu_count() or 2) - 1))
-    tasks = [(smi, n_confs, ex_id, ex_fam) for smi, ex_id, ex_fam in items]
+    tasks = [(smi, n_confs, ex_id, ex_fam, include_esp) for smi, ex_id, ex_fam in items]
     if n_workers <= 1 or len(tasks) <= 12:
         _init_3d_worker(False)
         return [_score_one_3d_task(t) for t in tasks]
@@ -1038,15 +1391,17 @@ def run_retrospective_benchmark(
         force_rebuild=force_rebuild,
     )
 
-    # 1D single-property AUC sanity check on matched actives vs decoys
+    # 1D single-property + 7D multivariate RF CV AUC sanity check on matched actives vs decoys
     matchable_actives = [r for r in clean_actives if r["compound_id"] != "WO_Ex17"]
     prop_aucs_all = audit_decoy_property_aucs(matchable_actives, decoys)
+    mv_bias_all = audit_decoy_multivariate_bias(matchable_actives, decoys)
     clean_potent = [r for r in matchable_actives if r.get("potency_tier", "") in ("T4_50nM", "T3_500nM")]
     potent_ids = {r["compound_id"] for r in clean_potent}
     potent_decoys = [d for d in decoys if d["matched_active_id"] in potent_ids]
     prop_aucs_pot = audit_decoy_property_aucs(clean_potent, potent_decoys)
-    logger.info(f"Decoy 1D property AUCs (A1 all): {prop_aucs_all}")
-    logger.info(f"Decoy 1D property AUCs (A2 potent-matched): {prop_aucs_pot}")
+    mv_bias_pot = audit_decoy_multivariate_bias(clean_potent, potent_decoys)
+    logger.info(f"Decoy 1D property AUCs (A1 all): {prop_aucs_all} | RF 7D CV AUC: {mv_bias_all}")
+    logger.info(f"Decoy 1D property AUCs (A2 potent): {prop_aucs_pot} | RF 7D CV AUC: {mv_bias_pot}")
 
     logger.info(
         f"[AI-UNREVIEWED Pillar 2] Scoring {len(cohort_recs)} NMNAT2 compounds + "
@@ -1089,7 +1444,8 @@ def run_retrospective_benchmark(
                 "clogp": mc.get("clogp", float("nan")),
                 "tpsa": mc.get("tpsa", float("nan")),
                 "esol_logs": mc.get("esol_logs", float("nan")),
-                "cns_mpo": mc.get("cns_mpo", float("nan")),
+                "rule_of_cns": mc.get("rule_of_cns", 0),
+                "sps": mc.get("sps", float("nan")),
             }
         )
 
@@ -1121,7 +1477,8 @@ def run_retrospective_benchmark(
                 "clogp": mc.get("clogp", float("nan")),
                 "tpsa": mc.get("tpsa", float("nan")),
                 "esol_logs": mc.get("esol_logs", float("nan")),
-                "cns_mpo": mc.get("cns_mpo", float("nan")),
+                "rule_of_cns": mc.get("rule_of_cns", 0),
+                "sps": mc.get("sps", float("nan")),
             }
         )
 
@@ -1210,6 +1567,8 @@ def run_retrospective_benchmark(
         n_decoys=len(decoys),
         prop_aucs_all=prop_aucs_all,
         prop_aucs_pot=prop_aucs_pot,
+        mv_bias_all=mv_bias_all,
+        mv_bias_pot=mv_bias_pot,
         baselines=baselines,
         pml_path=pml_path,
     )
@@ -1218,6 +1577,8 @@ def run_retrospective_benchmark(
         "n_decoys": len(decoys),
         "prop_aucs_all": prop_aucs_all,
         "prop_aucs_pot": prop_aucs_pot,
+        "mv_bias_all": mv_bias_all,
+        "mv_bias_pot": mv_bias_pot,
         "metrics_tsv": str(metrics_tsv),
         "report_md": str(out_dir / "benchmark_report.md"),
         "pymol_pml": str(pml_path),
@@ -1251,24 +1612,27 @@ def _write_benchmark_report(
     n_decoys: int,
     prop_aucs_all: dict[str, float],
     prop_aucs_pot: dict[str, float],
+    mv_bias_all: dict[str, float],
+    mv_bias_pot: dict[str, float],
     baselines: dict[str, float],
     pml_path: Path,
 ) -> None:
     p_all_str = ", ".join(f"`{k}={v:.3f}`" for k, v in prop_aucs_all.items())
     p_pot_str = ", ".join(f"`{k}={v:.3f}`" for k, v in prop_aucs_pot.items())
     text = f"""> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
-> **Leak-Free Pillar 2 Retrospective Benchmark** (`quickCopy=True` aligned poses, true Shape+Color Combo, strict Leave-Template-Out + Leave-One-Scaffold-Out, tie-averaged BEDROC/EF, 7D property-matched decoys excluding `WO_Ex17` & `T_ambig`).
+> **Leak-Free Pillar 2 Retrospective Benchmark** (`quickCopy=True` aligned poses, true Shape+Color Combo, strict Leave-Template-Out + Leave-One-Scaffold-Out, tie-averaged BEDROC/EF, BCa bootstrap CIs, 7D property-matched diverse decoys excluding `WO_Ex17` & `T_ambig`).
 
 # NMNAT2 Post-Hoc Bioactivity & 3D-SAR Retrospective Benchmark (Hardened)
 
 ## 1. Setup & Leakage-Control Audit
 
 - **Curated cohort:** `{n_cohort}` tested non-EGCG NMNAT2 compounds (`{n_clean_actives}` clean non-EGCG actives, `{n_clean_potent}` clean potent `T3/T4 <= 500 nM`, `{n_clean_inactives}` clean experimental inactives, `{n_ambig}` source-conflicted `T_ambig` rows excluded from primary splits).
-- **7D Nearest-Neighbor Prior Decoys (`n = {n_decoys}`):** Matched on `MW, cLogP, HBD, HBA, RotB, TPSA, RingCount` + exact formal charge + `ECFP4 Tc < 0.35`.
+- **7D Nearest-Neighbor Prior Decoys (`n = {n_decoys}`):** Matched on `MW, cLogP, HBD, HBA, RotB, TPSA, RingCount` + exact formal charge + `ECFP4 Tc < 0.35` to actives + `max_internal_tc < 0.60` between decoys.
   - **1D Single-Property AUC Guard (`A1` all):** {p_all_str}
   - **1D Single-Property AUC Guard (`A2` potent-matched):** {p_pot_str}
+  - **7D Multivariate Random Forest CV AUC Guard (Sieg 2019):** `A1 = {mv_bias_all.get('rf_cv_auc', float('nan')):.4f}`, `A2 = {mv_bias_pot.get('rf_cv_auc', float('nan')):.4f}`
 - **Retired scorers:** `Pharm3D` removed (sub-random de-leaked enrichment + feature-count bias); `NMNAT2FieldMap` demoted to qualitative PyMOL visual-overlay export only (`{pml_path}`).
-- **Potent THQ DMPK baseline (`n = {int(baselines['potent_thq_count'])}`):** median `cLogP = {baselines['potent_thq_clogp_median']:.3f}` (note Crippen `+1.0–1.3` overestimation vs experimental `1.9–2.9`), median `ESOL LogS = {baselines['potent_thq_esol_median']:.3f}`, median `CNS MPO = {baselines['potent_thq_cns_mpo_median']:.3f}`.
+- **Potent THQ DMPK baseline (`n = {int(baselines['potent_thq_count'])}`):** median `cLogP = {baselines['potent_thq_clogp_median']:.3f}` (note Crippen `+1.0–1.3` overestimation vs experimental `1.9–2.9`), median RDKit-refitted `ESOL LogS = {baselines['potent_thq_esol_median']:.3f}`, Jeffrey-Summerfield `rule_of_cns` pass rate = `{100.0 * baselines['potent_thq_rule_of_cns_rate']:.1f}%`.
 
 ---
 
@@ -1396,9 +1760,19 @@ def score_run_or_table(
         top_pick = pd.concat([top_pick, remainder], ignore_index=False)
 
     items = [(smi, "", "") for smi in top_pick["canonical_smiles"].tolist()]
-    scored_3d = _score_smiles_parallel(items, n_confs=n_confs, workers=workers) if items else []
+    scored_3d = (
+        _score_smiles_parallel(items, n_confs=n_confs, workers=workers, include_esp=True)
+        if items
+        else []
+    )
     sc_df = pd.DataFrame(scored_3d)
     merged = top_pick.merge(sc_df, on="canonical_smiles", how="left") if len(sc_df) else top_pick.copy()
+    if len(merged):
+        merged = _attach_medchem_batch_columns(merged, include_lilly=True)
+        merged["syba"] = [
+            round(v, 3) if math.isfinite(v) else math.nan
+            for v in (syba_score(s) for s in merged["canonical_smiles"].tolist())
+        ]
 
     if len(merged):
         # Balanced rank-fusion: prioritize clean non-oxidizable cores, then true Shape+Color 3D overlap
@@ -1420,15 +1794,25 @@ def score_run_or_table(
             "multi_template_top2_lto",
             "egcg_combo",
             "egcg_tversky_combo",
+            "egcg_esp_sim",
             "thq_triad_lto",
+            "thq_triad_esp_lto",
             "non_thq_lto",
             "mw",
             "clogp",
             "tpsa",
             "esol_logs",
-            "cns_mpo",
+            "rule_of_cns",
+            "sps",
+            "syba",
             "qed",
             "sa_raw",
+            "nibr_pass",
+            "common_alerts_pass",
+            "bredt_pass",
+            "ring_infraction_pass",
+            "lilly_pass",
+            "lilly_demerits",
             "undef_stereo",
             "is_oxidizable_thq",
             "any_hard_sar_trap",
@@ -1466,15 +1850,22 @@ def score_run_or_table(
         funnel_lines.append(f"| {st['stage']} | {st['count']} | {st['cum_pct']:.2f}% | {st['cond_pct']:.2f}% |")
 
     top_lines = [
-        "| Rank | Multi-3D | EGCG Combo | EGCG Tvr(0.2/0.8) | THQ-Triad | Non-THQ | cLogP | TPSA | ESOL* | CNS MPO* | QED | SA | SMILES |",
-        "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
+        "| Rank | Multi-3D | EGCG Combo | EGCG ESP | THQ-Triad | Non-THQ | cLogP | TPSA | ESOL* | CNS* | SPS | SYBA | QED | SA | SMILES |",
+        "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
     ]
     for rank, (_, r) in enumerate(clean_finalists.head(10).iterrows(), start=1):
+        esp_v = r.get("egcg_esp_sim", float("nan"))
+        esp_s = f"{esp_v:.3f}" if pd.notna(esp_v) and math.isfinite(float(esp_v)) else "n/a"
+        syba_v = r.get("syba", float("nan"))
+        syba_s = f"{syba_v:.1f}" if pd.notna(syba_v) and math.isfinite(float(syba_v)) else "n/a"
+        sps_v = r.get("sps", float("nan"))
+        sps_s = f"{sps_v:.1f}" if pd.notna(sps_v) and math.isfinite(float(sps_v)) else "n/a"
         top_lines.append(
             f"| {rank} | {r.get('multi_template_top2_lto', 0):.3f} | {r.get('egcg_combo', 0):.3f} | "
-            f"{r.get('egcg_tversky_combo', 0):.3f} | {r.get('thq_triad_lto', 0):.3f} | {r.get('non_thq_lto', 0):.3f} | "
+            f"{esp_s} | {r.get('thq_triad_lto', 0):.3f} | {r.get('non_thq_lto', 0):.3f} | "
             f"{r.get('clogp', 0):.2f} | {r.get('tpsa', 0):.1f} | {r.get('esol_logs', 0):.2f} | "
-            f"{r.get('cns_mpo', 0):.2f} | {r.get('qed', 0):.2f} | {r.get('sa_raw', 0):.2f} | `{r['canonical_smiles']}` |"
+            f"{int(r.get('rule_of_cns', 0))} | {sps_s} | {syba_s} | {r.get('qed', 0):.2f} | "
+            f"{r.get('sa_raw', 0):.2f} | `{r['canonical_smiles']}` |"
         )
 
     summary_md = dest / "score_summary.md"
@@ -1486,8 +1877,8 @@ def score_run_or_table(
 - **Input:** `{tsv_path}` (`{len(df)}` valid unique molecules)
 - **Stage-2 Calibrated Survivors (`PAINS_AB=0 & Glaxo=0` + drug-like floor):** `{int(s2_mask.sum())}` (`{100.0 * s2_mask.mean():.1f}%`)
 - **Stage-2b Advisory Clean Cores (no hard SAR trap, no oxidizable THQ / ester / MBI / catechol):** `{int(clean_core_mask.sum())}` (`{100.0 * clean_core_mask.mean():.1f}%`)
-- **Stage-3 3D-Scored Diverse Survivors (true Shape+Color `[0, 2]`):** `{len(merged)}` (`{len(clean_finalists)}` clean cores)
-- *Note (`*`): `ESOL LogS` and `CNS MPO` are reported strictly as soft advisory annotations (never hard elimination walls, due to Crippen `+1.0–1.3` logP bias and `n=5` ESOL anti-correlation on NMNAT2 leads).*
+- **Stage-3 3D-Scored Diverse Survivors (true Shape+Color `[0, 2]` + `espsim` + `medchem` NIBR/Lilly/Bredt + `SYBA`/`SPS`):** `{len(merged)}` (`{len(clean_finalists)}` clean cores)
+- *Note (`*`): RDKit-refitted `ESOL LogS` (`datamol.predictors.esol`) and Jeffrey-Summerfield `rule_of_cns` (`medchem`) are reported strictly as soft advisory annotations (never hard elimination walls, due to Crippen `+1.0–1.3` logP bias on THQX leads).*
 - **Catalog-Search Export:** `{catalog_tsv}`
 - **PyMOL Qualitative Overlay:** `{pml_path if pml_path else "none"}`
 

@@ -136,6 +136,20 @@ def commands_for(
             ]
             for run in spec["runs"]
         ]
+    normalized_args: list[str] = []
+    raw_args = list(spec["args"])
+    idx = 0
+    while idx < len(raw_args):
+        token = str(raw_args[idx])
+        if token == "--set" and idx + 1 < len(raw_args):
+            normalized_args.extend(["--set", str(raw_args[idx + 1])])
+            idx += 2
+        elif not token.startswith("-") and "=" in token:
+            normalized_args.extend(["--set", token])
+            idx += 1
+        else:
+            normalized_args.append(token)
+            idx += 1
     return [
         [
             str(python),
@@ -144,7 +158,7 @@ def commands_for(
             "_david.code.rl.run",
             "--tag",
             spec["name"],
-            *spec["args"],
+            *normalized_args,
             "--set",
             f"output_root={output_root}",
             "--set",
@@ -156,7 +170,7 @@ def commands_for(
 def post_analysis_commands(
     python: Path, output_root: Path, storage_output: Path, spec: dict[str, Any]
 ) -> list[list[str]]:
-    """Per-run report/figures and diversity (Taylor-Butina) commands for completed job outputs."""
+    """Per-run report/figures, diversity, collapse, and scorecard cache commands for completed jobs."""
     if not spec.get("post_analysis", True):
         return []
     if spec.get("mode") == "rebuild":
@@ -173,6 +187,13 @@ def post_analysis_commands(
             commands.append(
                 [str(python), "-u", "-m", "_david.code.analysis.diversity", "--run", str(run_dir)]
             )
+            commands.append(
+                [str(python), "-u", "-m", "_david.code.analysis.collapse", "--run", str(run_dir)]
+            )
+            if (run_dir / "final_desired_ratio_at_stop.tsv").is_file():
+                commands.append(
+                    [str(python), "-u", "-m", "_david.code.analysis.scorecard", "--run", str(run_dir)]
+                )
     return commands
 
 

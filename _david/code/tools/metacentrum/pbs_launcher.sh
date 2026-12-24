@@ -11,6 +11,20 @@ set -euo pipefail
 : "${RELEASE_DIR:?set by submit.py}"
 
 PYTHON="$STORAGE_DIR/.venv/bin/python"
-[ -x "$PYTHON" ] || { echo "missing validated environment: $PYTHON" >&2; exit 1; }
+JOB_PY="$RELEASE_DIR/_david/code/tools/metacentrum/job.py"
 
-exec "$PYTHON" "$RELEASE_DIR/_david/code/tools/metacentrum/job.py" --release "$RELEASE_DIR"
+# Retry briefly on worker boot in case MetaCentrum NFSv4/autofs mount is still warming up.
+for _attempt in $(seq 1 12); do
+    ls "$STORAGE_DIR" >/dev/null 2>&1 || true
+    ls "$RELEASE_DIR" >/dev/null 2>&1 || true
+    if [ -x "$PYTHON" ] && [ -f "$JOB_PY" ] && [ -f "$RUN_SPEC" ]; then
+        break
+    fi
+    sleep 5
+done
+
+[ -x "$PYTHON" ] || { echo "missing validated environment after 60s wait: $PYTHON" >&2; exit 1; }
+[ -f "$JOB_PY" ] || { echo "missing staged job runner after 60s wait: $JOB_PY" >&2; exit 1; }
+[ -f "$RUN_SPEC" ] || { echo "missing run spec after 60s wait: $RUN_SPEC" >&2; exit 1; }
+
+exec "$PYTHON" "$JOB_PY" --release "$RELEASE_DIR"

@@ -85,6 +85,8 @@ class Job:
     memory_gb: int | None = None
     scratch_dir: str = ""
     user: str = ""
+    cpu_pct: int | None = None
+    cput: int | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +193,8 @@ def parse_qstat_full(text: str) -> list[Job]:
                 memory_gb=_memory_gb(fields.get("Resource_List.mem", "")),
                 scratch_dir=_scratch_dir(fields),
                 user=owner,
+                cpu_pct=_as_int(fields.get("resources_used.cpupercent")),
+                cput=parse_walltime(fields.get("resources_used.cput", "")),
             )
         )
     return jobs
@@ -374,6 +378,8 @@ def job_report(job: Job, lines: int) -> dict[str, object]:
         "node": job.node,
         "elapsed_s": job.elapsed,
         "limit_s": job.limit,
+        "cpu_pct": job.cpu_pct,
+        "cput_s": job.cput,
         "comment": job.comment,
         "run_dir": probe.get("run", ""),
         "scratch": probe.get("scratch", ""),
@@ -444,16 +450,24 @@ def _eta_cell(job: Job, report: dict[str, object]) -> str:
     return human_seconds(eta)
 
 
+def _cpu_cell(job: Job) -> str:
+    if job.state != "R" or job.cpu_pct is None:
+        return "-"
+    return f"{job.cpu_pct}%"
+
+
 def table_rows(jobs: list[Job], reports: list[dict[str, object]]) -> list[str]:
     by_id = {report["id"]: report for report in reports}
     ordered = sorted(jobs, key=lambda job: (job.state != "R", job.name))
     width = max([len(job.name) for job in ordered] + [4])
-    rows = [f"{'NAME':<{width}} {'QUEUE':<6} {'ELAPSED':>10} {'EPOCH':>7} {'RATE':>5} {'ETA':>10}"]
+    rows = [
+        f"{'NAME':<{width}} {'QUEUE':<6} {'ELAPSED':>10} {'CPU%':>6} {'EPOCH':>7} {'RATE':>5} {'ETA':>10}"
+    ]
     for job in ordered:
         report = by_id.get(job.short_id, {})
         rows.append(
             f"{job.name:<{width}} {job.queue:<6} {human_seconds(job.elapsed):>10} "
-            f"{_epoch_cell(report):>7} {_rate(report.get('sec_per_epoch')):>5} "
+            f"{_cpu_cell(job):>6} {_epoch_cell(report):>7} {_rate(report.get('sec_per_epoch')):>5} "
             f"{_eta_cell(job, report):>10}"
         )
     return rows
@@ -495,8 +509,15 @@ def print_table(jobs: list[Job], reports: list[dict[str, object]]) -> None:
         print(f" ! ETA overruns walltime left ({len(overrun)}): {', '.join(overrun)}")
     if stale:
         print(f" no new epoch for 30+ min: {', '.join(stale)}")
-    for line in unreachable:
-        print(f" unreachable {line}")
+    if len(unreachable) > 2:
+        sample = unreachable[0].split("(", 1)[-1].rstrip(")")
+        print(
+            f" compute-node SSH unreachable on {len(unreachable)} running jobs ({sample}); "
+            "CPU% above is read live from qstat"
+        )
+    else:
+        for line in unreachable:
+            print(f" unreachable {line}")
     for line in queued:
         print(f" queued {line}")
     if has_eta:
@@ -525,7 +546,12 @@ def print_human(jobs: list[Job], reports: list[dict[str, object]]) -> None:
     for job in running:
         report = by_id.get(job.short_id, {})
         print(f"\n>>> {job.short_id}  {job.name}  [{job.queue}]  node {job.node}")
-        print(f"    walltime {human_seconds(job.elapsed)} / {human_seconds(job.limit)}")
+        cpu_note = (
+            f"  cpu {job.cpu_pct}% (cput {human_seconds(job.cput)})"
+            if job.cpu_pct is not None
+            else ""
+        )
+        print(f"    walltime {human_seconds(job.elapsed)} / {human_seconds(job.limit)}{cpu_note}")
         rows = report.get("rows")
         if isinstance(rows, list) and rows:
             done = int(report.get("epochs_done") or 0)

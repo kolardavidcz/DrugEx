@@ -6,6 +6,7 @@ import base64
 import gzip
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -977,6 +978,153 @@ class Tier1Scorecard(unittest.TestCase):
         self.assertEqual(col_res["class_a_count"], sc_sum["bioisostere_hits"])
         self.assertEqual(col_res["true_hop_count"], sc_sum["true_hop_hits"])
         self.assertEqual(sc_sum["acyclic_clean_hits"], 1)
+
+    def test_4d_pareto_hv_collapse_verdicts_diversity_maxmin_and_medchem_audit(self):
+        # 1. Exact 4D hypervolume & NDS ranks (tie-preserving).
+        pts4 = np.array(
+            [
+                [1.0, 0.5, 0.5, 0.5],
+                [1.0, 0.5, 0.5, 0.5],
+                [0.5, 1.0, 0.5, 0.5],
+                [0.2, 0.2, 0.2, 0.2],
+            ],
+            dtype=float,
+        )
+        self.assertAlmostEqual(metrics.exact_hv(pts4), 0.1875, places=5)
+        self.assertEqual(metrics.pareto_ranks(pts4).tolist(), [1, 1, 1, 2])
+
+        # 2. collapse.verdict() promotes fragment_drift and scaffold_lock out of "clean".
+        stop_ok = {
+            "n": 5000,
+            "unique_ratio": 0.85,
+            "top10_share": 0.05,
+            "valid_ratio": 0.98,
+            "desired_ratio": 0.40,
+        }
+        prior_ok = {
+            "n": 5000,
+            "unique_ratio": 0.99,
+            "top10_share": 0.01,
+            "valid_ratio": 0.99,
+            "desired_ratio": 0.05,
+        }
+        v_frag = collapse.verdict(
+            stop_ok, prior_ok, {"hac_median": 12.0, "scaffold_top": 0.10}, {"hac_median": 25.0}, 5000
+        )
+        self.assertIn("fragment_drift", v_frag["flags"])
+        self.assertEqual(v_frag["label"], "concentrated")
+
+        v_scaf = collapse.verdict(
+            stop_ok, prior_ok, {"hac_median": 24.0, "scaffold_top": 0.65}, {"hac_median": 25.0}, 5000
+        )
+        self.assertIn("scaffold_lock", v_scaf["flags"])
+        self.assertEqual(v_scaf["label"], "concentrated")
+
+        # 3. MaxMinPicker + PCA-initialized precomputed t-SNE produces finite coordinates.
+        smis = [
+            "c1ccccc1C(=O)Nc1ccccc1",
+            "COc1ccc(C(=O)N2CCOCC2)cc1",
+            "c1ccc2ccccc2c1C(=O)O",
+            "c1ccncc1NC(=O)C1CCCCC1",
+            "c1ccc2[nH]ccc2c1CC(=O)N1CCN(C)CC1",
+            "Cc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1",
+            "Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2",
+            "O=c1ccc2ccccc2o1",
+            "Cn1cnc2c1c(=O)n(C)c(=O)n2C",
+            "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+            "CC(=O)Nc1ccc(O)cc1",
+            "O=C(O)c1ccccc1O",
+        ]
+        df_arm = pd.DataFrame(
+            {
+                "Canonical": [Chem.MolToSmiles(Chem.MolFromSmiles(s)) for s in smis],
+                "Valid": [1] * len(smis),
+                "Desired": [1] * 6 + [0] * 6,
+            }
+        )
+        u_stop = diversity.ArmUniques(df_arm.iloc[:8])
+        u_prior = diversity.ArmUniques(df_arm)
+        thumb = diversity._thumb_coordinates(u_stop, u_prior)
+        self.assertIsNotNone(thumb)
+        self.assertEqual(thumb["method"], "t-SNE (ECFP4 Tanimoto)")
+        self.assertEqual(len(thumb["stop"]["x"]), 8)
+        self.assertTrue(all(math.isfinite(v) for v in thumb["stop"]["x"] + thumb["stop"]["y"]))
+
+        # 4. Extended medchem audit returns NIBR, CommonAlerts, Bredt, ring_infraction, and SPS.
+        aud = scorecard.audit_medchem_catalogs(
+            ["c1ccc2c(c1)NCCC2", "C1=C2CCC1CC2"], use_medchem_pkg=True
+        )
+        for col in ("nibr_pass", "common_alerts_pass", "bredt_pass", "ring_infraction_pass", "sps"):
+            self.assertIn(col, aud.columns)
+        self.assertTrue(bool(aud.loc[0, "bredt_pass"]))
+        self.assertFalse(bool(aud.loc[1, "bredt_pass"]))
+        self.assertGreater(float(aud.loc[0, "sps"]), 10.0)
+
+    def test_metacentrum_per_run_collapse_and_scorecard_caches_survive_rsync_mtime_truncation(self):
+        rocs_col = "RDKit_Aggregate_4refs_TanimotoCombo"
+        smis = [
+            "O=C(c1ccccc1)N1CCOc2ccc(F)cc21",
+            "Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2",
+            "Cc1ccc(-c2nc3ccccc3c(=O)[nH]2)cc1",
+            "COc1ccc(C(=O)N2CCOCC2)cc1",
+        ]
+        mols = [Chem.MolFromSmiles(s) for s in smis]
+        arm_df = pd.DataFrame(
+            {
+                "SMILES": smis,
+                "Canonical": [Chem.MolToSmiles(m) for m in mols],
+                "Valid": [1, 1, 1, 1],
+                "Desired": [1, 1, 1, 1],
+                rocs_col: [0.72, 0.68, 0.65, 0.62],
+                "ShapeTanimoto": [0.80, 0.76, 0.72, 0.70],
+                "ColorTanimoto": [0.64, 0.60, 0.58, 0.54],
+                "SA_raw": [2.4, 2.7, 2.3, 2.1],
+                "QED_raw": [0.78, 0.80, 0.74, 0.82],
+            }
+        )
+        cfg = {"scheme": "PRCD", "include_qed": True, "n_final": 4, "rocs_reward_scale": 2.0}
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "20261224_1200_cache_hit_test"
+            run_dir.mkdir(parents=True)
+            (run_dir / "config.json").write_text(json.dumps(cfg))
+            (run_dir / "manifest.json").write_text(json.dumps({"state": "complete", "config": cfg}))
+            arm_df.to_csv(run_dir / "prior.tsv", sep="\t", index=False)
+            arm_df.to_csv(run_dir / "final_desired_ratio_at_stop.tsv", sep="\t", index=False)
+
+            # 1. Pre-compute collapse_run.json and scorecard_arm.json via single-run CLI.
+            self.assertEqual(collapse.main(["--run", str(run_dir)]), 0)
+            self.assertEqual(scorecard.main(["--run", str(run_dir)]), 0)
+            self.assertTrue((run_dir / "cache_stats" / "collapse_run.json").is_file())
+            self.assertTrue((run_dir / "cache_stats" / "scorecard_arm.json").is_file())
+
+            # 2. Simulate rsync -azu truncating sub-second mtime_ns to integer seconds.
+            for fname in ("manifest.json", "config.json", "prior.tsv", "final_desired_ratio_at_stop.tsv"):
+                p = run_dir / fname
+                sec = int(p.stat().st_mtime)
+                os.utime(p, ns=(sec * 1_000_000_000, sec * 1_000_000_000))
+
+            # Both caches must HIT without recomputing!
+            cached_col = collapse._load_collapse_cache(run_dir)
+            self.assertIsNotNone(cached_col)
+            self.assertEqual(cached_col["run"], run_dir.name)
+
+            live_sum, live_leads, live_clean = scorecard.evaluate_arm(
+                run_dir.name, arm_df, config=cfg, prior=arm_df, return_clean_table=True
+            )
+            cached_sum, cached_leads, cached_clean = scorecard.ensure_run_scorecard_cache(
+                run_dir, silly_ref_path=None, force=True
+            )
+            # Re-truncate and confirm warm load hits identically and preserves boolean chromane dtype.
+            reloaded_sum, reloaded_leads, reloaded_clean = scorecard.ensure_run_scorecard_cache(
+                run_dir, silly_ref_path=None, force=False
+            )
+            self.assertEqual(reloaded_sum["clean_hits"], live_sum["clean_hits"])
+            self.assertEqual(reloaded_sum["clean_hit_series"], live_sum["clean_hit_series"])
+            self.assertEqual(reloaded_sum["hv_3d_clean"], live_sum["hv_3d_clean"])
+            self.assertEqual(len(reloaded_leads), len(live_leads))
+            self.assertEqual(len(reloaded_clean), len(live_clean))
+            if "chromane" in reloaded_clean.columns:
+                self.assertEqual(reloaded_clean["chromane"].dtype, bool)
 
 
 if __name__ == "__main__":

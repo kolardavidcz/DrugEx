@@ -78,6 +78,7 @@ from drugex.data.corpus.vocabulary import VocSmiles
 from drugex.training.explorers.sequence_explorer import SequenceExplorer
 from drugex.training.generators.sequence_rnn import SequenceRNN
 from drugex.training.monitors import FileMonitor
+from drugex.training.scorers.properties import Property
 
 logger = logging.getLogger("_david.rl")
 
@@ -149,6 +150,8 @@ def write_arm(
     origin: str = "run",
     seed: int | None = None,
     precomputed: tuple[list[str], list[float]] | None = None,
+    raw_qed: list[float] | None = None,
+    qed_modified: bool = False,
     compute_diversity: bool = False,
 ) -> dict[str, Any]:
     """Atomically write one scored molecule arm TSV and return summary ratios."""
@@ -166,10 +169,11 @@ def write_arm(
         if any(values):
             table[col] = values
             table.loc[invalid, col] = ""
+    parsed_mols: list[Chem.Mol | None] | None = None
     if precomputed is not None:
         table["Canonical"], table["SA_raw"] = precomputed
     else:
-        canonical, sa_raw, _ = canonical_and_sa(smiles, table["Valid"])
+        canonical, sa_raw, parsed_mols = canonical_and_sa(smiles, table["Valid"])
         table["Canonical"] = canonical
         table["SA_raw"] = sa_raw
 
@@ -185,8 +189,15 @@ def write_arm(
         raw_rocs = pd.to_numeric(table[rocs_col], errors="coerce").fillna(0.0) * ROCS_PUBLISHED_MAX
         table["ROCS_raw"] = np.where(invalid, 0.0, raw_rocs)
     if "QED" in table.columns and "QED_raw" not in table.columns:
-        raw_qed = pd.to_numeric(table["QED"], errors="coerce").fillna(0.0)
-        table["QED_raw"] = np.where(invalid, 0.0, raw_qed)
+        if raw_qed is not None:
+            qed_raw_vals = np.asarray(raw_qed, dtype=float)
+        elif qed_modified:
+            if parsed_mols is None:
+                _, _, parsed_mols = canonical_and_sa(smiles, table["Valid"])
+            qed_raw_vals = np.asarray(Property("QED").getScores(parsed_mols), dtype=float)
+        else:
+            qed_raw_vals = pd.to_numeric(table["QED"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        table["QED_raw"] = np.where(invalid, 0.0, qed_raw_vals)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".{path.name}.{os.getpid()}.tmp"
@@ -547,20 +558,29 @@ def _prepare_environment(
 
 
 def _train_policy(
-    cfg: Config, run_dir: Path, agent: SequenceRNN, prior: SequenceRNN, env: Any
+    cfg: Config,
+    run_dir: Path,
+    agent: SequenceRNN,
+    prior: SequenceRNN,
+    env: Any,
+    *,
+    crover: SequenceRNN | None = None,
 ) -> dict[str, Any]:
     """Run policy-gradient training; save ``desired_ratio_at_stop.pkg`` only on clean completion."""
-    explorer = SequenceExplorer(
-        agent=agent,
-        env=env,
-        mutate=prior,
-        batch_size=cfg.batch_size,
-        epsilon=cfg.epsilon,
-        beta=cfg.beta,
-        n_samples=cfg.n_samples,
-        device=DEFAULT_DEVICE,
-        use_gpus=DEFAULT_GPUS,
-    )
+    explorer_kwargs: dict[str, Any] = {
+        "agent": agent,
+        "env": env,
+        "mutate": prior,
+        "batch_size": cfg.batch_size,
+        "epsilon": cfg.epsilon,
+        "beta": cfg.beta,
+        "n_samples": cfg.n_samples,
+        "device": DEFAULT_DEVICE,
+        "use_gpus": DEFAULT_GPUS,
+    }
+    if crover is not None:
+        explorer_kwargs["crover"] = crover
+    explorer = SequenceExplorer(**explorer_kwargs)
     stop_path = run_dir / "models" / f"{STOP_ARM}.pkg"
     interrupted_path = run_dir / "models" / "interrupted.pkg"
     on_main = threading.current_thread() is threading.main_thread()
@@ -601,11 +621,12 @@ def _train_policy(
             )
             completed = False
             try:
+                reload_int = cfg.reload_interval if cfg.reload_interval > 0 else cfg.epochs + 1
                 explorer.fit(
                     monitor=monitor,
                     epochs=cfg.epochs,
                     patience=cfg.patience,
-                    reload_interval=cfg.epochs + 1,
+                    reload_interval=reload_int,
                     criteria="desired_ratio",
                     min_epochs=cfg.min_epochs,
                 )
@@ -666,6 +687,7 @@ def _evaluate_stop_arm(
             stereo_diagnostics=s_diag,
             origin="run",
             seed=cfg.seed,
+            qed_modified=cfg.qed_reward_one < 1.0,
             compute_diversity=True,
         )
         if "diversity" in ratios and isinstance(ratios["diversity"], dict):
@@ -683,7 +705,8 @@ def _pipeline(
     scheme = reward_scheme(cfg.scheme, prtd_distance_metric=cfg.resolved_prtd_metric())
 
     t_load = time.perf_counter()
-    _, agent, prior = load_models(cfg)
+    voc, agent, prior = load_models(cfg)
+    crover = load_model(voc, cfg.pretrained()[0]) if cfg.use_crover else None
     pipeline_timing["model_load_s"] = round(time.perf_counter() - t_load, 3)
 
     logger.info(f"sampling {cfg.n_prior} molecules from prior to calibrate thresholds")
@@ -740,11 +763,12 @@ def _pipeline(
                 origin="prior",
                 seed=cfg.seed,
                 precomputed=precomputed,
+                qed_modified=cfg.qed_reward_one < 1.0,
             )
         }
 
         t_train = time.perf_counter()
-        summary = _train_policy(cfg, run_dir, agent, prior, env)
+        summary = _train_policy(cfg, run_dir, agent, prior, env, crover=crover)
         pipeline_timing["train_total_s"] = round(time.perf_counter() - t_train, 3)
 
         stop_arms, stop_timing = _evaluate_stop_arm(cfg, run_dir, agent, env)

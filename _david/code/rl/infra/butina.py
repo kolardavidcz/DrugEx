@@ -24,6 +24,63 @@ _MORGAN_FP_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048
 BUTINA_SIM_DEFAULT = 0.40
 
 
+def butina_from_neighbors(
+    neighbors: list[list[int]], valid_pos: Sequence[int]
+) -> tuple[tuple[int, ...], ...]:
+    """Run density-ranked Taylor-Butina (``reordering=True``) from precomputed neighbor lists.
+
+    Each ``neighbors[i]`` must contain ``i`` plus all local indices ``j`` within the distance
+    threshold (sorted in ascending order). Returned tuples hold the corresponding positions from
+    ``valid_pos`` (bit-identical to ``rdkit.ML.Cluster.Butina.ClusterData(..., reordering=True)``).
+    """
+    n = len(valid_pos)
+    if n == 0:
+        return ()
+    if n == 1:
+        return ((int(valid_pos[0]),),)
+
+    deg = [len(nbrs) for nbrs in neighbors]
+    heap: list[tuple[int, int]] = [(-deg[i], -i) for i in range(n) if deg[i] > 1]
+    heapq.heapify(heap)
+    seen = [False] * n
+    clusters: list[tuple[int, ...]] = []
+
+    while heap:
+        neg_d, neg_idx = heapq.heappop(heap)
+        idx = -neg_idx
+        if seen[idx]:
+            continue
+        cur_d = deg[idx]
+        if cur_d <= 1:
+            continue
+        if -neg_d != cur_d:
+            heapq.heappush(heap, (-cur_d, neg_idx))
+            continue
+
+        members_local = [idx]
+        seen[idx] = True
+        for nbr in neighbors[idx]:
+            if not seen[nbr]:
+                members_local.append(nbr)
+                seen[nbr] = True
+        clusters.append(tuple(int(valid_pos[m]) for m in members_local))
+
+        affected: set[int] = set()
+        for m in members_local:
+            for nbr in neighbors[m]:
+                if not seen[nbr]:
+                    deg[nbr] -= 1
+                    affected.add(nbr)
+        for pt in affected:
+            if deg[pt] > 1:
+                heapq.heappush(heap, (-deg[pt], -pt))
+
+    for idx in range(n - 1, -1, -1):
+        if not seen[idx]:
+            clusters.append((int(valid_pos[idx]),))
+    return tuple(clusters)
+
+
 def butina_clusters(
     fps: Sequence[Any], *, sim_threshold: float = BUTINA_SIM_DEFAULT
 ) -> tuple[tuple[int, ...], ...]:
@@ -53,46 +110,7 @@ def butina_clusters(
                 nbr_i.append(j)
         nbr_i.sort()
 
-    deg = [len(nbrs) for nbrs in neighbors]
-    heap: list[tuple[int, int]] = [(-deg[i], -i) for i in range(n) if deg[i] > 1]
-    heapq.heapify(heap)
-    seen = [False] * n
-    clusters: list[tuple[int, ...]] = []
-
-    while heap:
-        neg_d, neg_idx = heapq.heappop(heap)
-        idx = -neg_idx
-        if seen[idx]:
-            continue
-        cur_d = deg[idx]
-        if cur_d <= 1:
-            continue
-        if -neg_d != cur_d:
-            heapq.heappush(heap, (-cur_d, neg_idx))
-            continue
-
-        members_local = [idx]
-        seen[idx] = True
-        for nbr in neighbors[idx]:
-            if not seen[nbr]:
-                members_local.append(nbr)
-                seen[nbr] = True
-        clusters.append(tuple(valid_pos[m] for m in members_local))
-
-        affected: set[int] = set()
-        for m in members_local:
-            for nbr in neighbors[m]:
-                if not seen[nbr]:
-                    deg[nbr] -= 1
-                    affected.add(nbr)
-        for pt in affected:
-            if deg[pt] > 1:
-                heapq.heappush(heap, (-deg[pt], -pt))
-
-    for idx in range(n - 1, -1, -1):
-        if not seen[idx]:
-            clusters.append((valid_pos[idx],))
-    return tuple(clusters)
+    return butina_from_neighbors(neighbors, valid_pos)
 
 
 def butina_summary(

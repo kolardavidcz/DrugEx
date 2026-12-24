@@ -35,11 +35,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from rdkit import Chem, DataStructs
-from rdkit.Chem import QED, Descriptors, Draw, FilterCatalog, rdFingerprintGenerator
+from rdkit.Chem import QED, Descriptors, Draw, rdFingerprintGenerator
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 from _david.code.analysis._helpers import (
     frame_rocs_scale,
+    get_filter_catalogs,
     iter_run_dirs,
     morgan_fp,
     pareto_mask,
@@ -68,6 +69,7 @@ ARM_ROLES = ("prior", "best", "stop", "gmean")
 COLLAPSED_UNIQUE = 0.35
 CONCENTRATED_UNIQUE = 0.70
 SERIES_LOCK_TOP10 = 0.60
+SCAFFOLD_LOCK_TOP1 = 0.50
 VALIDITY_FLOOR = 0.85
 FRAGMENT_DRIFT_HAC = 0.80
 NO_LEARNING_GAIN = 1.5
@@ -81,7 +83,7 @@ CURRENT_ARMS = {
     "gmean": "final_gmean.tsv",
 }
 
-COLLAPSE_CACHE_VERSION = 12
+COLLAPSE_CACHE_VERSION = 13
 
 #: Unfolded radius-2 Morgan count generator (avoids folded bit-collision/size bias).
 _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
@@ -104,18 +106,6 @@ _CURATE_MOL_CACHE: dict[str, dict[str, Any] | None] = {}
 _MAX_CURATE_CACHE = 8_000
 _run_date = run_date
 _read_table = read_table
-
-
-@lru_cache(maxsize=1)
-def _curation_catalogs() -> tuple[FilterCatalog.FilterCatalog, FilterCatalog.FilterCatalog]:
-    """Combined PAINS_A+B catalog and BRENK catalog (2 RDKit scans per molecule instead of 3)."""
-    enums = FilterCatalog.FilterCatalogParams.FilterCatalogs
-    p_ab = FilterCatalog.FilterCatalogParams()
-    p_ab.AddCatalog(enums.PAINS_A)
-    p_ab.AddCatalog(enums.PAINS_B)
-    p_brenk = FilterCatalog.FilterCatalogParams()
-    p_brenk.AddCatalog(enums.BRENK)
-    return FilterCatalog.FilterCatalog(p_ab), FilterCatalog.FilterCatalog(p_brenk)
 
 
 @lru_cache(maxsize=1)
@@ -227,9 +217,10 @@ def _curate_mol(
         else None
     )
     sa_val = _clean_sa_raw(mol, sa_hint)
-    pains_ab_cat, brenk_cat = _curation_catalogs()
-    pains_ab = bool(pains_ab_cat.HasMatch(mol))
-    brenk = bool(brenk_cat.HasMatch(mol))
+    cats = get_filter_catalogs(("pains_ab", "glaxo", "brenk"))
+    pains_ab = bool(cats["pains_ab"].HasMatch(mol))
+    glaxo = bool(cats["glaxo"].HasMatch(mol))
+    brenk = bool(cats["brenk"].HasMatch(mol))
 
     fp_folded = morgan_fp(mol)
     hop_info = classify_egcg_hop(
@@ -254,12 +245,14 @@ def _curate_mol(
         and math.isfinite(sa_val)
         and sa_val <= CLEAN_SA_GATE
         and not pains_ab
-        and not brenk
+        and not glaxo
     )
 
     flags: list[str] = []
     if pains_ab:
         flags.append("PAINS")
+    if glaxo:
+        flags.append("GLAXO")
     if brenk:
         flags.append("BRENK")
     if qed_val < CLEAN_QED_GATE:
@@ -288,6 +281,7 @@ def _curate_mol(
         "qed": qed_val,
         "sa": sa_val,
         "pains_ab": pains_ab,
+        "glaxo": glaxo,
         "brenk": brenk,
         "clean": clean,
         "hop_class": hop_class,
@@ -569,6 +563,7 @@ def _curate_stop_arm(
     n_true_hop = len(clean_b)
     n_egcg_clone = sum(1 for _, _, c in curated if c["hop_class"] == "A")
     n_pains = sum(1 for _, _, c in curated if c["pains_ab"])
+    n_glaxo = sum(1 for _, _, c in curated if c.get("glaxo"))
     n_brenk = sum(1 for _, _, c in curated if c["brenk"])
 
     qed_vals = [c["qed"] for _, _, c in curated if math.isfinite(c["qed"])]
@@ -615,6 +610,7 @@ def _curate_stop_arm(
         "class_a_count": len(clean_a),
         "egcg_clone_pct": round(100.0 * n_egcg_clone / n_tot, 2),
         "pains_ab_pct": round(100.0 * n_pains / n_tot, 2),
+        "glaxo_pct": round(100.0 * n_glaxo / n_tot, 2),
         "brenk_pct": round(100.0 * n_brenk / n_tot, 2),
         "qed_median": round(float(np.median(qed_vals)), 3) if qed_vals else None,
         "sa_median": round(float(np.median(sa_vals)), 2) if sa_vals else None,
@@ -871,47 +867,17 @@ def _best_desired_molecules(
     ranked = _extract_ranked_pool(frame, rocs_column, scale, desired_only=True, fallback_valid=True)
     if not ranked or count < 1:
         return []
-    if count <= 1 or diverse_sim is None:
-        out_single: list[dict[str, Any]] = []
-        for smi, rocs, sa_hint, qed_hint in ranked:
-            cur = _curate_mol(smi, sa_stored=sa_hint, qed_stored=qed_hint)
-            if cur is None:
-                continue
-            out_single.append(_format_lead_card(smi, rocs, cur, include_flags=True))
-            if len(out_single) >= count:
-                break
-        return out_single
-
-    out: list[dict[str, Any]] = []
-    kept_folded: list[Any] = []
-    kept_unfolded: list[Any] = []
-    kept_scafs: set[str] = set()
+    curated: list[tuple[str, float, dict[str, Any]]] = []
     for smi, rocs, sa_hint, qed_hint in ranked:
         cur = _curate_mol(smi, sa_stored=sa_hint, qed_stored=qed_hint)
         if cur is None:
             continue
-        fp_f = cur["fp_folded"]
-        fp_u = cur["fp_unfolded"]
-        if fp_f is None or fp_u is None:
-            continue
-        scaf = cur["scaffold"]
-        if scaf and scaf in kept_scafs:
-            continue
-        if kept_folded and max(DataStructs.BulkTanimotoSimilarity(fp_f, kept_folded)) >= diverse_sim:
-            continue
-        if (
-            kept_unfolded
-            and max(DataStructs.BulkTanimotoSimilarity(fp_u, kept_unfolded)) >= diverse_sim
-        ):
-            continue
-        kept_folded.append(fp_f)
-        kept_unfolded.append(fp_u)
-        if scaf:
-            kept_scafs.add(scaf)
-        out.append(_format_lead_card(smi, rocs, cur, include_flags=True))
-        if len(out) >= count:
+        curated.append((smi, rocs, cur))
+        if (count <= 1 or diverse_sim is None) and len(curated) >= count:
             break
-    return out
+    if count <= 1 or diverse_sim is None:
+        return [_format_lead_card(smi, rocs, cur, include_flags=True) for smi, rocs, cur in curated[:count]]
+    return _select_raw_leads(curated, count=count, diverse_sim=diverse_sim)
 
 
 def _lead_molecule(
@@ -1051,6 +1017,13 @@ def verdict(
             f"median heavy atoms {hac:.0f} vs prior {prior_hac:.0f}: reward bought with fragments"
         )
 
+    scaf_top = stop_chemistry.get("scaffold_top")
+    if scaf_top is not None and scaf_top > SCAFFOLD_LOCK_TOP1:
+        flags.append("scaffold_lock")
+        reasons.append(
+            f"top Murcko scaffold accounts for {scaf_top:.0%} of unique valid molecules"
+        )
+
     desired = stop["desired_ratio"]
     prior_desired = prior["desired_ratio"]
     gained = (
@@ -1068,11 +1041,16 @@ def verdict(
 
     if "collapse" in flags or "series_lock" in flags or "validity_collapse" in flags:
         label = "collapsed"
-    elif unique is not None and unique < CONCENTRATED_UNIQUE:
+    elif (
+        (unique is not None and unique < CONCENTRATED_UNIQUE)
+        or "fragment_drift" in flags
+        or "scaffold_lock" in flags
+    ):
         label = "concentrated"
-        reasons.append(
-            f"unique {unique:.2f} of the prior's {prior_unique:.2f}: partially concentrated"
-        )
+        if unique is not None and unique < CONCENTRATED_UNIQUE:
+            reasons.append(
+                f"unique {unique:.2f} of the prior's {prior_unique:.2f}: partially concentrated"
+            )
     elif "no_learning" in flags:
         label = "unlearned"
     else:
@@ -1095,7 +1073,7 @@ def _diversity_version() -> int:
 
 
 def _collapse_sources(run: Path) -> dict[str, list[int]]:
-    """Size + mtime_ns fingerprints of every file :func:`scan_run` depends on."""
+    """Size + integer-second mtime fingerprints of every file :func:`scan_run` depends on."""
     names = [
         "manifest.json",
         "config.json",
@@ -1109,7 +1087,7 @@ def _collapse_sources(run: Path) -> dict[str, list[int]]:
         path = run / rel
         if path.is_file():
             st = path.stat()
-            out[rel] = [int(st.st_size), int(st.st_mtime_ns)]
+            out[rel] = [int(st.st_size), int(st.st_mtime)]
         else:
             out[rel] = [-1, -1]
     return out
@@ -1651,6 +1629,13 @@ def main(argv: list[str] | None = None) -> int:
         help="run directories to scan (default: this repo's output)",
     )
     parser.add_argument(
+        "--run",
+        action="append",
+        type=Path,
+        default=None,
+        help="scan and cache only these specific run director(y/ies) into cache_stats/collapse_run.json",
+    )
+    parser.add_argument(
         "--since",
         default=SINCE,
         metavar="YYYYMMDD",
@@ -1680,6 +1665,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+    if args.run:
+        failed = 0
+        for raw_path in args.run:
+            resolved = raw_path.resolve()
+            rec = scan_run(resolved, use_cache=not args.no_cache)
+            if rec is None:
+                logger.warning(f"{resolved.name}: no usable manifest; skipped")
+                failed += 1
+            else:
+                logger.info(f"{resolved.name}: cached collapse_run.json (verdict={rec['verdict']})")
+        return 1 if failed else 0
 
     roots = args.roots or [PROJECT_ROOT / "_david" / "output"]
     scan_path = build(

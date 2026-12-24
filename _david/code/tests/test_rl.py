@@ -331,8 +331,8 @@ class Rocs(unittest.TestCase):
                 got_par = ours_par.getScores(mols)
                 np.testing.assert_allclose(got_par, got_ser, atol=0)
                 # Under RDKit >=2026.09, AlignShapes(normalize=False) explores all 4 SO(3) flips
-                # whereas read-only upstream RDKitROCSScorer (AlignMol) collapses 2 of 4 flips.
-                self.assertTrue(np.all(got_ser >= expected - 1e-6))
+                # and in-memory float64 conformers avoid V2000 4-decimal truncation vs upstream RDKitROCSScorer.
+                self.assertTrue(np.all(got_ser >= expected - 1e-4))
                 np.testing.assert_allclose(got_ser, expected, atol=1e-3)
                 self.assertEqual(ours.getKey(), native.getKey())
                 # Fixed H-suppressed fdef keeps bit-exact serial == parallel parity.
@@ -578,16 +578,18 @@ class Rocs(unittest.TestCase):
                         par_comp = fused_par.component_frame(batch)
                         par_stereo = fused_par.stereo_frame(batch)["BestStereoSMILES"]
 
-                    np.testing.assert_allclose(ser_scores, sdf_scores, atol=0)
-                    np.testing.assert_allclose(par_scores, sdf_scores, atol=0)
+                    # Serial and parallel fused float64 paths match bit-for-bit; V2000 SDF rounds to 4 decimals.
+                    np.testing.assert_allclose(par_scores, ser_scores, atol=0)
+                    np.testing.assert_allclose(ser_scores, sdf_scores, atol=1e-4)
+                    np.testing.assert_allclose(par_scores, sdf_scores, atol=1e-4)
                     for idx in range(len(batch)):
                         exp_tan = sdf_tan.get(idx, rocs.NO_OVERLAY)
-                        self.assertEqual(ser_comp["ShapeTanimoto"][idx], exp_tan[0])
-                        self.assertEqual(ser_comp["ColorTanimoto"][idx], exp_tan[1])
-                        self.assertEqual(par_comp["ShapeTanimoto"][idx], exp_tan[0])
-                        self.assertEqual(par_comp["ColorTanimoto"][idx], exp_tan[1])
+                        self.assertEqual(par_comp["ShapeTanimoto"][idx], ser_comp["ShapeTanimoto"][idx])
+                        self.assertEqual(par_comp["ColorTanimoto"][idx], ser_comp["ColorTanimoto"][idx])
+                        self.assertAlmostEqual(ser_comp["ShapeTanimoto"][idx], exp_tan[0], delta=1e-4)
+                        self.assertAlmostEqual(ser_comp["ColorTanimoto"][idx], exp_tan[1], delta=1e-4)
+                        self.assertEqual(par_stereo[idx], ser_stereo[idx])
                         self.assertEqual(ser_stereo[idx], sdf_stereo.get(idx, ""))
-                        self.assertEqual(par_stereo[idx], sdf_stereo.get(idx, ""))
 
                     if not equalize:
                         cfg_def = replace(cfg_ser, color_ff="default")
@@ -602,7 +604,7 @@ class Rocs(unittest.TestCase):
                         ours_def = self._scorer(cfg_def, path)
                         expected = native.getScores(batch)
                         got_def = ours_def.getScores(batch)
-                        self.assertTrue(np.all(got_def >= expected - 1e-6))
+                        self.assertTrue(np.all(got_def >= expected - 1e-4))
                         np.testing.assert_allclose(got_def, expected, atol=1e-3)
                         np.testing.assert_allclose(par_scores, ser_scores, atol=0)
                 finally:
@@ -611,7 +613,7 @@ class Rocs(unittest.TestCase):
             # Fused empty-embedding fail-fast guard for >= 10 embeddable molecules.
             guard_scorer = self._scorer(replace(cfg, n_jobs=1), path)
             with (
-                patch.object(rocs, "_embed_one_isomer", side_effect=lambda t: (t[0], t[1], "")),
+                patch.object(rocs, "_embed_one_isomer_mols", side_effect=lambda t: (t[0], t[1], [])),
                 self.assertLogs("_david.code.rl.scorers.rocs", level="ERROR") as err_logs,
                 self.assertRaises(RuntimeError),
             ):
@@ -778,7 +780,7 @@ class PriorCacheTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             objectives.reward_scheme("PRTD", prtd_distance_metric="bogus")
-        self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 3)
+        self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 4)
         base_key = prior_cache.prior_cache_key(base)
         self.assertIsNotNone(base_key)
         self.assertTrue(str(base_key).startswith("etkdg_"))
@@ -1688,6 +1690,75 @@ class TestPreFreezeAuditInvariants(unittest.TestCase):
         sh2, co2, _, _ = rocs.pair_scores(inter_h, inter_noh, opt_param=0.5, color_ff="fdef")
         self.assertAlmostEqual(sh2, 1.0, places=5)
         self.assertAlmostEqual(co2, 1.0, places=5)
+
+    def test_opt_in_qed_cap_2d_tversky_and_crover_reload_knobs(self):
+        # 1. Opt-in QED flat-top cap clips rewards, projects threshold, and keeps QED_raw intact.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ref_sdf = root / "ref.sdf"
+            cfg_qed = small(qed_reward_one=0.75, qed_threshold=0.5, include_qed=True)
+            refs = conformers.build_reference(cfg_qed, ref_sdf)
+            scorers = objectives.build_scorers(cfg_qed, refs)
+            qed_scorer = scorers[2]
+            self.assertIsNotNone(qed_scorer.getModifier())
+
+            smiles = ["Cn1cnc2c1c(=O)n(C)c(=O)n2C", "Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2"]
+            mols = [Chem.MolFromSmiles(s) for s in smiles]
+            raw_qed = Property("QED").getScores(mols)
+            mod_qed = qed_scorer(mols)
+            np.testing.assert_allclose(mod_qed, np.clip(raw_qed / 0.75, 0.0, 1.0), atol=1e-9)
+
+            keys = objectives.scorer_keys(scorers)
+            df = pd.DataFrame(
+                {
+                    "Valid": [1, 1],
+                    keys[0]: [0.8, 0.6],
+                    keys[1]: [0.9, 0.8],
+                    "QED": mod_qed,
+                    "Desired": [1, 1],
+                }
+            )
+            cuts = objectives.thresholds_from_scores(cfg_qed, scorers, df, keys)
+            self.assertAlmostEqual(cuts[2], 0.5 / 0.75, places=9)
+
+            arm_path = root / "arm.tsv"
+            runner.write_arm(arm_path, df, smiles, qed_modified=True)
+            written = pd.read_csv(arm_path, sep="\t")
+            np.testing.assert_allclose(written["QED_raw"].to_numpy(), raw_qed, atol=1e-6)
+            np.testing.assert_allclose(written["QED"].to_numpy(), mod_qed, atol=1e-6)
+
+            bundle = prior_cache.save_prior_bundle(
+                cfg_qed, ref_sdf, smiles, df, {"ShapeTanimoto": [0.5, 0.5], "ColorTanimoto": [0.3, 0.3]},
+                origin="test_qed_cap", cache_root=root / "cache",
+            )
+            self.assertIsNotNone(bundle)
+            np.testing.assert_allclose(bundle.scores["QED"].to_numpy(), raw_qed, atol=1e-6)
+
+        # 2. Opt-in asymmetric 2D Tversky differs from symmetric Tanimoto on smaller scaffold.
+        egcg = Config().reference_smiles
+        small_hop = Chem.MolFromSmiles("Fc1ccc2c(c1)NCC(c1ccc(Cl)cc1)N2")
+        for fp_type in ("murcko_ecfp6", "gen_murcko_mcs"):
+            s_tan = dissimilarity.Dissimilarity2DScorer(egcg, fp_type=fp_type, alpha=1.0, beta=1.0)
+            s_tvr = dissimilarity.Dissimilarity2DScorer(egcg, fp_type=fp_type, alpha=0.2, beta=0.8)
+            v_tan = float(s_tan.getScores([small_hop])[0])
+            v_tvr = float(s_tvr.getScores([small_hop])[0])
+            self.assertGreater(v_tvr, v_tan)
+            self.assertAlmostEqual(float(s_tvr.getScores([Chem.MolFromSmiles(egcg)])[0]), 1.0, places=6)
+
+        # 3. Opt-in use_crover + reload_interval wire cleanly into SequenceExplorer.
+        cfg_cr = small(use_crover=True, reload_interval=25, epochs=50, min_epochs=10)
+        explorer_mock = unittest.mock.Mock()
+        explorer_mock.getModel.return_value = {}
+        agent = unittest.mock.Mock()
+        crover = unittest.mock.Mock()
+        env = types.SimpleNamespace(getScorerKeys=lambda: ["ROCS", "SA"])
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            (run_dir / "models").mkdir()
+            with patch.object(runner, "SequenceExplorer", return_value=explorer_mock) as exp_cls:
+                runner._train_policy(cfg_cr, run_dir, agent, agent, env, crover=crover)
+            self.assertIs(exp_cls.call_args.kwargs["crover"], crover)
+            self.assertEqual(explorer_mock.fit.call_args.kwargs["reload_interval"], 25)
 
 
 if __name__ == "__main__":

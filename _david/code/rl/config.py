@@ -133,6 +133,8 @@ class Config:
     dissim_reward_one: float | None = None  # raw 2D sim <= this maps to 1.0 (None = FP default)
     dissim_reward_zero: float | None = None  # raw 2D sim >= this maps to 0.0 (None = FP default)
     dissim_threshold: float = 0.5  # [0, 1] Desired threshold on modified 2D dissimilarity
+    dissim_alpha: float = 1.0  # 2D Tversky alpha (uncovered reference features; 1.0/1.0 = Tanimoto)
+    dissim_beta: float = 1.0  # 2D Tversky beta (excess candidate features; 1.0/1.0 = Tanimoto)
 
     # RL schedule & calibration protocol
     epochs: int = 100  # hard cap; patience normally stops earlier
@@ -141,12 +143,15 @@ class Config:
     n_samples: int = 1000  # molecules scored per epoch for the policy gradient
     batch_size: int = 128  # molecules per policy-gradient step
     beta: float = 0.0  # reward baseline subtracted in the policy gradient
+    use_crover: bool = False  # opt-in DrugEx v2/v3 independent crover RNN during exploration
+    reload_interval: int = 0  # opt-in DrugEx v2/v3 crover reload interval in epochs (0 = disabled)
 
     n_prior: int = 10000  # prior molecules sampled to calibrate thresholds
     n_final: int = 10000  # molecules sampled from the final policy checkpoint
 
     sa_reward_zero: float = 5.0  # raw SA >= this maps to desirability 0.0
     sa_reward_one: float = 3.0  # raw SA <= this maps to desirability 1.0
+    qed_reward_one: float = 1.0  # opt-in flat-top QED ceiling (< 1.0 clips QED via ClippedScore(0, qed_reward_one))
     fixed_thresholds: tuple[float, ...] = ()  # explicit thresholds overriding per-objective rules
     threshold_percentile: float = 90.0  # prior percentile used to calibrate ROCS threshold
     qed_threshold: float = 0.5  # [0, 1] raw QED Desired threshold
@@ -220,11 +225,17 @@ class Config:
             raise ValueError(
                 f"qed_threshold must be finite in [0, 1], got {self.qed_threshold!r}"
             )
+        if not math.isfinite(self.qed_reward_one) or not 0.0 < self.qed_reward_one <= 1.0:
+            raise ValueError(
+                f"qed_reward_one must be finite in (0, 1], got {self.qed_reward_one!r}"
+            )
 
         if min(self.n_samples, self.epochs, self.batch_size, self.n_prior, self.n_final) < 1:
             raise ValueError("n_samples, epochs, batch_size, n_prior, and n_final must be positive")
         if self.patience < 0:
             raise ValueError("patience must be non-negative")
+        if self.reload_interval < 0:
+            raise ValueError(f"reload_interval must be >= 0, got {self.reload_interval!r}")
         if self.min_epochs > self.epochs:
             raise ValueError("min_epochs cannot exceed epochs")
         if not math.isfinite(self.beta):
@@ -262,6 +273,12 @@ class Config:
             raise ValueError(
                 f"dissim_threshold must be finite in [0, 1], got {self.dissim_threshold!r}"
             )
+        for name in ("dissim_alpha", "dissim_beta"):
+            val = getattr(self, name)
+            if not math.isfinite(val) or val < 0.0:
+                raise ValueError(f"{name} must be finite and >= 0, got {val!r}")
+        if self.dissim_alpha + self.dissim_beta <= 0.0:
+            raise ValueError("dissim_alpha + dissim_beta must be positive")
         if self.uses_2d_dissimilarity():
             r_one, r_zero = self.resolved_dissim_bounds()
             if not (math.isfinite(r_one) and math.isfinite(r_zero)):
