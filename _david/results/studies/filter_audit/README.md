@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `_david/studies/filter_audit/` — Empirical Filter Proof & Dual-Mode `#Circles` Study
 
 **Why:** Empirically test whether `consec_rotb <= 3` and binary PAINS/BRENK filters are scientifically justified for `NMNAT2` scaffold hopping from EGCG, benchmark modern industry alert suites (Novartis `NIBR`, Eli `Lilly` Demerits 2.1.0, RDKit 12 ChEMBL/NIH/Glaxo/Dundee catalogs, live UNM **Badapple 2.0** empirical promiscuity), and quantify Mode A (`#Circles` only) vs Mode B2 (`#Circles`-first + post-cluster member promotion).

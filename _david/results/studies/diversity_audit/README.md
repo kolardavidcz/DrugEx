@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `diversity_audit` — Internal Diversity Metrics & Gate-0 MedChem Calibration
 
 **Status:** Complete **AI-executed pre-research calibration** (`human_verified: false` in [`provenance.json`](provenance.json); generated `2026-12-05T21:26:40Z` at commit `548b47c7`).

@@ -24,6 +24,7 @@ import math
 import os
 import time
 from collections import Counter
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from functools import cached_property
 from pathlib import Path
@@ -296,19 +297,63 @@ def _csk_from_murcko(bm_smi: str, cache: dict[str, str]) -> str:
     return csk
 
 
+def matched_sample_sed(
+    scaffolds: Sequence[str],
+    *,
+    target_n: int = 5000,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Compute sample-size-matched ``MURCKO`` / ``CSK`` ``SED`` at fixed ``|OS| = target_n``.
+
+    Addresses Fil et al. (2026 [C] [BENCHMARKED OUTCOME]): raw ``SED`` decreases non-linearly
+    with output sample size ``|OS|``, so cross-era comparisons (e.g., archived ``n_final=5,000``
+    vs active ``n_final=10,000``) must compare ``SED`` at an identical subsample size.
+    Returns ``None`` ratios when ``len(scaffolds) < target_n``.
+    """
+    n_avail = len(scaffolds)
+    if target_n < 1 or n_avail < target_n:
+        return {
+            "target_n": int(target_n),
+            "n_available": int(n_avail),
+            "sed_murcko_matched": None,
+            "sed_csk_matched": None,
+        }
+    if n_avail == target_n:
+        sample = list(scaffolds)
+    else:
+        rng = np.random.default_rng(seed)
+        idx = rng.choice(n_avail, size=target_n, replace=False)
+        sample = [scaffolds[int(i)] for i in idx]
+    csk_cache: dict[str, str] = {}
+    uniq_mur = {s for s in sample if s}
+    uniq_csk = {c for s in uniq_mur if (c := _csk_from_murcko(s, csk_cache))}
+    return {
+        "target_n": int(target_n),
+        "n_available": int(n_avail),
+        "sed_murcko_matched": round(len(uniq_mur) / target_n, 4),
+        "sed_csk_matched": round(len(uniq_csk) / target_n, 4),
+    }
+
+
 def _scaffold_sed_for_arm(
     uniques: ArmUniques,
     *,
     all_scafs: list[str] | None = None,
     des_scafs: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Compute MURCKO + generic CSK counts and Fil et al. (2026) Eq. 2 SED diversity ratios."""
+    """Compute MURCKO + generic CSK counts and Fil et al. (2026 [C]) Eq. 2 SED diversity ratios.
+
+    Records ``sed_n_valid`` and ``sed_n_desired`` alongside raw ``SED`` so callers never compare
+    ``SED`` blindly across unequal sample sizes (use :func:`matched_sample_sed` for cross-era runs).
+    """
     n_unique = len(uniques)
     if n_unique == 0:
         return {
             "scaffolds_desired": 0,
             "csk_all": 0,
             "csk_desired": 0,
+            "sed_n_valid": 0,
+            "sed_n_desired": 0,
             "sed_murcko": 0.0,
             "sed_csk": 0.0,
             "sed_murcko_desired": 0.0,
@@ -339,6 +384,8 @@ def _scaffold_sed_for_arm(
         "scaffolds_desired": len(uniq_mur_des),
         "csk_all": len(uniq_csk_all),
         "csk_desired": len(uniq_csk_des),
+        "sed_n_valid": n_valid,
+        "sed_n_desired": n_des,
         "sed_murcko": round(len(uniq_mur_all) / n_valid, 4) if n_valid else 0.0,
         "sed_csk": round(len(uniq_csk_all) / n_valid, 4) if n_valid else 0.0,
         "sed_murcko_desired": round(len(uniq_mur_des) / n_des, 4) if n_des else 0.0,

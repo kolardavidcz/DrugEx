@@ -1,6 +1,12 @@
-> [!CAUTION]
-> **AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.**
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
 > This report was produced during an autonomous overnight and deep-dive repository audit (`2026-12-20`) and has not yet been reviewed or endorsed by David Kolář. Every claim is tagged by its epistemic basis (`[verified code behaviour]`, `[verified run output]`, `[verified benchmark]`, `[reported finding]`, or `[inference]`). All new RL methodological upgrades (`PRCD_V2`, flat-top `QED`, fixed `sa_threshold`, `equalize_stereo_confs`) are strictly opt-in behind backward-compatible `Config()` defaults; no scientific defaults or upstream `drugex/` files were silently altered.
+
+> [!WARNING] CITATION & METHODOLOGY AUDIT FLAGS (`2026-12-25`) — PARTIALLY SUPERSEDED
+> Historical `2026-12-20` audit preserved untouched. Three items flagged during the `2026-12-25` literature/code audit:
+> 1. **Upstream DrugEx v4 `PRCD` framing (`L175–182`):** Upstream `drugex/training/rewards.py` intentionally dropped `DrugEx v2`'s piecewise `D_i` clamping in `v3/v4` (delegating shaping to `ScoreModifier`), so calling it a `v2` implementation bug is inaccurate; treat `PRCD_V2` / `FlatQED` strictly as an opt-in 3-seed leaf hypothesis.
+> 2. **Unused `[D]` citation & removed `oe_mills_dean` (`L271, L396`):** References dropped/unused `[D] Özçelik & Grisoni (2025)` and unlicensed `oe_mills_dean` (removed from `COLOR_FFS` on `2026-12-25`).
+> 3. **Stale curated TSV counts:** Written before the `107`-row / `68`-col curated TSV update (`20` clean potent `T3/T4`, `6` `T_ambig`).
+> See the up-to-date audit: [`studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md`](studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md).
 
 # Overnight Scientific & Methodology Audit — DrugEx 3D Ligand-Based Pipeline (`NMNAT2` / EGCG)
 

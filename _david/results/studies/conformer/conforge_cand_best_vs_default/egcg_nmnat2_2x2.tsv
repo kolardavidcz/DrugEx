@@ -1,0 +1,5 @@
+ref	cand	prior_mean	prior_p90	egcg_self	self_minus_p90	z_self	nm_auc_clean	nm_auc_pot_clean	nm_bedroc20_clean	nm_cliffs_d
+CF_Def_Ref	CF_Def_Cand	0.6837	0.7692	2.0	1.2308	15.46	0.5644	0.6082	0.2405	0.1287
+CF_Def_Ref	CF_Best_Cand	0.6796	0.7664	2.0	1.2336	15.21	0.5454	0.5888	0.212	0.0908
+CF_Best_Ref	CF_Def_Cand	0.6562	0.7606	2.0	1.2394	15.49	0.5886	0.6455	0.1998	0.1772
+CF_Best_Ref	CF_Best_Cand	0.6526	0.7596	2.0	1.2404	15.43	0.5891	0.641	0.1936	0.1781

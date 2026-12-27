@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `20261111_0604_egcg_final_self_similarity` — EGCG Self-Recovery (`Rule A`)
 
 **Status:** Complete historical baseline (**Rule A** farthest-point bank). See [`../20261117_2219_egcg_rule_b_self_similarity/AGENTS.md`](../20261117_2219_egcg_rule_b_self_similarity/AGENTS.md) for the live **Rule B** rerun, and [`REPORT.md`](REPORT.md) for full commentary.

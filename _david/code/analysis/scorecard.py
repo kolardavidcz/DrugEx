@@ -114,6 +114,8 @@ _METRICS_EXPORTS = (
 )
 
 #: Curated 15-arm evaluation benchmark covering flagship winner, ablations, traps, and priors.
+#: [AUDIT FLAG 2026-12-25] LEGACY ARCHIVE PRESET ONLY: hardcodes retired 20261111 MMFF94s runs as
+#: "Flagship" and includes unlicensed OE_Mills_Dean; do NOT use to represent the active pure-ETKDGv3 protocol.
 FLAGSHIP_PRESET: tuple[tuple[str, str, str, str], ...] = (
     ("Prior (fdef, MMFF94s)", "20261111_0443_p_m1e10r4c20q1", "prior.tsv", "prior"),
     ("Prior (default, ETKDG)", "20261114_0353_dp_m0e10q0", "prior.tsv", "prior"),
@@ -226,6 +228,7 @@ def evaluate_arm(
     hop_murcko_gate: float = HOP_EGCG_MURCKO_GATE,
     hop_gen_murcko_gate: float = HOP_EGCG_GEN_GATE,
     silly_gate: float = 0.10,
+    silly_as_hard_gate: bool = False,
     known_ecfp4_keys: frozenset[int] | None = None,
     cluster_sim: float = BUTINA_SIM_DEFAULT,
     seed: int = 42,
@@ -411,7 +414,9 @@ def evaluate_arm(
         )
         if not base_ok:
             continue
-        if known_ecfp4_keys is not None and alien_ratios[idx] > silly_gate:
+        # silly_walks is diagnostic-only by default (Thomas 2022 [C-] 10% was a [USED] ZINC250k
+        # observation, not an ablated scaffold-hopping reject cutoff); pass silly_as_hard_gate=True for legacy parity.
+        if silly_as_hard_gate and known_ecfp4_keys is not None and alien_ratios[idx] > silly_gate:
             continue
         clean_indices.append(idx)
         maccs_fp, _ = _hop_fps(canonicals[idx])
@@ -1348,12 +1353,14 @@ def run_preset_flagship(
     silly_desc = _silly_ref_description(use_silly) if use_silly is not None else ""
     gate_desc = (
         "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬Glaxo` "
-        "∧ `ECFP4(EGCG) < 0.30`"
-        + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else ".")
-        + "\nClass B **True Topological Hops** (`true_hop_*`) additionally require `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (pure 2D similarity, no SMARTS ban on 6,6-benzofused cores)."
+        "∧ `ECFP4(EGCG) < 0.30` (`BRENK` & `silly_walks` reported as diagnostic columns only"
+        + (f"; ref: `{silly_desc}`)." if use_silly is not None else ").")
+        + "\nClass B **True Topological Hops** (`true_hop_*`) additionally require `Murcko(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.70` (pure 2D similarity, no SMARTS ban on 6,6-benzofused cores)."
     )
     md_lines = [
-        "# Tier-1 DrugEx Model Evaluation Scorecard (3D HV, Pooled Pareto, Taylor-Butina & True-Hop Gates)",
+        "# Tier-1 DrugEx Model Evaluation Scorecard (Legacy Archive Comparison — Retired MMFF94s / OE_Mills_Dean)",
+        "",
+        "> **Archive Preset Notice:** This preset compares historical `20261111` `MMFF94s` and unlicensed `OE_Mills_Dean` runs for archival provenance only. Use `--preset all` or `--run` for the active pure-`ETKDGv3` campaign.",
         "",
         "Gate definition for **Clean Hit** & **`#Clean Series`** (Taylor-Butina `ECFP4 Tc ≥ 0.4` clusters):",
         gate_desc,
@@ -1638,9 +1645,10 @@ def run_preset_all(
     md = [
         f"# Full-Campaign DrugEx RL Scorecard (`n = {len(df)}` Complete Non-Pilot Runs)",
         "",
-        "Strict **Clean Hit** & **`#Clean Series`** (Taylor-Butina `ECFP4 Tc ≥ 0.4`) gate:",
-        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬Glaxo` ∧ `ECFP4(EGCG) < 0.30`"
-        + (f" ∧ `silly_walks ≤ 10% ({silly_desc})`." if use_silly is not None else "."),
+        "Calibrated **Clean Hit** & **`#Clean Series`** (Taylor-Butina `ECFP4 Tc ≥ 0.4`) gate:",
+        "`Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬Glaxo` ∧ `ECFP4(EGCG) < 0.30` "
+        "(`BRENK` & `silly_walks` diagnostic-only"
+        + (f"; ref: `{silly_desc}`)." if use_silly is not None else ")."),
         "",
         "> **Cross-regime & chromane caveats:** Global `pooled_rank1_hits` / `pooled_mean_rank` pool all runs on their in-run ROCS scale (exact uncensored 3D NDS), whereas `regime_*` pools strictly within identical `(color_ff, minimize, alignment_shape_weight)` regimes. `hv_3d_clean_non_chromane` and `nc_*` columns isolate genuine non-chromane hops from collapsed chromane copies.",
         "",
@@ -1992,6 +2000,8 @@ def select_dual_mode_series(
         & (~mode_a["glaxo"])
     )
     if filter_profile == "strict_gate0":
+        # [AUDIT FLAG 2026-12-25] Hard ~BRENK contradicts bioactivity_eval.py (diagnostic-only),
+        # Filter_Proof_Report.md (~10% false rejects on real NMNAT2 actives), and Brenk 2008 [B-] [USED] / Bruns 2012 [B+].
         passes = passes & (~mode_a["brenk"])
     if use_medchem_pkg and "nibr_pass" in mode_a.columns:
         passes = passes & mode_a["nibr_pass"]
@@ -2121,6 +2131,9 @@ def run_preset_stage1(
       3. Gallery input CSVs (``REF_EGCG`` + top Class B True Hops / Class A Bioisosteres) and
          ``stage1_summary.md`` ready for ``draw_molecules.py``, ``interactive_grid_viewer.py``,
          and deferred Stage-2 (``AiZynthFinder`` + ``molbloom`` + ``Badapple 2.0``).
+         Note [AUDIT FLAG 2026-12-25]: ``AiZynthFinder`` has 0.45 sensitivity (55% false negatives
+         on real drugs/metabolites per Skoraczyński 2023 [B] [BENCHMARKED OUTCOME]) — advisory only,
+         never a hard Stage-2 rejection gate.
     """
     use_silly = silly_ref_path if (silly_ref_path is not None and silly_ref_path.is_file()) else None
     runs_by_name = {p.name: p for p in _helpers.iter_run_dirs(output_root, include_archive=True)}
@@ -2305,16 +2318,16 @@ def run_preset_stage1(
     summary_md = [
         "# Stage-1 Clean Post-Processing & Stage-2 Handoff Summary",
         "",
-        "## Architecture (Clean Two-Stage Design)",
-        "1. **Gate-1 Fast MedChem Pre-Filter (prevents dirty-center Taylor-Butina shadowing):**",
-        f"   `Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬BRENK` ∧ `ECFP4(EGCG) < 0.30` ∧ `silly_walks ≤ 10% ({silly_desc})`.",
+        "## Architecture (Calibrated Two-Stage Design)",
+        "1. **Gate-1 Calibrated MedChem Pre-Filter (aligned with `bioactivity_eval.py`):**",
+        f"   `Desired == 1` ∧ `QED ≥ 0.50` ∧ `SA_raw ≤ 3.74` ∧ `¬PAINS_A+B` ∧ `¬Glaxo` ∧ `ECFP4(EGCG) < 0.30` (`BRENK` & `silly_walks` [{silly_desc}] reported as diagnostic columns only — never hard-rejected).",
         "2. **Topology-Aware EGCG Separation:**",
-        "   - **Class B (True Topological Hops):** `MACCS(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.55` (purely unbiased 2D similarity; 6,6-benzofused cores such as THQX/benzomorpholine are never banned by SMARTS).",
-        "   - **Class A (Close EGCG-Graph Analogs):** Clean hits with `MACCS(EGCG) ≥ 0.50` or `GenMurk(EGCG) ≥ 0.55`.",
+        "   - **Class B (True Topological Hops):** `Murcko(EGCG) < 0.50` ∧ `GenMurk(EGCG) < 0.70` (purely unbiased 2D similarity; 6,6-benzofused cores such as THQX/benzomorpholine are never banned by SMARTS).",
+        "   - **Class A (Close EGCG-Graph Analogs):** Clean hits with `Murcko(EGCG) ≥ 0.50` or `GenMurk(EGCG) ≥ 0.70`.",
         f"3. **Pareto-First Taylor-Butina (`ECFP4 Tc ≥ {cluster_sim:g}`) with Full Cluster Retention:**",
         "   Exact uncensored 3D NDS (`ROCS`, `SA`, `QED`) runs inside each class; Taylor-Butina clusters are represented by their best `(pareto_rank ASC, ROCS DESC)` member, and all non-representative cluster members are retained in `*_all_clustered.tsv` as Stage-2 backups.",
-        "4. **Stage-2 Heavy Triage (Deferred — Ready to Plug In):**",
-        "   Feed top `~50–100` Class B (and optional Class A) centroids from `k4_mmff_stage1_centroids.tsv` into `AiZynthFinder` + `molbloom` (ZINC20) + `Badapple 2.0`.",
+        "4. **Stage-2 Advisory Triage (Deferred — Never Hard-Reject on Retrosynthesis):**",
+        "   Feed top `~50–100` Class B (and optional Class A) centroids into `bioactivity_eval.py` + `molbloom` (ZINC20) + `Badapple 2.0` + advisory `AiZynthFinder` (note `Skoraczyński 2023 [B]`: `0.45` sensitivity = `55%` false negatives on real drugs/metabolites).",
         "",
         "## Funnel Counts",
         "",

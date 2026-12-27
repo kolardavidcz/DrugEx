@@ -12,7 +12,7 @@ Architecture (post-hoc evaluation ONLY — never used to overfit RL rewards):
   - **Stage 1 (Valid & Drug-like Floor):** sanitized organic molecule, ``MW <= 500``,
     ``RotB <= 8``, ``HBD <= 5``, ``HBA <= 10``, ``TPSA <= 140``, ``SA <= 4.5``, ``QED >= 0.40``.
   - **Stage 2 (NMNAT2-Calibrated Hard Alerts):** ``PAINS_A + PAINS_B + CHEMBL_Glaxo``
-    (``0/22`` potent false rejects); ``BRENK`` / ``NIH`` / ``LINT`` are diagnostic only.
+    (``0/20`` clean potent ``T3/T4`` false rejects; ``6`` ``T_ambig`` excluded); ``BRENK`` / ``NIH`` / ``LINT`` are diagnostic only.
   - **Stage 3 (3D Multi-Template & EGCG Shape+Color Triage):** runs FIRST on Stage 1+2
     survivors using true Shape+Color ``TanimotoCombo`` and asymmetric ``TverskyCombo``
     (``alpha=0.2, beta=0.8`` vs EGCG).
@@ -235,7 +235,11 @@ def _get_syba_classifier() -> Any | None:
 
 
 def syba_score(mol_or_smiles: Chem.Mol | str) -> float:
-    """Compute UCT Prague SYBA synthetic accessibility score (positive = easier; ``nan`` if absent)."""
+    """Compute UCT Prague SYBA synthetic accessibility score (positive = easier; ``nan`` if absent).
+
+    [AUDIT FLAG 2026-12-25] Diagnostic column only: Skoraczyński et al. (2023 [B] [BENCHMARKED OUTCOME])
+    found SYBA (Voršilák 2020 [C]) underperforms SAscore (AUC ~0.72 vs ~0.85) against retrosynthesis.
+    """
     clf = _get_syba_classifier()
     if clf is None:
         return math.nan
@@ -413,6 +417,40 @@ def evaluate_nmnat2_sar_flags(mol: Chem.Mol) -> dict[str, int]:
     return flags
 
 
+# Polyphenol-safe physiological pH 7.4 ionization SMARTS (mirrors RDKit BaseFeatures.fdef
+# AcidicGroup/BasicGroup; leaves phenolic -OH [pKa ~9-10] neutral unlike dimorphite_dl).
+_PH74_ACID_SMARTS: tuple[Chem.Mol, ...] = (
+    Chem.MolFromSmarts("[C,S](=[O,S,P])-[O;H1,H0&-1]"),
+    Chem.MolFromSmarts("c1nnn[nH]1"),  # 1H-tetrazole bioisostere (pKa ~4.9)
+)
+_PH74_BASE_SMARTS: tuple[Chem.Mol, ...] = (
+    Chem.MolFromSmarts("[#7;X3;H2,H1,H0;!$(N[a]);!$(NC=O);!$(NS=O);!$(N=*)][#6;!$(C=O);!$(C=S)]"),
+    Chem.MolFromSmarts("[#7;+;!$([N+]-[O-])]"),
+    Chem.MolFromSmarts("NC(=N)N"),  # guanidine (pKa ~13)
+    Chem.MolFromSmarts("[#6](=N)[#7;H2,H1]"),  # amidine (pKa ~11-12)
+)
+
+
+def ionization_class_ph74(mol: Chem.Mol) -> str:
+    """Classify dominant physiological pH 7.4 ionization state without deprotonating phenols.
+
+    Returns one of ``'neutral'``, ``'basic_cation'``, ``'acid_anion'``, or ``'zwitterion'``.
+    Under live RL (``PROTONATE=False`` + ``color_ff='fdef'``), RDKit ``BaseFeatures.fdef`` already
+    types neutral aliphatic amines as ``PosIonizable`` (``ColorT = 0.946`` vs protonated), whereas
+    ``acid_anion`` / ``zwitterion`` candidates retain an extra neutral ``-OH`` Donor/Acceptor in
+    ``-COOH`` and should be checked explicitly during Stage-2/3 triage.
+    """
+    is_acid = any(mol.HasSubstructMatch(p) for p in _PH74_ACID_SMARTS)
+    is_base = any(mol.HasSubstructMatch(p) for p in _PH74_BASE_SMARTS)
+    if is_acid and is_base:
+        return "zwitterion"
+    if is_acid:
+        return "acid_anion"
+    if is_base:
+        return "basic_cation"
+    return "neutral"
+
+
 def compute_medchem_dmpk(mol: Chem.Mol) -> dict[str, Any]:
     """Compute Pillar 1 MedChem descriptors, calibrated alerts, SAR traps & DMPK liabilities."""
     total_stereo, undef_stereo = stereo_center_counts(mol)
@@ -422,6 +460,7 @@ def compute_medchem_dmpk(mol: Chem.Mol) -> dict[str, Any]:
     logs = esol_log_s(mol)
     cns_ok = int(rule_of_cns(mol))
     sps_val = spacial_score(mol)
+    ion_cls = ionization_class_ph74(mol)
     sar = evaluate_nmnat2_sar_flags(mol)
     return {
         "mw": round(float(Descriptors.MolWt(mol)), 2),
@@ -438,6 +477,8 @@ def compute_medchem_dmpk(mol: Chem.Mol) -> dict[str, Any]:
         "sa_raw": round(float(clean_sa_raw(mol)), 4),
         "esol_logs": round(logs, 3),
         "rule_of_cns": cns_ok,
+        "ionization_ph74": ion_cls,
+        "advisory_acid_ph74": int(ion_cls in ("acid_anion", "zwitterion")),
         "total_stereo": int(total_stereo),
         "undef_stereo": int(undef_stereo),
         "pains_ab": int(_get_catalog("PAINS_AB").HasMatch(mol)),
@@ -1744,13 +1785,13 @@ def score_run_or_table(
     df["passes_stage2"] = s2_mask.astype(int)
     df["advisory_clean_core"] = clean_core_mask.astype(int)
 
-    # Stage 3: Prioritize clean-core Stage-2 survivors first, deduplicated by Murcko scaffold,
-    # then fill remaining 3D budget from other Stage-2 survivors.
+    # Stage 3: Select diverse Stage-2 survivors by native 3D ROCS (deduplicated by Murcko scaffold)
+    # without turning soft DMPK advisories (advisory_clean_core) into a hard pre-selection wall.
     s2_df = df[s2_mask].copy()
     sort_cols = (
-        ["advisory_clean_core", "native_rocs", "qed"]
+        ["native_rocs", "qed"]
         if "native_rocs" in s2_df.columns
-        else ["advisory_clean_core", "qed"]
+        else ["qed"]
     )
     s2_df = s2_df.sort_values(sort_cols, ascending=False)
 
@@ -1774,12 +1815,21 @@ def score_run_or_table(
             for v in (syba_score(s) for s in merged["canonical_smiles"].tolist())
         ]
 
-    if len(merged):
-        # Balanced rank-fusion: prioritize clean non-oxidizable cores, then true Shape+Color 3D overlap
+        # Dual transparent rankings (W-03 fix):
+        # 1) Blind receptor-free EGCG scaffold-hop rank (primary — zero THQ overfitting, no advisory wall).
+        # 2) Multi-template LTO analog rank (secondary — explicitly labeled Brancale-series-guided;
+        #    non-THQ LOSO AUC = 0.561 vs real inactives).
         merged = merged.sort_values(
-            ["advisory_clean_core", "multi_template_top2_lto", "egcg_tversky_combo"],
+            ["multi_template_top2_lto", "egcg_tversky_combo", "egcg_combo"],
             ascending=False,
-        )
+        ).reset_index(drop=True)
+        merged["rank_thq_analog"] = np.arange(1, len(merged) + 1)
+
+        merged = merged.sort_values(
+            ["egcg_tversky_combo", "egcg_combo", "qed"],
+            ascending=False,
+        ).reset_index(drop=True)
+        merged["rank_egcg_hop"] = np.arange(1, len(merged) + 1)
 
     scored_tsv = dest / "scored_candidates.tsv"
     merged.to_csv(scored_tsv, sep="\t", index=False)
@@ -1787,17 +1837,22 @@ def score_run_or_table(
     catalog_cols = [
         c
         for c in (
+            "rank_egcg_hop",
+            "rank_thq_analog",
             "canonical_smiles",
+            "best_egcg_stereo_smiles",
             "inchikey",
             "murcko_scaffold",
-            "advisory_clean_core",
-            "multi_template_top2_lto",
-            "egcg_combo",
             "egcg_tversky_combo",
-            "egcg_esp_sim",
+            "egcg_combo",
+            "multi_template_top2_lto",
             "thq_triad_lto",
-            "thq_triad_esp_lto",
             "non_thq_lto",
+            "egcg_esp_sim",
+            "thq_triad_esp_lto",
+            "advisory_clean_core",
+            "ionization_ph74",
+            "advisory_acid_ph74",
             "mw",
             "clogp",
             "tpsa",
@@ -1823,22 +1878,29 @@ def score_run_or_table(
         if c in merged.columns
     ]
     catalog_tsv = dest / "catalog_search_queries.tsv"
+    thq_catalog_tsv = dest / "catalog_search_thq_analogs.tsv"
+    merged[catalog_cols].head(25).to_csv(catalog_tsv, sep="\t", index=False)
+    thq_sorted = (
+        merged.sort_values("rank_thq_analog", ascending=True)
+        if "rank_thq_analog" in merged.columns
+        else merged
+    )
+    thq_sorted[catalog_cols].head(25).to_csv(thq_catalog_tsv, sep="\t", index=False)
     clean_finalists = merged[merged["advisory_clean_core"] == 1] if "advisory_clean_core" in merged.columns else merged
-    clean_finalists[catalog_cols].head(25).to_csv(catalog_tsv, sep="\t", index=False)
 
-    # Optional qualitative PyMOL overlay of top clean finalists
+    # Optional qualitative PyMOL overlay of top blind EGCG hop finalists
     pml_path: Path | None = None
-    if export_pymol_top > 0 and len(clean_finalists) > 0:
+    if export_pymol_top > 0 and len(merged) > 0:
         templates = build_or_load_templates()
         aligned_pairs = build_or_load_aligned_cohort(templates)
         fmap = NMNAT2FieldMap([r for r, _ in aligned_pairs], [m for _, m in aligned_pairs])
         full_maps = fmap.build_maps()
         scorer = NMNAT2Scorer3D(templates=templates)
         lead_poses: list[tuple[str, Chem.Mol]] = []
-        for rank, (_, frow) in enumerate(clean_finalists.head(export_pymol_top).iterrows(), start=1):
+        for rank, (_, frow) in enumerate(merged.head(export_pymol_top).iterrows(), start=1):
             res = scorer.score_smiles(frow["canonical_smiles"], n_confs=n_confs, include_aligned_pose=True)
             if res.get("embed_ok") and "aligned_pose" in res:
-                lead_poses.append((f"lead_{rank:02d}_m2_{res['multi_template_top2']:.2f}", res["aligned_pose"]))
+                lead_poses.append((f"lead_{rank:02d}_egcg_{res['egcg_tversky_combo']:.2f}", res["aligned_pose"]))
         if lead_poses:
             pml_path = export_pymol_3dsar(dest / "pymol_finalists", full_maps, templates, extra_leads=lead_poses)
 
@@ -1849,24 +1911,27 @@ def score_run_or_table(
     for st in funnel:
         funnel_lines.append(f"| {st['stage']} | {st['count']} | {st['cum_pct']:.2f}% | {st['cond_pct']:.2f}% |")
 
-    top_lines = [
-        "| Rank | Multi-3D | EGCG Combo | EGCG ESP | THQ-Triad | Non-THQ | cLogP | TPSA | ESOL* | CNS* | SPS | SYBA | QED | SA | SMILES |",
-        "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
-    ]
-    for rank, (_, r) in enumerate(clean_finalists.head(10).iterrows(), start=1):
-        esp_v = r.get("egcg_esp_sim", float("nan"))
-        esp_s = f"{esp_v:.3f}" if pd.notna(esp_v) and math.isfinite(float(esp_v)) else "n/a"
-        syba_v = r.get("syba", float("nan"))
-        syba_s = f"{syba_v:.1f}" if pd.notna(syba_v) and math.isfinite(float(syba_v)) else "n/a"
-        sps_v = r.get("sps", float("nan"))
-        sps_s = f"{sps_v:.1f}" if pd.notna(sps_v) and math.isfinite(float(sps_v)) else "n/a"
-        top_lines.append(
-            f"| {rank} | {r.get('multi_template_top2_lto', 0):.3f} | {r.get('egcg_combo', 0):.3f} | "
-            f"{esp_s} | {r.get('thq_triad_lto', 0):.3f} | {r.get('non_thq_lto', 0):.3f} | "
-            f"{r.get('clogp', 0):.2f} | {r.get('tpsa', 0):.1f} | {r.get('esol_logs', 0):.2f} | "
-            f"{int(r.get('rule_of_cns', 0))} | {sps_s} | {syba_s} | {r.get('qed', 0):.2f} | "
-            f"{r.get('sa_raw', 0):.2f} | `{r['canonical_smiles']}` |"
-        )
+    def _format_top_table(sub_df: pd.DataFrame) -> list[str]:
+        rows_md = [
+            "| Rank | EGCG Tvr | EGCG Combo | Multi-3D (THQ*) | Clean Core | pH7.4 Ion | cLogP | TPSA | SPS | SYBA* | QED | SA | Winning 3D Stereo SMILES |",
+            "| ---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
+        ]
+        for rank, (_, r) in enumerate(sub_df.head(10).iterrows(), start=1):
+            syba_v = r.get("syba", float("nan"))
+            syba_s = f"{syba_v:.1f}" if pd.notna(syba_v) and math.isfinite(float(syba_v)) else "n/a"
+            sps_v = r.get("sps", float("nan"))
+            sps_s = f"{sps_v:.1f}" if pd.notna(sps_v) and math.isfinite(float(sps_v)) else "n/a"
+            disp_smi = str(r.get("best_egcg_stereo_smiles") or r["canonical_smiles"])
+            rows_md.append(
+                f"| {rank} | {r.get('egcg_tversky_combo', 0):.3f} | {r.get('egcg_combo', 0):.3f} | "
+                f"{r.get('multi_template_top2_lto', 0):.3f} | {int(r.get('advisory_clean_core', 0))} | "
+                f"{r.get('ionization_ph74', 'neutral')} | {r.get('clogp', 0):.2f} | {r.get('tpsa', 0):.1f} | "
+                f"{sps_s} | {syba_s} | {r.get('qed', 0):.2f} | {r.get('sa_raw', 0):.2f} | `{disp_smi}` |"
+            )
+        return rows_md
+
+    top_egcg_lines = _format_top_table(merged)
+    top_thq_lines = _format_top_table(thq_sorted)
 
     summary_md = dest / "score_summary.md"
     summary_md.write_text(
@@ -1876,19 +1941,23 @@ def score_run_or_table(
 
 - **Input:** `{tsv_path}` (`{len(df)}` valid unique molecules)
 - **Stage-2 Calibrated Survivors (`PAINS_AB=0 & Glaxo=0` + drug-like floor):** `{int(s2_mask.sum())}` (`{100.0 * s2_mask.mean():.1f}%`)
-- **Stage-2b Advisory Clean Cores (no hard SAR trap, no oxidizable THQ / ester / MBI / catechol):** `{int(clean_core_mask.sum())}` (`{100.0 * clean_core_mask.mean():.1f}%`)
-- **Stage-3 3D-Scored Diverse Survivors (true Shape+Color `[0, 2]` + `espsim` + `medchem` NIBR/Lilly/Bredt + `SYBA`/`SPS`):** `{len(merged)}` (`{len(clean_finalists)}` clean cores)
-- *Note (`*`): RDKit-refitted `ESOL LogS` (`datamol.predictors.esol`) and Jeffrey-Summerfield `rule_of_cns` (`medchem`) are reported strictly as soft advisory annotations (never hard elimination walls, due to Crippen `+1.0–1.3` logP bias on THQX leads).*
-- **Catalog-Search Export:** `{catalog_tsv}`
+- **Stage-2b Advisory Clean Cores (diagnostic flag — NOT a hard ranking wall):** `{int(clean_core_mask.sum())}` (`{100.0 * clean_core_mask.mean():.1f}%`)
+- **Stage-3 3D-Scored Diverse Survivors (stereo-enumerated `ETKDGv3` + true Shape+Color `[0, 2]` + diagnostic `espsim`/`SYBA`/`SPS`):** `{len(merged)}` (`{len(clean_finalists)}` clean cores)
+- *Diagnostic notes (`*`):* `Multi-3D (THQ*)` has strict non-THQ LOSO AUC `0.561` vs real inactives (series-guided only); `SYBA*` underperforms `SAscore` (`AUC ~0.72` vs `~0.85`, `Skoraczyński 2023 [B]`); `espsim` (`Bolcato 2022 [B-]`) and `ESOL`/`rule_of_cns` are soft advisory columns only.
+- **Catalog-Search Exports:** Blind EGCG Hops → `{catalog_tsv}` · Brancale-Series Analogs → `{thq_catalog_tsv}`
 - **PyMOL Qualitative Overlay:** `{pml_path if pml_path else "none"}`
 
 ## Pillar 1 — Calibrated Survival Funnel
 
 {chr(10).join(funnel_lines)}
 
-## Pillar 3 — Top 10 Clean-Core 3D Shape+Color Finalists
+## Pillar 3A — Top 10 Blind EGCG 3D Scaffold-Hop Finalists (Primary — Zero THQ Bias)
 
-{chr(10).join(top_lines)}
+{chr(10).join(top_egcg_lines)}
+
+## Pillar 3B — Top 10 Multi-Template Analog Finalists (Brancale-Series-Guided Reference)
+
+{chr(10).join(top_thq_lines)}
 """
     )
     return {
@@ -1898,8 +1967,9 @@ def score_run_or_table(
         "n_clean_core": int(clean_core_mask.sum()),
         "n_scored_3d": len(merged),
         "n_clean_3d": len(clean_finalists),
-        "top1_multi3d": float(clean_finalists["multi_template_top2_lto"].iloc[0]) if len(clean_finalists) else 0.0,
-        "median_multi3d": float(clean_finalists["multi_template_top2_lto"].median()) if len(clean_finalists) else 0.0,
+        "top1_egcg_tversky": float(merged["egcg_tversky_combo"].iloc[0]) if len(merged) else 0.0,
+        "top1_multi3d": float(thq_sorted["multi_template_top2_lto"].iloc[0]) if len(thq_sorted) else 0.0,
+        "median_multi3d": float(merged["multi_template_top2_lto"].median()) if len(merged) else 0.0,
         "median_egcg_tvr": float(clean_finalists["egcg_tversky_combo"].median()) if len(clean_finalists) else 0.0,
         "funnel": funnel,
         "summary_md": str(summary_md),

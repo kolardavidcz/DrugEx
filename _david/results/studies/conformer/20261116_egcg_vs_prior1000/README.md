@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `20261116_egcg_vs_prior1000` — EGCG Query vs 1,000 Prior Candidates (`Rule A`)
 
 **Status:** Complete companion run to `20261116_0312_prior1000_cross` (**Rule A**, `color_ff=default`).

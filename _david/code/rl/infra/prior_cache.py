@@ -27,10 +27,15 @@ from rdkit import Chem
 
 from _david.code.rl.config import (
     CANONICALIZE_TAUTOMER,
-    CONFORMER_ENGINE,
+    CONFORGE_CAND_ENERGY_WINDOW,
+    CONFORGE_CAND_MIN_RMSD,
+    CONFORGE_FORCE_FIELD,
+    CONFORGE_REF_ENERGY_WINDOW,
+    CONFORGE_REF_MAX_OUT,
+    CONFORGE_REF_MIN_RMSD,
+    CONFORGE_SAMPLE_ANGLE_TOL_RANGES,
     PROJECT_ROOT,
     PROTONATE,
-    REFERENCE_SELECTION,
     Config,
 )
 from _david.code.rl.infra.provenance import digest
@@ -41,7 +46,7 @@ from drugex.training.scorers.sascorer import calculateScore
 
 logger = logging.getLogger(__name__)
 
-PRIOR_CACHE_SCHEMA_VERSION = 4
+PRIOR_CACHE_SCHEMA_VERSION = 5
 PRIOR_SCORE_COLUMNS = (
     "SMILES",
     "Canonical",
@@ -54,6 +59,8 @@ PRIOR_SCORE_COLUMNS = (
 )
 _OPTIONAL_DIAG_COLUMNS = ("ShapeTversky", "ColorTversky", "TanimotoCombo_1to1")
 _OPTIONAL_STR_COLUMNS = ("BestStereoSMILES",)
+# [AUDIT FLAG 2026-12-25] "oe_mills_dean" was removed from active Config COLOR_FFS (no OpenEye license);
+# token "fo" is retained solely for reading legacy archive cache keys.
 _COLOR_FF_TOKENS = {"default": "fd", "fdef": "ff", "oe_mills_dean": "fo"}
 _DISABLE_TOKENS = frozenset({"0", "false", "off", "no"})
 
@@ -123,8 +130,8 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
         "reference_attempts": int(cfg.reference_attempts),
         "reference_conformers": int(cfg.reference_conformers),
         "reference_rmsd": ref_rmsd_val,
-        "conformer_engine": CONFORMER_ENGINE,
-        "reference_selection": REFERENCE_SELECTION,
+        "conformer_engine": str(cfg.conformer_engine),
+        "reference_selection": str(cfg.resolved_reference_selection()),
         "protonate": bool(PROTONATE),
         "canonicalize_tautomer": bool(CANONICALIZE_TAUTOMER),
         "max_conformers": int(cfg.max_conformers),
@@ -139,6 +146,18 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
         "pretrained_pkg_sha256": pkg_sha,
         "pretrained_vocab_sha256": vocab_sha,
     }
+    if cfg.conformer_engine == "CONFORGE":
+        axes.update(
+            {
+                "conforge_force_field": CONFORGE_FORCE_FIELD,
+                "conforge_sample_angle_tol_ranges": bool(CONFORGE_SAMPLE_ANGLE_TOL_RANGES),
+                "conforge_ref_min_rmsd": float(CONFORGE_REF_MIN_RMSD),
+                "conforge_ref_energy_window": float(CONFORGE_REF_ENERGY_WINDOW),
+                "conforge_ref_max_out": int(CONFORGE_REF_MAX_OUT),
+                "conforge_cand_min_rmsd": float(CONFORGE_CAND_MIN_RMSD),
+                "conforge_cand_energy_window": float(CONFORGE_CAND_ENERGY_WINDOW),
+            }
+        )
     if cfg.equalize_stereo_confs:
         axes["equalize_stereo_confs"] = True
     if not cfg.uses_default_rocs_combo():
@@ -158,7 +177,12 @@ def prior_cache_axes(cfg: Config) -> dict[str, object] | None:
 def _key_from_axes(cfg: Config, axes: dict[str, object]) -> str:
     payload = json.dumps(axes, sort_keys=True, separators=(",", ":")).encode()
     digest_12 = hashlib.sha256(payload).hexdigest()[:12]
-    engine_tok = "etkdg"
+    if cfg.conformer_engine == "CONFORGE":
+        engine_tok = "conforge"
+    elif cfg.resolved_reference_selection() == "sp_mmff94s_rmsd_pred":
+        engine_tok = "etkdg_sp"
+    else:
+        engine_tok = "etkdg"
     ff_tok = _COLOR_FF_TOKENS.get(
         cfg.color_ff, re.sub(r"[^A-Za-z0-9]+", "", str(cfg.color_ff))[:6] or "ff"
     )

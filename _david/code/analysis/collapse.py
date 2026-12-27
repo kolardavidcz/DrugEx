@@ -66,6 +66,7 @@ SINCE = "20261110"
 ARM_ROLES = ("prior", "best", "stop", "gmean")
 
 #: Verdict thresholds on this campaign's distribution.
+#: [AUDIT FLAG 2026-12-25] TEMPORARY HEURISTIC — unbenchmarked campaign diagnostic cutoffs (not peer-reviewed standards).
 COLLAPSED_UNIQUE = 0.35
 CONCENTRATED_UNIQUE = 0.70
 SERIES_LOCK_TOP10 = 0.60
@@ -91,6 +92,7 @@ _MORGAN_UNFOLDED = rdFingerprintGenerator.GetMorganGenerator(radius=2)
 WETLAB_REF_PATH = PROJECT_ROOT / "_david" / "data" / "references" / "nmnat2_egcg_analogs_curated.tsv"
 
 #: Gate-1 MedChem & hop calibration constants (aligned with scorecard.py & metrics.py).
+#: [AUDIT FLAG 2026-12-25] WETLAB_NEAR_* and LEAD_* similarity gates are TEMPORARY HEURISTICS (campaign-tuned, unbenchmarked).
 CLEAN_QED_GATE = 0.50
 CLEAN_SA_GATE = 3.74
 LEAD_UNFOLDED_SIM_GATE = 0.30

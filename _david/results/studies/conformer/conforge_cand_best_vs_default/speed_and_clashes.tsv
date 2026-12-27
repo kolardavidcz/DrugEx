@@ -1,0 +1,7 @@
+cohort	cand_mode	n_mols	mean_confs	mean_t_gen_s	timeouts	zero_conf_fails	pct_sev_all_lt070	pct_mild_all_lt078	pct_sev_heavy_lt070
+Prior_200_All	CF_Def_Cand	200	16.84	2.5414	17	2	38.38	77.78	4.04
+Prior_200_All	CF_Best_Cand	200	17.55	1.8868	14	2	24.75	63.64	3.03
+Prior_75_Flexible	CF_Def_Cand	75	20.88	2.9507	3	0	26.67	72.0	1.33
+Prior_75_Flexible	CF_Best_Cand	75	21.33	2.5523	0	0	14.67	52.0	1.33
+NMNAT2_105	CF_Def_Cand	105	8.09	0.3318	0	0	14.29	58.1	0.0
+NMNAT2_105	CF_Best_Cand	105	9.3	0.0695	0	0	11.43	65.71	0.0

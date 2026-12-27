@@ -1126,6 +1126,133 @@ class Tier1Scorecard(unittest.TestCase):
             if "chromane" in reloaded_clean.columns:
                 self.assertEqual(reloaded_clean["chromane"].dtype, bool)
 
+    def test_silly_walks_diagnostic_only_default_and_matched_sample_sed(self):
+        """Regression guard for W-02 (silly_walks advisory by default) and W-10 (Fil 2026 matched-N SED)."""
+        df = pd.DataFrame(
+            {
+                "SMILES": ["c1ccc(CCc2ccncc2)cc1", "COc1ccc(C(=O)N2CCOCC2)cc1"],
+                "Valid": [1, 1],
+                "Desired": [1, 1],
+                "RDKit_Aggregate_4refs_TanimotoCombo": [1.10, 1.05],
+                "SA_raw": [2.2, 2.0],
+                "QED": [0.78, 0.82],
+            }
+        )
+        # Disjoint known_ecfp4_keys forces 100% alien bits; default keeps silly_walks diagnostic-only.
+        disjoint_keys: frozenset[int] = frozenset({-1})
+        s_diag, _ = scorecard.evaluate_arm("diag", df, known_ecfp4_keys=disjoint_keys)
+        self.assertEqual(s_diag["silly_walks_pct"], 100.0)
+        self.assertEqual(s_diag["clean_hits"], 2)
+        # Opt-in legacy mode still enforces the hard silly_gate when explicitly requested.
+        s_hard, _ = scorecard.evaluate_arm("hard", df, known_ecfp4_keys=disjoint_keys, silly_as_hard_gate=True)
+        self.assertEqual(s_hard["clean_hits"], 0)
+
+        # Matched-sample SED determinism & under-budget guard
+        scafs = ["c1ccccc1", "c1ccncc1", "c1ccc2ccccc2c1", "c1ccccc1", "c1ccoc1"]
+        m1 = diversity.matched_sample_sed(scafs, target_n=4, seed=42)
+        m2 = diversity.matched_sample_sed(scafs, target_n=4, seed=42)
+        self.assertEqual(m1, m2)
+        self.assertIsNotNone(m1["sed_murcko_matched"])
+        under = diversity.matched_sample_sed(scafs, target_n=10, seed=42)
+        self.assertIsNone(under["sed_murcko_matched"])
+
+    def test_conformer_prebench_attempt_indexed_pruning_parity_and_prior_filter(self):
+        """High-signal invariant: attempt-indexed 0.5 A pruning reproduces EmbedMultipleConfs across C."""
+        from rdkit.Chem import AllChem, rdMolAlign
+
+        from _david.code.analysis import conformer_prebench as prebench
+
+        smi = "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1"
+        mol_all = Chem.AddHs(Chem.MolFromSmiles(smi))
+        p_all = AllChem.ETKDGv3()
+        p_all.randomSeed = 0xC0FFEE
+        p_all.numThreads = 1
+        p_all.pruneRmsThresh = -1.0
+        cids_all = list(AllChem.EmbedMultipleConfs(mol_all, numConfs=15, params=p_all))
+        heavy_all = Chem.RemoveHs(mol_all)
+        kept: list[int] = []
+        iso_entries: list[tuple[int, list[float]]] = []
+        for attempt_idx, cid in enumerate(cids_all):
+            if all(
+                float(rdMolAlign.GetBestRMS(heavy_all, heavy_all, prbId=cid, refId=prev)) >= 0.5
+                for prev in kept
+            ):
+                kept.append(cid)
+                iso_entries.append((attempt_idx, [0.5 + 0.01 * attempt_idx, 0.8 + 0.01 * attempt_idx]))
+
+        for c_budget in (1, 3, 8, 15):
+            mol_c = Chem.AddHs(Chem.MolFromSmiles(smi))
+            p_c = AllChem.ETKDGv3()
+            p_c.randomSeed = 0xC0FFEE
+            p_c.numThreads = 1
+            p_c.pruneRmsThresh = 0.5
+            AllChem.EmbedMultipleConfs(mol_c, numConfs=c_budget, params=p_c)
+            best_k1, n_surv = prebench.evaluate_record_at(
+                [iso_entries], k_ref=1, c_budget=c_budget, max_isomers=4, equalize=False
+            )
+            best_k2, _ = prebench.evaluate_record_at(
+                [iso_entries], k_ref=2, c_budget=c_budget, max_isomers=4, equalize=False
+            )
+            self.assertEqual(n_surv, mol_c.GetNumConformers())
+            self.assertGreater(best_k2, best_k1)
+
+        # Equalized vs per-isomer budget split across 2 isomers
+        two_isos = [
+            [(0, [1.0]), (1, [1.1]), (2, [1.5]), (3, [1.9])],
+            [(0, [1.2]), (1, [1.3]), (2, [1.7]), (3, [1.8])],
+        ]
+        score_per_iso, n_per_iso = prebench.evaluate_record_at(
+            two_isos, k_ref=1, c_budget=4, max_isomers=4, equalize=False
+        )
+        score_eq, n_eq = prebench.evaluate_record_at(
+            two_isos, k_ref=1, c_budget=4, max_isomers=4, equalize=True
+        )
+        self.assertEqual((score_per_iso, n_per_iso), (1.9, 8))
+        self.assertEqual((score_eq, n_eq), (1.3, 4))
+
+    def test_populated_maxmin_excludes_singletons_and_enrichment_tie_safety(self):
+        """High-signal invariants: Populated-Basin MaxMin drops 0.4% singletons; Mode-2 AUC/EF/F1 are tie-safe."""
+        from _david.code.analysis import conformer_prebench as prebench
+
+        # 1. Populated-Basin MaxMin must ignore size-1/size-2 outliers even when ComboT=0.0 to seed #0
+        clusters = [
+            list(range(80)),          # #0: 32%
+            list(range(80, 155)),     # #1: 30%
+            list(range(155, 195)),    # #2: 16%
+            list(range(195, 225)),    # #3: 12%
+            list(range(225, 246)),    # #4: 8.4%
+            [246, 247],               # #5: 0.8% noise
+            [248],                    # #6: 0.4% singleton
+            [249],                    # #7: 0.4% singleton
+        ]
+        c_mat = np.full((8, 8), 0.9, dtype=float)
+        np.fill_diagonal(c_mat, 2.0)
+        # Make outliers #5, #6, #7 maximally dissimilar (0.0) to #0..#4; #3 most dissimilar among real basins
+        c_mat[:, 5:] = 0.0
+        c_mat[5:, :] = 0.0
+        c_mat[0, 3] = c_mat[3, 0] = 0.2
+        chosen = prebench.select_populated_maxmin_clusters(
+            clusters, pool_size=250, k_max=4, combo_matrix=c_mat
+        )
+        self.assertEqual(chosen[0], 0)
+        self.assertEqual(chosen[1], 3)
+        self.assertTrue(all(cid < 5 for cid in chosen), f"Selected noise cluster(s): {chosen}")
+
+        # 2. Exact tie-safe enrichment metrics (ROC-AUC, EF1%, EF5%, Max F1)
+        m_perfect = prebench.enrichment_metrics([0.9, 0.8, 0.7], [0.4, 0.3, 0.2, 0.1])
+        self.assertEqual(m_perfect["roc_auc"], 1.0)
+        self.assertEqual(m_perfect["max_f1"], 1.0)
+
+        m_tied = prebench.enrichment_metrics([0.5, 0.5, 0.5], [0.5] * 97)
+        self.assertEqual(m_tied["roc_auc"], 0.5)
+        self.assertAlmostEqual(m_tied["ef1"], 1.0, places=3)
+        self.assertAlmostEqual(m_tied["ef5"], 1.0, places=3)
+
+        # Partial tie: 1 active above, 1 active tied with 1 decoy -> AUC = (1*2 + 0.5) / 4 = 0.625?
+        # Actives=[0.9, 0.5], Decoys=[0.8, 0.5]: 0.9 beats both (2.0), 0.5 ties 0.5 (0.5) -> 2.5 / 4 = 0.625
+        m_partial = prebench.enrichment_metrics([0.9, 0.5], [0.8, 0.5])
+        self.assertAlmostEqual(m_partial["roc_auc"], 0.625, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

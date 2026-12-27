@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `20261117_basin_collapse` — Paired `K=1` Conformer Collapse & Intra-Basin ROCS Spread
 
 **Status:** Complete initial paired study (`K=1` reference). For multi-run `K=4` generalization, see [`../20261117_metastudy_default_e05/AGENTS.md`](../20261117_metastudy_default_e05/AGENTS.md).

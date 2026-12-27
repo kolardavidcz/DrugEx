@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `20261117_multirun_default_e05` — Incomplete Early Pilot (Superseded)
 
 **Status:** **Incomplete pilot — superseded by [`../20261117_metastudy_default_e05/AGENTS.md`](../20261117_metastudy_default_e05/AGENTS.md). Do not cite.**

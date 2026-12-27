@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `20261117_2219_prior1000_cross_rule_b` — Primary `50×1,000` Cross-Study (`Rule B`)
 
 **Status:** Complete **primary** multi-molecule cross-study (**Rule B**, matching live [`_david/code/rl/conformers.py`](../../../code/rl/conformers.py)). Paired directly against `20261116_0312_prior1000_cross` (`Rule A`) on the identical `1,000` molecules and `50` references.

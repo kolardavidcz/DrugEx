@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
+> [!WARNING] CITATION & METHODOLOGY AUDIT FLAGS (`2026-12-25`) — STALE PRE-CLEANUP SNAPSHOT
+> Generated before the `2026-12-20`/`2026-12-25` audits. Contains retired `consec_rotb ≤ 3`, hard `¬BRENK` (`~10%` false rejects on real `NMNAT2` actives; contradicts `bioactivity_eval.py` & `Brenk 2008 [B-] [USED]` / `Bruns 2012 [B+]`), unbenchmarked `silly_walks ≤ 10%` (`Thomas 2022 [C-]`), and retired `MMFF94s` / unlicensed `oe_mills_dean` runs. Do not cite verbatim; see [`../studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md`](../studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md).
+
 # Full-Campaign DrugEx RL Scorecard (`n = 265` Complete Non-Pilot Runs)
 
 Strict **Clean Hit** & **`#Clean Series`** (`ECFP4 < 0.4` sphere exclusion) gate:

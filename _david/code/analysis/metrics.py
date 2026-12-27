@@ -35,11 +35,12 @@ RDLogger.DisableLog("rdApp.*")
 
 _SPARSE_MORGAN_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2)
 
-#: Unfolded ECFP4 Tanimoto similarity cutoff for sparse Taylor-Butina clustering.
+#: Unfolded ECFP4 Tanimoto similarity cutoff for sparse Taylor-Butina clustering ([USED] campaign calibration).
 BUTINA_UNFOLDED_SIM = 0.30
-#: Unfolded Murcko-scaffold ECFP4 Tanimoto similarity cutoff for scaffold Taylor-Butina clustering.
+#: Unfolded Murcko-scaffold ECFP4 Tanimoto similarity cutoff for scaffold Taylor-Butina clustering ([USED]).
 BUTINA_SCAFFOLD_SIM = 0.40
-#: Canonical unfolded sparse-count Murcko / Generic-Murcko gates separating Class A vs Class B hops.
+#: Unfolded sparse-count Murcko / Generic-Murcko gates separating Class A vs Class B hops.
+#: [AUDIT FLAG 2026-12-25] TEMPORARY HEURISTIC — unbenchmarked campaign thresholds (not peer-reviewed cutoffs).
 HOP_EGCG_MURCKO_GATE = 0.50
 HOP_EGCG_GEN_GATE = 0.70
 HOP_CLASS_LABELS: dict[str, str] = {
@@ -705,7 +706,8 @@ def _intrinsic_mol_entry(
 
 
 # ---------------------------------------------------------------------------
-# Fast exact 3D Non-Dominated Sorting & Constrained Hypervolume (Fromer 2023)
+# Fast exact 3D Non-Dominated Sorting & Constrained Hypervolume
+# (Kung-Luccio-Preparata 1975; Zitzler & Thiele 1999; dropped [E] Fromer 2023 citation removed 2026-12-25)
 # ---------------------------------------------------------------------------
 
 

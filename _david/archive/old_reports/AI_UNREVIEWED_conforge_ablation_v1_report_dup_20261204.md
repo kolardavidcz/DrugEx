@@ -1,4 +1,5 @@
-> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+> - **Status:** AI-unreviewed archived report
 > - **Written:** `2026-12-04`
 > - **Editorial review date:** `2026-12-18`
 > - **Why no longer relevant / replacement:** Duplicate lowercase report from the retired `ChEMBL1993 DNMT1` CONFORGE ablation (deleted from `_david/results/studies/` on `2026-12-18`); superseded on `NMNAT2` by `_david/results/studies/conformer/20261218_nmnat2_neutral_audit/REPORT.md`.

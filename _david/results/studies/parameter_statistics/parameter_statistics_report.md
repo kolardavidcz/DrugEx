@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # Supervisor-Grade Parameter Statistics & Blind-Spot Audit (NMNAT2 / DrugEx Campaign)
 
 ## 1. Epistemic Scope & Statistical Methodology

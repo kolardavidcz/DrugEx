@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `_david/` — Empirical Truth & Studies Map
 
 Verify numbers against the generating TSVs, `config.json`, and `manifest.json` before citing in the thesis. Files under `results/` are largely AI-assisted pre-analyses.
@@ -8,7 +10,7 @@ Verify numbers against the generating TSVs, `config.json`, and `manifest.json` b
 | :--- | :--- |
 | [`BASE_FACTS.md`](BASE_FACTS.md) | Strictly verified human-confirmed project ground facts (`NMNAT2` target, live pure-`ETKDGv3` protocol, active research priority order). |
 | [`UNREVIEWED_AI_DECISIONS.md`](UNREVIEWED_AI_DECISIONS.md) | **Pending unreviewed AI hypotheses only — never treat as settled truth.** Includes weekly review check (`last_human_review: 2026-12-18`, `review_cadence_days: 7`). |
-| [`data/references/nmnat2_egcg_analogs_curated.tsv`](data/references/nmnat2_egcg_analogs_curated.tsv) | Curated held-out wet-lab `NMNAT2` benchmark (`106` unique compounds, `58` source-separated cols: EGCG + `104` tested analogs [`40` active, `22` potent at `500 nM`, `64` inactive] + `1` intermediate `6a` from `Tribble 2024` `MOESM4/5`, `WO2024170772A1`, `Cuřínová 2026`). |
+| [`data/references/nmnat2_egcg_analogs_curated.tsv`](data/references/nmnat2_egcg_analogs_curated.tsv) | Curated held-out wet-lab `NMNAT2` benchmark (`107` unique compounds, `68` source-separated cols: `EGCG` + `105` tested analogs [`36` clean `≤ 5 µM` actives (`20` clean potent `T3/T4 ≤ 500 nM`, `4` `T2a`, `12` `T2u`), `20` weak/50 µM `T1`, `43` clean inactive `T0`, `6` `T_ambig`; raw flags give `40` `is_active=1` / `22` `is_potent_500nM=1` incl. `T_ambig`] + `1` untested intermediate `6a` from `Tribble 2024` `MOESM4/5`, `WO2024170772A1`, `Cuřínová 2026`). |
 | [`../.agents/skills/nmnat2-bioactivity/SKILL.md`](../.agents/skills/nmnat2-bioactivity/SKILL.md) | Workspace agent skill (`[AI-UNREVIEWED]`): full `NMNAT2` biology, 3D-SAR pharmacophore, `rdMMPA` cliffs, DMPK bottlenecks, errata ledger, and `bioactivity_eval.py` recipes. |
 | `output/` | Completed RL runs (`new_runs/` active, `archive/` retired/historical). Never hand-edit. |
 | `results/` | Generated audits, scorecards, and candidate tables (`run_audit/`, `scorecard/`, `stage1_candidates/`). Re-verify against `output/` TSVs before citing. |

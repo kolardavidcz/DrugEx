@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # EGCG conformer self-recovery — 1,500 cells
 
 Written 2026-11-11 from `measurements.tsv` in this directory. Reproduce with:

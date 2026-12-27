@@ -1,0 +1,5 @@
+ref	cand	mean_prior_p90	mean_self	mean_self_minus_p90	mean_z_self	pct_rank1	max_rank
+CF_Def_Ref	CF_Def_Cand	0.8839	2.0	1.1161	11.02	100.0	1
+CF_Def_Ref	CF_Best_Cand	0.8837	1.9155	1.0319	9.97	100.0	1
+CF_Best_Ref	CF_Def_Cand	0.8658	1.8678	1.002	10.28	100.0	1
+CF_Best_Ref	CF_Best_Cand	0.8721	2.0	1.1279	11.11	100.0	1

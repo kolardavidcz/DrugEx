@@ -21,7 +21,7 @@ from _david.code.rl.config import (
     TverskyCombo,
 )
 from _david.code.rl.infra.parallel import resolve_workers
-from _david.code.rl.scorers.conformers import ETKDGConformerGenerator
+from _david.code.rl.scorers.conformers import build_conformer_generator
 from _david.code.rl.scorers.dissimilarity import Dissimilarity2DScorer
 from _david.code.rl.scorers.rocs import ComboROCSScorer
 from drugex.training.environment import DrugExEnvironment
@@ -75,7 +75,7 @@ def build_scorers(cfg: Config, references: list[Chem.Mol] | list[str]) -> list[A
             color_beta=scoring.color_beta,
         )
     rocs = ComboROCSScorer(
-        conformer_generator=ETKDGConformerGenerator(cfg),
+        conformer_generator=build_conformer_generator(cfg),
         references=references,
         score_type="TanimotoCombo",
         color_ff=cfg.color_ff,

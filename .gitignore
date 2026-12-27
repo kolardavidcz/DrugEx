@@ -3,6 +3,10 @@
 .*
 !.gitignore
 !.gitattributes
+!.agents/
+!.agents/environment.json
+!.agents/skills/
+!.agents/skills/**
 /build/
 /base_test/
 /drugex/_version.py

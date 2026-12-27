@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # MetaCentrum Operator Guide (`_david.code.tools.metacentrum`)
 
 All commands run locally in WSL (`~/DrugEx`) using `$HOME/.local/share/venvs/global/bin/python` against `ssh meta` (`tarkil.metacentrum.cz`, user `kolardavidcz`):

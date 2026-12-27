@@ -1,4 +1,5 @@
-> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+> - **Status:** AI-unreviewed archived report
 > - **Written:** `2026-11-26 (updated 2026-12-05)`
 > - **Editorial review date:** `2026-12-18`
 > - **Why no longer relevant / replacement:** Proposed diagnostic/optimization backlog whose items were either implemented in `rl/` + `analysis/` or retired alongside `MMFF94s`.

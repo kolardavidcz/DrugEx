@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # Neutral NMNAT2 Conformer-Engine Validation: ETKDGv3 vs MMFF94s (D=78.4) vs CONFORGE
 
 **Date:** 2026-12-18  

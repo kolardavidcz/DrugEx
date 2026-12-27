@@ -15,17 +15,22 @@ from typing import Any, TypeVar
 
 import numpy as np
 from rdkit import Chem
-from rdkit.Chem import rdShapeAlign
+from rdkit.Chem import rdMolTransforms, rdShapeAlign
 
 from _david.code.rl.infra.parallel import (
     SCORE_CHUNK,
+    _conforge_embed_one_isomer_mols,
     _embed_one_isomer_mols,
     build_embed_tasks,
     pool_can_run,
     resolve_workers,
     use_double_precision_pickling,
 )
-from _david.code.rl.scorers.conformers import ETKDGConformerGenerator, stereo_smiles
+from _david.code.rl.scorers.conformers import (
+    CONFORGEConformerGenerator,
+    ETKDGConformerGenerator,
+    stereo_smiles,
+)
 from drugex.training.scorers.parallel import (
     ScoreTimeout,
     mol_timeout,
@@ -115,6 +120,8 @@ def _normalize_color_props_fixed(
     """
     if mol is None:
         return mol
+    # [AUDIT FLAG 2026-12-25] Unlicensed "oe_mills_dean" was removed from Config COLOR_FFS;
+    # the != "oe_mills_dean" guard below is unreachable for active runs (kept only for historical replay).
     if use_colors and (inject_color or color_ff != "default") and color_ff != "oe_mills_dean":
         if _COLOR_FACTORY is None:
             if mol.HasProp("PUBCHEM_PHARMACOPHORE_FEATURES"):
@@ -142,6 +149,71 @@ def _normalize_color_props_fixed(
     return _normalize_color_props(mol, use_colors, inject_color, color_ff)
 
 
+def _canonicalize_conformer_deterministic(mol: Chem.Mol, conf_id: int) -> None:
+    """Put one conformer into a unique right-handed inertial frame independent of input pose.
+
+    Upstream ``_canonicalize_conformer_inplace`` aligns principal axes with ``det = +1``,
+    leaving a 4-way proper eigenvector sign ambiguity ``(±1, ±1, ±1)`` that flips arbitrarily
+    under rigid-body rotations. Because ``rdShapeAlign.AlignShapes`` (``pubchem-align3d``)
+    perturbs orientations along world axes, rotating a reference conformer can flip its
+    eigenvector signs and drift ``ComboT`` (measured up to ``0.388`` on ``Imatinib``).
+
+    Resolving axis signs from intrinsic, pose-invariant heavy-atom odd moments across all
+    three principal axes ``(x, y, z)`` (unweighted 3rd moment ``sum(u^3)``, falling back to
+    atomic-number-weighted 1st/3rd moments ``sum(Z * u)`` / ``sum(Z * u^3)``) and enforcing
+    ``fx * fy * fz == +1`` preserves ``det = +1`` (3D chirality intact) while mapping every
+    rigid-body rotation/translation of an asymmetric, ``C_s``, or ``C_2v`` conformer to the
+    identical frame (``~1e-14 A``), making ``pair_scores`` strictly rigid-body invariant for
+    both query and reference. (Exact inertial eigenvalue degeneracy, e.g. ``D_6h`` / ``T_d``,
+    retains an inherent ``SO(2)`` rotational symmetry in the degenerate subspace.)
+    """
+    _canonicalize_conformer_inplace(mol, conf_id)
+    try:
+        conf = mol.GetConformer(conf_id)
+        pts = np.asarray(conf.GetPositions(), dtype=float)
+        if pts.shape[0] < 3:
+            return
+        heavy_idx = [atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() > 1]
+        use_idx = heavy_idx if heavy_idx else list(range(pts.shape[0]))
+        hpts = pts[use_idx]
+        z_weights = np.asarray(
+            [mol.GetAtomWithIdx(i).GetAtomicNum() for i in use_idx], dtype=float
+        )
+
+        def _axis_sign(col: np.ndarray) -> float | None:
+            for moment in (
+                float(np.sum(col**3)),
+                float(np.sum(z_weights * col)),
+                float(np.sum(z_weights * (col**3))),
+            ):
+                if abs(moment) > 1e-6:
+                    return -1.0 if moment < 0.0 else 1.0
+            return None
+
+        sx = _axis_sign(hpts[:, 0])
+        sy = _axis_sign(hpts[:, 1])
+        sz = _axis_sign(hpts[:, 2])
+        if sx is not None and sy is not None:
+            fx, fy, fz = sx, sy, sx * sy
+        elif sx is not None and sz is not None:
+            fx, fz, fy = sx, sz, sx * sz
+        elif sy is not None and sz is not None:
+            fy, fz, fx = sy, sz, sy * sz
+        elif sx is not None:
+            fx, fy, fz = sx, sx, 1.0
+        elif sy is not None:
+            fx, fy, fz = sy, sy, 1.0
+        elif sz is not None:
+            fx, fy, fz = 1.0, sz, sz
+        else:
+            fx, fy, fz = 1.0, 1.0, 1.0
+
+        if fx < 0.0 or fy < 0.0 or fz < 0.0:
+            rdMolTransforms.TransformConformer(conf, np.diag([fx, fy, fz, 1.0]))
+    except (RuntimeError, ValueError):  # pragma: no cover - degenerate conformer
+        pass
+
+
 def _prepare_query_mol_fixed(
     query_mol: Chem.Mol,
     use_colors: bool,
@@ -159,7 +231,7 @@ def _prepare_query_mol_fixed(
     for qc in query_work.GetConformers():
         qc_id = qc.GetId()
         probe_canon = Chem.Mol(query_work)
-        _canonicalize_conformer_inplace(probe_canon, qc_id)
+        _canonicalize_conformer_deterministic(probe_canon, qc_id)
         sov_q, sof_q = _self_overlaps(query_work, qc_id, opts) if use_tversky else (0.0, 0.0)
         flipped = [_flip_conformer(probe_canon, qc_id, signs) for signs in _AXIS_SIGN_FLIPS]
         prepared.append((qc_id, flipped, sov_q, sof_q))
@@ -175,7 +247,7 @@ def _prepare_ref_mol_no_norm(
     ref_work = Chem.Mol(ref_mol)
     _normalize_color_props_fixed(ref_work, use_colors, inject_color, color_ff)
     for rc in ref_work.GetConformers():
-        _canonicalize_conformer_inplace(ref_work, rc.GetId())
+        _canonicalize_conformer_deterministic(ref_work, rc.GetId())
     opts = _shape_input_options(use_colors) if _HAS_ALIGN_SHAPES_NO_NORM else rdShapeAlign.ShapeInputOptions()
     opts.useColors = use_colors
     return [
@@ -192,7 +264,7 @@ def prepare_reference(
     prepared = Chem.Mol(reference)
     _normalize_color_props_fixed(prepared, use_colors, False, color_ff)
     for conf in prepared.GetConformers():
-        _canonicalize_conformer_inplace(prepared, conf.GetId())
+        _canonicalize_conformer_deterministic(prepared, conf.GetId())
     return prepared
 
 
@@ -476,6 +548,24 @@ def _worker_embed_and_score(
     return mol_idx, iso_idx, True, groups, stereo, timed_out
 
 
+def _worker_conforge_and_score(
+    task: tuple[int, int, Chem.Mol, int, int],
+) -> tuple[int, int, bool, list[tuple[float, float, float, float]], str, bool, int, bool]:
+    """Generate CONFORGE Systematic Best conformers for one isomer and score them in memory.
+
+    Per-isomer CONFORGE ``timeout`` (protocol cap, matching ETKDGv3) drops partial conformers and
+    scores that isomer ``0.0`` without wiping valid sibling stereoisomers or blocking prior-cache
+    publication; only ROCS ``SIGALRM`` ``ScoreTimeout`` sets the molecule-level ``timed_out`` flag.
+    """
+    if _SEARCH is None:
+        raise RuntimeError("ROCS worker pool was not initialized")
+    mol_idx, iso_idx, confs, status, cf_timeout = _conforge_embed_one_isomer_mols(task)
+    if not confs:
+        return mol_idx, iso_idx, False, [], "", False, status, cf_timeout
+    groups, stereo, rocs_timeout = _SEARCH.best_with_stereo(confs, prepared_refs=_PREPARED_REFS)
+    return mol_idx, iso_idx, True, groups, stereo, rocs_timeout, status, cf_timeout
+
+
 def _group_conformers_by_mol(sdf_path: str) -> dict[int, list[Chem.Mol]]:
     by_mol: dict[int, list[Chem.Mol]] = defaultdict(list)
     if not os.path.exists(sdf_path):
@@ -554,6 +644,12 @@ class ComboROCSScorer(RDKitROCSScorer):
         self._last_chunk_timeouts: set[int] = set()
         self.cache_hits: int = 0
         self.cache_misses: int = 0
+        self.conforge_stats: dict[str, Any] = {
+            "isomers_total": 0,
+            "zero_conf_fails": 0,
+            "timeouts": 0,
+            "status_counts": {},
+        }
         self._search = PoseSearch(
             self.reference_mols,
             self.group_to_indices,
@@ -718,7 +814,65 @@ class ComboROCSScorer(RDKitROCSScorer):
             return scores, by_id_tan, by_id_tvr, by_id_stereo
 
         n_embeddable = len({task[0] for task in embed_tasks})
-        if active_pool is not None:
+        use_conforge = type(self.conformer_generator) is CONFORGEConformerGenerator
+        if use_conforge:
+            if active_pool is not None:
+                try:
+                    raw_cf = active_pool.map(_worker_conforge_and_score, embed_tasks, chunksize=1)
+                except (KeyboardInterrupt, SystemExit):
+                    self._abort_pool()
+                    raise
+                except Exception as error:
+                    self._abort_pool()
+                    logger.error(f"parallel ROCS failed ({error}); aborting")
+                    raise RuntimeError(f"parallel ROCS failed: {error}") from error
+            else:
+                raw_cf = []
+                for task in embed_tasks:
+                    mol_idx, iso_idx, confs, status, cf_timeout = _conforge_embed_one_isomer_mols(
+                        task
+                    )
+                    if not confs:
+                        raw_cf.append(
+                            (mol_idx, iso_idx, False, [], "", False, status, cf_timeout)
+                        )
+                        continue
+                    groups, stereo, rocs_timeout = self._search.best_with_stereo(
+                        confs, prepared_refs=self._prepared_refs
+                    )
+                    raw_cf.append(
+                        (mol_idx, iso_idx, True, groups, stereo, rocs_timeout, status, cf_timeout)
+                    )
+            chunk_zero = 0
+            chunk_to = 0
+            status_counts: dict[str, int] = self.conforge_stats["status_counts"]
+            results = []
+            for (
+                mol_idx,
+                iso_idx,
+                has_confs,
+                groups,
+                stereo,
+                timed_out,
+                status,
+                cf_timeout,
+            ) in raw_cf:
+                self.conforge_stats["isomers_total"] += 1
+                skey = str(status)
+                status_counts[skey] = status_counts.get(skey, 0) + 1
+                if not has_confs:
+                    chunk_zero += 1
+                    self.conforge_stats["zero_conf_fails"] += 1
+                if cf_timeout:
+                    chunk_to += 1
+                    self.conforge_stats["timeouts"] += 1
+                results.append((mol_idx, iso_idx, has_confs, groups, stereo, timed_out))
+            if chunk_zero or chunk_to:
+                logger.info(
+                    f"CONFORGE chunk telemetry: isomers={len(raw_cf)} "
+                    f"zero_conf={chunk_zero} timeouts={chunk_to}"
+                )
+        elif active_pool is not None:
             try:
                 results = active_pool.map(_worker_embed_and_score, embed_tasks, chunksize=1)
             except (KeyboardInterrupt, SystemExit):
@@ -774,7 +928,7 @@ class ComboROCSScorer(RDKitROCSScorer):
             sub_smiles = unique_smiles[offset : offset + FALLBACK_SDF_CHUNK]
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
                 if active_pool is not None and isinstance(
-                    self.conformer_generator, ETKDGConformerGenerator
+                    self.conformer_generator, (ETKDGConformerGenerator, CONFORGEConformerGenerator)
                 ):
                     try:
                         conf_file = self.conformer_generator.genConformers(
@@ -849,7 +1003,7 @@ class ComboROCSScorer(RDKitROCSScorer):
                 logger.error(f"parallel ROCS pool startup failed ({error}); aborting")
                 raise RuntimeError(f"parallel ROCS pool startup failed: {error}") from error
 
-        if type(self.conformer_generator) is ETKDGConformerGenerator:
+        if type(self.conformer_generator) in (ETKDGConformerGenerator, CONFORGEConformerGenerator):
             return self._score_chunk_fused(
                 unique_smiles, worker_count=worker_count, active_pool=active_pool
             )

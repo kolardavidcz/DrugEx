@@ -1,0 +1,3 @@
+{
+  "install": "bash _david/code/tools/remote_agent_setup.sh"
+}

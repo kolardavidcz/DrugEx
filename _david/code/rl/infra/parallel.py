@@ -16,7 +16,12 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolDescriptors
 from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
-from _david.code.rl.config import Config
+from _david.code.rl.config import (
+    CONFORGE_CAND_ENERGY_WINDOW,
+    CONFORGE_CAND_MIN_RMSD,
+    CONFORGE_SAMPLE_ANGLE_TOL_RANGES,
+    Config,
+)
 from drugex.training.scorers.conformer_generators import (
     _RDKIT_TAUTOMER_ENUMERATOR,
     _rdkit_protonate_smiles,
@@ -26,6 +31,8 @@ from drugex.training.scorers.parallel import capped_n_jobs, pool_context
 logger = logging.getLogger(__name__)
 
 _POOL_BROKEN = False
+_WORKER_CONFORGE_MODULES: tuple[Any, Any, Any] | None = None
+_WORKER_CONFORGE_CG: Any = None
 _T = TypeVar("_T")
 _R = TypeVar("_R")
 
@@ -281,6 +288,116 @@ def _prep_smiles_batch(
     return prepared
 
 
+def _get_worker_conforge() -> tuple[Any, Any, Any, Any]:
+    """Lazily build one persistent CDPKit ``CONFORGE`` Systematic Best generator per process.
+
+    Reusing a single ``ConfGen.ConformerGenerator`` per worker avoids reloading CDPKit's torsion
+    and fragment libraries on every molecule while keeping ``MMFF94S_RTOR_NO_ESTAT`` and
+    ``sampleAngleTolRanges = True`` (real C++ boolean property) locked across the epoch.
+    """
+    global _WORKER_CONFORGE_MODULES, _WORKER_CONFORGE_CG
+    if _WORKER_CONFORGE_CG is not None and _WORKER_CONFORGE_MODULES is not None:
+        cbase, cchem, confgen = _WORKER_CONFORGE_MODULES
+        return _WORKER_CONFORGE_CG, cbase, cchem, confgen
+    import CDPL.Base as CBase
+    import CDPL.Chem as CChem
+    import CDPL.ConfGen as ConfGen
+
+    cg = ConfGen.ConformerGenerator()
+    s = cg.settings
+    s.sampleAngleTolRanges = bool(CONFORGE_SAMPLE_ANGLE_TOL_RANGES)
+    s.minRMSD = float(CONFORGE_CAND_MIN_RMSD)
+    s.energyWindow = float(CONFORGE_CAND_ENERGY_WINDOW)
+    s.forceFieldTypeSystematic = ConfGen.ForceFieldType.MMFF94S_RTOR_NO_ESTAT
+    s.forceFieldTypeStochastic = ConfGen.ForceFieldType.MMFF94S_RTOR_NO_ESTAT
+    s.fragmentBuildSettings.forceFieldType = ConfGen.ForceFieldType.MMFF94S_RTOR_NO_ESTAT
+    s.strictForceFieldParam = False
+    s.fragmentBuildSettings.strictForceFieldParam = False
+    _WORKER_CONFORGE_MODULES = (CBase, CChem, ConfGen)
+    _WORKER_CONFORGE_CG = cg
+    return cg, CBase, CChem, ConfGen
+
+
+def _conforge_embed_one_isomer_mols(
+    task: tuple[int, int, Chem.Mol, int, int],
+) -> tuple[int, int, list[Chem.Mol], int, bool]:
+    """Generate ``CONFORGE`` Systematic Best conformers for one stereoisomer in memory.
+
+    Returns ``(mol_idx, iso_idx, confs, status_code, is_timeout)``. On zero-conformer failure
+    or timeout, returns an empty conformer list (never caching wall-clock-truncated partial
+    conformers and never falling back to ``ETKDGv3`` mid-epoch) so engine purity stays exact.
+    """
+    mol_idx, iso_idx, iso, max_conformers, timeout = task
+    name = f"mol_{mol_idx}+{iso_idx}"
+    try:
+        cg, cbase, cchem, confgen = _get_worker_conforge()
+        cg.settings.maxNumOutputConformers = max(1, int(max_conformers))
+        cg.settings.timeout = int(timeout) * 1000 if int(timeout) > 0 else 0
+
+        iso_smi = Chem.MolToSmiles(Chem.RemoveHs(iso), isomericSmiles=True)
+        cmol = cchem.BasicMolecule()
+        if not cchem.parseSMILES(iso_smi, cmol):
+            return mol_idx, iso_idx, [], -1, False
+        confgen.prepareForConformerGeneration(cmol)
+        status = int(cg.generate(cmol))
+        timeout_codes = {int(confgen.ReturnCode.TIMEOUT)}
+        if hasattr(confgen.ReturnCode, "FRAGMENT_CONF_GEN_TIMEOUT"):
+            timeout_codes.add(int(confgen.ReturnCode.FRAGMENT_CONF_GEN_TIMEOUT))
+        is_timeout = status in timeout_codes
+        n_gen = int(cg.getNumConformers())
+        if is_timeout or n_gen <= 0:
+            return mol_idx, iso_idx, [], status, is_timeout
+
+        cg.setConformers(cmol)
+        oss = cbase.StringIOStream()
+        writer = cchem.SDFMolecularGraphWriter(oss)
+        cchem.setMultiConfExportParameter(writer, True)
+        cchem.setCoordinatesDimensionParameter(writer, 3)
+        writer.write(cmol)
+        writer.close()
+
+        suppl = Chem.SDMolSupplier()
+        suppl.SetData(oss.getvalue(), removeHs=False, sanitize=True)
+        confs: list[Chem.Mol] = []
+        for mol in suppl:
+            if mol is None:
+                continue
+            mol.SetProp("_Name", name)
+            confs.append(mol)
+            if len(confs) >= int(max_conformers):
+                break
+        return mol_idx, iso_idx, confs, status, False
+    except Exception as exc:
+        logger.warning(f"CONFORGE failed for {name}: {exc}")
+        return mol_idx, iso_idx, [], -2, False
+
+
+def _conforge_embed_one_isomer(
+    task: tuple[int, int, Chem.Mol, int, int],
+) -> tuple[int, int, str]:
+    """Generate ``CONFORGE`` Systematic Best conformers for one stereoisomer as SDF text."""
+    mol_idx, iso_idx, confs, _, _ = _conforge_embed_one_isomer_mols(task)
+    if not confs:
+        return mol_idx, iso_idx, ""
+    buf = io.StringIO()
+    writer = Chem.SDWriter(buf)
+    try:
+        for mol in confs:
+            try:
+                writer.write(mol)
+            except Exception:
+                try:
+                    writer.SetKekulize(False)
+                    writer.write(mol)
+                except Exception:
+                    pass
+                finally:
+                    writer.SetKekulize(True)
+    finally:
+        writer.close()
+    return mol_idx, iso_idx, buf.getvalue()
+
+
 def _embed_one_isomer_mols(
     task: tuple[int, int, Chem.Mol, int, int],
 ) -> tuple[int, int, list[Chem.Mol]]:
@@ -289,6 +406,8 @@ def _embed_one_isomer_mols(
     etkdg = AllChem.ETKDGv3()
     etkdg.randomSeed = 0xC0FFEE
     etkdg.numThreads = 1
+    # McNutt 2023 Fig. 7 [A] [BENCHMARKED PARAMETER]: 0.5 A beats 1.0 A for C >= 10
+    # (Riniker 2015 1.0 A and Ebejer 2012 0.5 A were [USED] fixed settings, not ablations).
     etkdg.pruneRmsThresh = 0.5
     if timeout > 0:
         etkdg.timeout = timeout
@@ -318,6 +437,8 @@ def _embed_one_isomer(task: tuple[int, int, Chem.Mol, int, int]) -> tuple[int, i
     etkdg = AllChem.ETKDGv3()
     etkdg.randomSeed = 0xC0FFEE
     etkdg.numThreads = 1
+    # McNutt 2023 Fig. 7 [A] [BENCHMARKED PARAMETER]: 0.5 A beats 1.0 A for C >= 10
+    # (Riniker 2015 1.0 A and Ebejer 2012 0.5 A were [USED] fixed settings, not ablations).
     etkdg.pruneRmsThresh = 0.5
     if timeout > 0:
         etkdg.timeout = timeout
@@ -389,14 +510,19 @@ def serial_embed(
     out_dir: str | Path,
     native_kwargs: dict[str, Any],
 ) -> Path:
-    """Serial ETKDGv3 embedding sharing exact per-isomer prep & budget logic with ``parallel_embed``."""
+    """Serial embedding sharing exact per-isomer prep & budget logic with ``parallel_embed``."""
     timeout = int(native_kwargs.get("timeout", 20))
+    embed_fn = (
+        _conforge_embed_one_isomer
+        if native_kwargs.get("conformer_engine") == "CONFORGE"
+        else _embed_one_isomer
+    )
     items = _prep_smiles_batch((0, smiles_list, native_kwargs))
     combined = Path(out_dir) / "conformers.sdf"
     items.sort(key=lambda item: (item[1], item[2]))
     with combined.open("w", encoding="utf-8") as handle:
         for _, mol_idx, iso_idx, iso_h, iso_confs in items:
-            _, _, sdf_text = _embed_one_isomer((mol_idx, iso_idx, iso_h, iso_confs, timeout))
+            _, _, sdf_text = embed_fn((mol_idx, iso_idx, iso_h, iso_confs, timeout))
             if sdf_text:
                 handle.write(sdf_text)
     return combined
@@ -411,12 +537,17 @@ def parallel_embed(
     serial: Callable[[], str | Path],
     pool: Any = None,
 ) -> Path:
-    """Embed ETKDGv3 conformers in parallel per stereoisomer with LPT dynamic scheduling."""
+    """Embed conformers in parallel per stereoisomer with LPT dynamic scheduling."""
     count = resolve_workers(n_jobs)
     if pool is None and not pool_can_run(count, sum(1 for s in smiles_list if s), min_items=8):
         return Path(serial())
 
     use_double_precision_pickling()
+    embed_fn = (
+        _conforge_embed_one_isomer
+        if native_kwargs.get("conformer_engine") == "CONFORGE"
+        else _embed_one_isomer
+    )
 
     def _run_on(active_pool: Any) -> list[tuple[int, int, str]]:
         embed_tasks = build_embed_tasks(
@@ -424,7 +555,7 @@ def parallel_embed(
         )
         if not embed_tasks:
             return []
-        return active_pool.map(_embed_one_isomer, embed_tasks, chunksize=1)
+        return active_pool.map(embed_fn, embed_tasks, chunksize=1)
 
     try:
         if pool is not None:

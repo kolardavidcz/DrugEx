@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # DrugEx Run Health Report
 
 Generated: `2026-12-21 17:10:16` · Root: `/home/kolar/DrugEx/_david/output` · Total runs: **9**

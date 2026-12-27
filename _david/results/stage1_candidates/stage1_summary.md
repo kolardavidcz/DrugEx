@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
+> [!WARNING] CITATION & METHODOLOGY AUDIT FLAGS (`2026-12-25`) — STALE PRE-CLEANUP SNAPSHOT
+> Generated from retired `20261111` `MMFF94s` runs using purged `consec_rotb ≤ 3`, hard `¬BRENK` (`~10%` false rejects on real `NMNAT2` actives), unbenchmarked `silly_walks ≤ 10%` (`Thomas 2022 [C-]`), superseded `#Circles`, and unflagged Stage-2 `AiZynthFinder` (`0.45` sensitivity = `55%` false negatives per `Skoraczyński 2023 [B]`). Do not cite verbatim; see [`../studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md`](../studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md).
+
 # Stage-1 Clean Post-Processing & Stage-2 Handoff Summary
 
 ## Architecture (Clean Two-Stage Design)

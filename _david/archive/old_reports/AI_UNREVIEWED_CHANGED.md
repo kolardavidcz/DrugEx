@@ -1,4 +1,5 @@
-> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+> - **Status:** AI-unreviewed archived report
 > - **Written:** `2026-11-10 (updated 2026-12-05)`
 > - **Editorial review date:** `2026-12-18`
 > - **Why no longer relevant / replacement:** Describes the retired pre-ETKDGv3 MMFF94s/Rule-B architecture and removed `scorers/` layout; replaced by live `_david/code/AGENTS.md` and `_david/BASE_FACTS.md`.

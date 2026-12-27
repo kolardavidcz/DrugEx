@@ -22,14 +22,39 @@ from drugex.training.rewards import (
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 EGCG = "C1[C@H]([C@H](OC2=CC(=CC(=C21)O)O)C3=CC(=C(C(=C3)O)O)O)OC(=O)C4=CC(=C(C(=C4)O)O)O"
 
-#: Keep Dimorphite-DL protonation off: at pH 7.4 it deprotonates all 8 EGCG phenols (-8 anion).
+#: Keep Dimorphite-DL protonation off: at pH 7.4 it deprotonates all 8 EGCG phenols (-8 anion),
+#: breaking both default (ColorT 0.566) and fdef (ColorT 0.344, wiping out all 8 H-bond donors).
+#: [AUDIT NOTE 2026-12-26] Under live color_ff='fdef', RDKit BaseFeatures.fdef uses SMARTS-based
+#: BasicGroup/AcidicGroup rules so neutral aliphatic amines ALREADY perceive PosIonizable+Donor
+#: (ColorT = 0.946 vs protonated); only carboxylic acids (-COOH vs -COO-, ColorT = 0.278) and
+#: color_ff='default' (amine ColorT = 0.476) remain sensitive. Verify acid ionization post-hoc.
 PROTONATE = False
 #: Standardize tautomers via RDKit TautomerEnumerator (capped at 50 transforms in upstream DrugEx).
 CANONICALIZE_TAUTOMER = True
-#: Pure CSD torsion-angle ETKDGv3 conformers (no force-field minimization).
+#: Default conformer engine (selectable per run via ``Config.conformer_engine``).
 CONFORMER_ENGINE = "ETKDGv3"
-#: Reference bank selection: density-ranked Taylor-Butina clustering at PubChem3D RMSD_pred.
+#: Supported conformer engines: pure RDKit ``ETKDGv3`` or CDPKit ``CONFORGE`` Systematic Best.
+CONFORMER_ENGINES = ("ETKDGv3", "CONFORGE")
+#: Default ETKDGv3 reference-bank selection (backward-compatible default).
 REFERENCE_SELECTION = "butina_rmsd_pred"
+#: Supported reference-bank selectors (empty string auto-resolves by ``conformer_engine``).
+REFERENCE_SELECTIONS = (
+    "",
+    "butina_rmsd_pred",
+    "sp_mmff94s_rmsd_pred",
+    "conforge_best_rmsd_pred",
+)
+#: Locked CONFORGE Systematic Best protocol constants (Seidel 2023 [BENCHMARKED OUTCOME];
+#: Bolton 2011 / Kim 2013 [BENCHMARKED OUTCOME]; McNutt 2023 Fig. 7 [BENCHMARKED PARAMETER]).
+#: Note: ``MMFF94S_RTOR_XOOP_NO_ESTAT`` is intentionally excluded (forces pyramidal sulfonamide N
+#: strictly planar at k_oop=0.15 vs 0.00; not Seidel 2023's benchmarked default).
+CONFORGE_FORCE_FIELD = "MMFF94S_RTOR_NO_ESTAT"
+CONFORGE_SAMPLE_ANGLE_TOL_RANGES = True
+CONFORGE_REF_MIN_RMSD = 0.3
+CONFORGE_REF_ENERGY_WINDOW = 15.0
+CONFORGE_REF_MAX_OUT = 200
+CONFORGE_CAND_MIN_RMSD = 0.5
+CONFORGE_CAND_ENERGY_WINDOW = 15.0
 #: Reference embedding seed (disjoint from candidate seed 0xC0FFEE; safe under seed * attempts < 2**31).
 REFERENCE_EMBED_SEED = 1_000_003
 #: Published TanimotoCombo ceiling [0, 2]; RL rewards are scaled onto [0, 1].
@@ -44,12 +69,14 @@ SCHEMES: dict[str, type[Any]] = {
     "WS": WeightedSum,
 }
 #: Supported RDKit 3D colour force-field profiles.
-COLOR_FFS = ("default", "fdef", "oe_mills_dean")
+COLOR_FFS = ("default", "fdef")
 #: Supported Tanimoto distance aggregation modes when ``scheme`` is PRTD.
 PRTD_METRICS = ("min", "mean", "mutual")
 #: Supported 2D dissimilarity modes (empty string disables the 4th objective).
 DISSIM_FPS = ("", "murcko_ecfp4", "gen_murcko_ecfp4", "murcko_ecfp6", "gen_murcko_ecfp6", "rdkfp", "gen_murcko_mcs")
 #: Default ``(reward_one, reward_zero)`` hinge bounds per 2D mode (prior p90 + 0.30).
+#: [AUDIT FLAG 2026-12-25] TEMPORARY HEURISTIC calibrated from an unreviewed AI prior probe;
+#: never head-to-head benchmarked in RuSH (Rossen 2025 [A-]) or Hu et al. (2017 [B-]).
 DISSIM_DEFAULTS: dict[str, tuple[float, float]] = {
     "murcko_ecfp4": (0.35, 0.65),
     "gen_murcko_ecfp4": (0.55, 0.85),
@@ -119,7 +146,11 @@ class Config:
     prtd_distance_metric: str = ""  # "" (unused) | min | mean | mutual (used only when scheme is PRTD)
     epsilon: float = 0.1  # per-token probability of mutating from the frozen prior
     include_qed: bool = True  # include QED alongside ROCS and SA
-    color_ff: str = "fdef"  # default | fdef | oe_mills_dean
+    # [AUDIT NOTE 2026-12-26] Knowledge-base rationale: RDKit's built-in "default" 5-pattern fallback has NO
+    # hydrophobe class (drugex/training/scorers/rocs_rdkit.py:39-45), whereas BaseFeatures.fdef activates all 6
+    # types incl. Hydrophobe (essential for NMNAT2 R3 hydrophobe SAR) + SMARTS-ionizable BasicGroup/AcidicGroup.
+    # Caveat: earlier fdef > default RL stats predated ca712ab6's +H [D3,D4] fix; verify post-fix parity via 3-seed leaf.
+    color_ff: str = "fdef"  # default | fdef
     alignment_shape_weight: float = 0.5  # rdShapeAlign pose-optimizer weight [0, 1]
     rocs_shape_weight: float = 1.0  # shape weight in combo scoring (>= 0; normalized by w_s + w_c)
     rocs_color_weight: float = 1.0  # colour weight in combo scoring (>= 0; normalized by w_s + w_c)
@@ -149,18 +180,27 @@ class Config:
     n_prior: int = 10000  # prior molecules sampled to calibrate thresholds
     n_final: int = 10000  # molecules sampled from the final policy checkpoint
 
+    # [AUDIT NOTE 2026-12-26] [USED] pragmatic calibrations: Ertl 2009 never ablated [3, 5] as an RL hinge.
+    # qed_reward_one=0.80 keeps QED an active target up to the potent-drug median (0.804; 15.4% prior >= 0.80)
+    # while blocking 0.80->0.95 corner hacking (22.9% of uncapped RL stops >= 0.90); pass --set qed_reward_one=0.85
+    # (optional looser tradeoff, above potent p95=0.842) or 1.0 (uncapped legacy). Prior cache stores raw QED.
     sa_reward_zero: float = 5.0  # raw SA >= this maps to desirability 0.0
     sa_reward_one: float = 3.0  # raw SA <= this maps to desirability 1.0
-    qed_reward_one: float = 1.0  # opt-in flat-top QED ceiling (< 1.0 clips QED via ClippedScore(0, qed_reward_one))
+    qed_reward_one: float = 0.80  # flat-top QED ceiling via ClippedScore(0, qed_reward_one); optional 0.85 or 1.0
     fixed_thresholds: tuple[float, ...] = ()  # explicit thresholds overriding per-objective rules
-    threshold_percentile: float = 90.0  # prior percentile used to calibrate ROCS threshold
+    threshold_percentile: float = 90.0  # [USED] prior percentile used to calibrate ROCS threshold
     qed_threshold: float = 0.5  # [0, 1] raw QED Desired threshold
     threshold_from_reference: tuple[str, ...] = ("SA",)  # objectives calibrated to reference score
 
     monitor_sample_size: int = 1000  # pure-agent draws per epoch for Taylor-Butina diversity (0 = off)
 
-    # Conformer & reference-bank protocol (pure ETKDGv3 + Taylor-Butina on PubChem3D RMSD_pred)
+    # Conformer & reference-bank protocol (ETKDGv3 or CDPKit CONFORGE Systematic Best)
+    conformer_engine: str = CONFORMER_ENGINE  # ETKDGv3 | CONFORGE
+    reference_selection: str = ""  # "" (auto by engine) | butina_rmsd_pred | sp_mmff94s_rmsd_pred | conforge_best_rmsd_pred
     max_isomers: int = 4  # enumerated unassigned stereoisomers cap
+    # [AUDIT FLAG 2026-12-25] Papyrus05.5 emits 0% @/@@ tokens, so False gives 2-chiral-center candidates
+    # 4 x 20 = 80 confs vs 20 for achiral (4x max-pair extreme-value boost; Kim 2012 [B-] [BENCHMARKED OUTCOME]).
+    # Kept False for B0 prior-cache compatibility; audit stereocenter inflation post-hoc or test True as a 3-seed leaf.
     equalize_stereo_confs: bool = False  # True splits max_conformers evenly across enumerated isomers
     max_heavy_atoms: int = 45  # candidates above this are skipped (score 0)
     max_rotatable_bonds: int = 15  # candidates above this are skipped (score 0)
@@ -249,6 +289,26 @@ class Config:
         if self.monitor_sample_size < 0:
             raise ValueError("monitor_sample_size must be non-negative")
 
+        if self.conformer_engine not in CONFORMER_ENGINES:
+            raise ValueError(
+                f"unknown conformer_engine {self.conformer_engine!r}; "
+                f"expected one of {CONFORMER_ENGINES}"
+            )
+        if self.reference_selection not in REFERENCE_SELECTIONS:
+            raise ValueError(
+                f"unknown reference_selection {self.reference_selection!r}; "
+                f"expected one of {REFERENCE_SELECTIONS}"
+            )
+        resolved_sel = self.resolved_reference_selection()
+        if self.conformer_engine == "CONFORGE" and resolved_sel != "conforge_best_rmsd_pred":
+            raise ValueError(
+                f"conformer_engine='CONFORGE' requires reference_selection='' or "
+                f"'conforge_best_rmsd_pred', got {self.reference_selection!r}"
+            )
+        if self.conformer_engine == "ETKDGv3" and resolved_sel == "conforge_best_rmsd_pred":
+            raise ValueError(
+                "reference_selection='conforge_best_rmsd_pred' requires conformer_engine='CONFORGE'"
+            )
         if min(self.reference_attempts, self.reference_conformers, self.max_conformers, self.max_isomers) < 1:
             raise ValueError(
                 "reference_attempts, reference_conformers, max_conformers, and max_isomers must be positive"
@@ -288,6 +348,14 @@ class Config:
                     f"dissim bounds must satisfy 0 <= reward_one < reward_zero <= 1, "
                     f"got {(r_one, r_zero)!r}"
                 )
+
+    def resolved_reference_selection(self) -> str:
+        """Resolved reference-bank selection strategy for ``self.conformer_engine``."""
+        if self.reference_selection:
+            return self.reference_selection
+        if self.conformer_engine == "CONFORGE":
+            return "conforge_best_rmsd_pred"
+        return REFERENCE_SELECTION
 
     def resolved_prtd_metric(self) -> str:
         """Distance aggregation metric for PRTD (defaults to ``'min'`` when PRTD is active)."""
@@ -367,9 +435,11 @@ class Config:
     def from_dict(cls, recorded: Mapping[str, Any]) -> Config:
         """Restore a :class:`Config` from ``config.json``, normalizing legacy sentinels."""
         cleaned = dict(recorded)
-        # Map legacy numeric sentinels from pre-refactor config.json files onto None.
+        # Map legacy numeric/string sentinels from pre-refactor config.json files onto defaults.
         if cleaned.get("reference_rmsd") == 0.0:
             cleaned["reference_rmsd"] = None
+        if cleaned.get("reference_selection") == "greedy_rmsd":
+            cleaned["reference_selection"] = ""
         for key in ("dissim_reward_one", "dissim_reward_zero"):
             if isinstance(cleaned.get(key), (int, float)) and float(cleaned[key]) < 0.0:
                 cleaned[key] = None

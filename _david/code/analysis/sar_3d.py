@@ -44,12 +44,13 @@ from rdkit.Chem import (
     rdMolTransforms,
     rdShapeAlign,
 )
+from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
 
 from _david.code.rl.config import PROJECT_ROOT, Config
-from _david.code.rl.scorers.conformers import build_reference
+from _david.code.rl.scorers.conformers import build_reference, stereo_smiles
 from _david.code.rl.scorers.rocs import (
     _AXIS_SIGN_FLIPS,
-    _canonicalize_conformer_inplace,
+    _canonicalize_conformer_deterministic,
     _flip_conformer,
     _normalize_color_props_fixed,
     pair_scores,
@@ -98,30 +99,69 @@ def embed_etkdg(
     n_confs: int = 15,
     seed: int | None = None,
     prune_rms: float = 0.5,
+    enumerate_stereo: bool = True,
+    max_isomers: int = 4,
 ) -> Chem.Mol | None:
-    """Embed up to ``n_confs`` deterministic pure-``ETKDGv3`` conformers (heavy atoms only)."""
+    """Embed up to ``~n_confs`` deterministic pure-``ETKDGv3`` conformers (heavy atoms only).
+
+    When ``enumerate_stereo=True`` and ``n_confs > 1`` on an input with unassigned chiral centers
+    (e.g., ``Papyrus05.5`` RNN outputs lacking ``@``/``@@`` tokens), enumerates up to ``max_isomers``
+    stereoisomers and equalizes the conformer budget across isomers (``ceil(n_confs / n_isomers)``
+    each) so every stereoisomer is sampled fairly without ``4x`` extreme-value inflation (Kim 2012).
+    Heavy-atom conformers are merged into one ``Chem.Mol`` with cleared chiral tags so downstream
+    ``stereo_smiles(aligned_pose)`` recovers the exact winning ``(R)/(S)`` stereoisomer from 3D.
+    """
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return None
     use_seed = smiles_seed(smiles) if seed is None else int(seed)
-    mol_h = Chem.AddHs(mol)
-    params = AllChem.ETKDGv3()
-    params.randomSeed = use_seed
-    params.numThreads = 1
-    params.pruneRmsThresh = prune_rms
-    cids = list(AllChem.EmbedMultipleConfs(mol_h, numConfs=n_confs, params=params))
-    if not cids:
-        params.useRandomCoords = True
-        cids = list(AllChem.EmbedMultipleConfs(mol_h, numConfs=max(3, n_confs // 2), params=params))
-    if not cids:
-        return None
-    return Chem.RemoveHs(mol_h)
+
+    def _embed_single_isomer(iso_mol: Chem.Mol, count: int, iso_seed: int) -> Chem.Mol | None:
+        mol_h = Chem.AddHs(iso_mol)
+        params = AllChem.ETKDGv3()
+        params.randomSeed = int(iso_seed) & 0x7FFFFFFF
+        params.numThreads = 1
+        params.pruneRmsThresh = prune_rms
+        cids = list(AllChem.EmbedMultipleConfs(mol_h, numConfs=count, params=params))
+        if not cids:
+            params.useRandomCoords = True
+            cids = list(AllChem.EmbedMultipleConfs(mol_h, numConfs=max(1, count // 2), params=params))
+        if not cids:
+            return None
+        return Chem.RemoveHs(mol_h)
+
+    has_unassigned = any(
+        ch == "?" for _, ch in Chem.FindMolChiralCenters(mol, includeUnassigned=True)
+    )
+    if enumerate_stereo and n_confs > 1 and has_unassigned:
+        iso_opts = StereoEnumerationOptions(
+            tryEmbedding=False,
+            unique=True,
+            onlyUnassigned=True,
+            maxIsomers=max(1, int(max_isomers)),
+        )
+        isomers = list(EnumerateStereoisomers(mol, options=iso_opts))
+        if len(isomers) > 1:
+            per_iso = max(1, math.ceil(n_confs / len(isomers)))
+            combined = Chem.Mol(mol)
+            for atom in combined.GetAtoms():
+                atom.SetChiralTag(Chem.ChiralType.CHI_UNSPECIFIED)
+            for idx, iso in enumerate(isomers):
+                embedded = _embed_single_isomer(iso, per_iso, use_seed + idx * 1009)
+                if embedded is None:
+                    continue
+                for conf in embedded.GetConformers():
+                    combined.AddConformer(Chem.Conformer(conf), assignId=True)
+            if combined.GetNumConformers() > 0:
+                return combined
+
+    return _embed_single_isomer(mol, n_confs, use_seed)
 
 
 def _prepare_shape_input(mol: Chem.Mol, conf_id: int = 0) -> Any:
     """Canonicalize inertial frame, annotate ``fdef`` color features, and build ``ShapeInput``."""
     copy = Chem.Mol(mol)
-    _canonicalize_conformer_inplace(copy, conf_id)
+    _canonicalize_conformer_deterministic(copy, conf_id)
     _normalize_color_props_fixed(copy, True, False, "fdef")
     opts = rdShapeAlign.ShapeInputOptions()
     opts.useColors = True
@@ -162,7 +202,7 @@ def align_best_conformer(
         canon_mol = Chem.Mol(base, True)  # quickCopy=True strips conformers & props
         canon_mol.AddConformer(Chem.Conformer(base.GetConformer(cid)), assignId=True)
         _normalize_color_props_fixed(canon_mol, True, False, "fdef")
-        _canonicalize_conformer_inplace(canon_mol, 0)
+        _canonicalize_conformer_deterministic(canon_mol, 0)
 
         for signs in _AXIS_SIGN_FLIPS:
             probe = _flip_conformer(canon_mol, 0, signs) if signs != (1, 1, 1) else Chem.Mol(canon_mol)
@@ -250,7 +290,7 @@ def build_or_load_templates(
 
     anchor = Chem.Mol(anchor_multi, True)  # quickCopy=True -> exactly 1 conformer at confId=0
     anchor.AddConformer(Chem.Conformer(anchor_multi.GetConformer(0)), assignId=True)
-    _canonicalize_conformer_inplace(anchor, 0)
+    _canonicalize_conformer_deterministic(anchor, 0)
     anchor.SetProp("_Name", anchor_id)
     anchor.SetProp("scaffold_family", records[anchor_id]["scaffold_family"])
     anchor_shape = _prepare_shape_input(anchor, conf_id=0)
@@ -569,7 +609,9 @@ class NMNAT2FieldMap:
 
 
 # ---------------------------------------------------------------------------
-# Quantitative 3D Electrostatic Potential + Shape Similarity (Bolcato et al. 2022)
+# Quantitative 3D Electrostatic Potential + Shape Similarity (Bolcato et al. 2022 [B-])
+# [AUDIT FLAG 2026-12-25] Bolcato 2022 only benchmarked dummy-anchored crystal fragments (CDK2/BACE1),
+# NOT multi-ligand 3D-SAR; global gas-phase ESP vs 8-OH EGCG penalizes valid truncated 6,7-diF NMNAT2 hops.
 # ---------------------------------------------------------------------------
 
 
@@ -660,7 +702,7 @@ class NMNAT2Scorer3D:
             for conf in self.egcg_bank.GetConformers():
                 single = Chem.Mol(self.egcg_bank, True)
                 single.AddConformer(Chem.Conformer(conf), assignId=True)
-                _canonicalize_conformer_inplace(single, 0)
+                _canonicalize_conformer_deterministic(single, 0)
                 singles.append((single, _prepare_shape_input(single, conf_id=0)))
             self._egcg_singles = singles
         if self._template_shapes is None:
@@ -683,6 +725,7 @@ class NMNAT2Scorer3D:
         if query is None:
             empty_out: dict[str, Any] = {
                 "embed_ok": False,
+                "best_egcg_stereo_smiles": "",
                 "egcg_combo": 0.0,
                 "egcg_shape": 0.0,
                 "egcg_color": 0.0,
@@ -750,6 +793,7 @@ class NMNAT2Scorer3D:
 
         out: dict[str, Any] = {
             "embed_ok": True,
+            "best_egcg_stereo_smiles": "",
             "egcg_combo": round(egcg_combo, 4),
             "egcg_shape": round(float(e_st), 4),
             "egcg_color": round(float(e_ct), 4),
@@ -773,6 +817,7 @@ class NMNAT2Scorer3D:
                 except ValueError:
                     continue
             if best_egcg_pair is not None:
+                out["best_egcg_stereo_smiles"] = stereo_smiles(best_egcg_pair[0])
                 egcg_esp, _ = esp_shape_similarity(best_egcg_pair[0], best_egcg_pair[1])
             else:
                 egcg_esp = math.nan
@@ -794,6 +839,14 @@ class NMNAT2Scorer3D:
         if include_aligned_pose:
             aligned_pose, _, _, _ = align_best_conformer(query, self.anchor_shape, opt_param=0.5)
             out["aligned_pose"] = aligned_pose
+            if not out["best_egcg_stereo_smiles"]:
+                out["best_egcg_stereo_smiles"] = stereo_smiles(aligned_pose)
+        if not out["best_egcg_stereo_smiles"]:
+            q_mol = Chem.MolFromSmiles(smiles)
+            if q_mol is not None and not any(
+                ch == "?" for _, ch in Chem.FindMolChiralCenters(q_mol, includeUnassigned=True)
+            ):
+                out["best_egcg_stereo_smiles"] = Chem.MolToSmiles(q_mol, isomericSmiles=True)
         return out
 
 

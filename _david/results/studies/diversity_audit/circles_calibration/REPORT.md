@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `#Circles` & `#Scaffold-Circles` Hyperparameter Calibration Audit
 
 ## 1. External Ground-Truth Calibration (Part 1)

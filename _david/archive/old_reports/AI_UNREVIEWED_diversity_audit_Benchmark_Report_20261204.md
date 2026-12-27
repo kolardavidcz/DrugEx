@@ -1,4 +1,5 @@
-> [!CAUTION] AI-UNREVIEWED ARCHIVED REPORT
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+> - **Status:** AI-unreviewed archived report
 > - **Written:** `2026-12-04`
 > - **Editorial review date:** `2026-12-18`
 > - **Why no longer relevant / replacement:** Pre-`NMNAT2` snapshot with stale Class B counts and retired `DNMT1` framing; replaced by `_david/results/studies/diversity_audit/tables/` and `_david/results/studies/filter_audit/Filter_Proof_Report.md`.

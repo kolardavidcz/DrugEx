@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 import torch
 from rdkit import Chem
-from rdkit.Chem import AllChem
+from rdkit.Chem import AllChem, rdMolTransforms
 
 from _david.code.rl import objectives
 from _david.code.rl import run as runner
@@ -32,7 +32,7 @@ from _david.code.rl.config import (
     TanimotoCombo,
     TverskyCombo,
 )
-from _david.code.rl.infra import butina, parallel, prior_cache, provenance
+from _david.code.rl.infra import butina, parallel, prior_cache, provenance, query_profiles
 from _david.code.rl.infra.provenance import STOP_ARM
 from _david.code.rl.scorers import conformers, dissimilarity, rocs
 from drugex.training.environment import DrugExEnvironment
@@ -261,6 +261,61 @@ class Conformers(unittest.TestCase):
                 np.array(poses), np.array(par_coords[name]), atol=0, err_msg=name
             )
 
+    def test_align_conformers_preserves_geometry_stereo_and_exports_multichain_pdb(self):
+        # Embed 3 distinct EGCG poses, scramble poses #2..3 with large proper rigid transforms,
+        # and verify global + core alignment preserve internal geometry/stereo while reducing RMSD.
+        mol = Chem.AddHs(Chem.MolFromSmiles(EGCG))
+        params = AllChem.ETKDGv3()
+        params.randomSeed = 17
+        params.numThreads = 1
+        params.pruneRmsThresh = -1.0
+        cids = list(AllChem.EmbedMultipleConfs(mol, numConfs=6, params=params))
+        raw: list[Chem.Mol] = []
+        for cid in cids[:3]:
+            single = Chem.Mol(mol, True)
+            single.AddConformer(mol.GetConformer(int(cid)), assignId=True)
+            raw.append(single)
+        rng = np.random.default_rng(7)
+        for m in raw[1:]:
+            q_mat, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+            if np.linalg.det(q_mat) < 0:
+                q_mat[:, 0] *= -1
+            tf = np.eye(4)
+            tf[:3, :3] = q_mat
+            tf[:3, 3] = rng.uniform(8.0, 20.0, size=3)
+            rdMolTransforms.TransformConformer(m.GetConformer(), tf)
+
+        expected_stereo = conformers.stereo_smiles(raw[0])
+        for mode in ("global", "core"):
+            aligned, info = conformers.align_conformers(raw, mode=mode)
+            self.assertEqual(len(aligned), len(raw))
+            self.assertEqual(info["mode"], mode)
+            # Anchor conformer #1 stays bit-identical (preserves K-nesting invariant)
+            np.testing.assert_allclose(
+                aligned[0].GetConformer().GetPositions(),
+                raw[0].GetConformer().GetPositions(),
+                atol=0,
+            )
+            # Zero internal distortion & exact stereochemistry preservation
+            self.assertLess(info["max_internal_dist_err"], 1e-11)
+            self.assertEqual({conformers.stereo_smiles(m) for m in aligned}, {expected_stereo})
+            # Raw scrambled RMSD (> 10 A) strictly collapses after superposition
+            for raw_r, ali_r in zip(info["raw_unaligned_rmsd"], info["aligned_sym_rmsd"], strict=True):
+                self.assertGreater(raw_r, 5.0)
+                self.assertLess(ali_r, raw_r)
+            if mode == "core":
+                self.assertEqual(info["core_atom_count"], 10)
+                self.assertTrue(all(r < 0.6 for r in info["aligned_core_rmsd"]))
+
+        with tempfile.TemporaryDirectory() as directory:
+            pdb_path = conformers.export_aligned_ensemble_pdb(
+                aligned, Path(directory) / "egcg_aligned.pdb", include_hs=False
+            )
+            parsed = Chem.MolFromPDBFile(str(pdb_path), removeHs=False, sanitize=False)
+            self.assertIsNotNone(parsed)
+            chains = sorted({a.GetPDBResidueInfo().GetChainId() for a in parsed.GetAtoms()})
+            self.assertEqual(chains, ["A", "B", "C"])
+
 
 class Rocs(unittest.TestCase):
     def _bank(self, directory):
@@ -441,6 +496,42 @@ class Rocs(unittest.TestCase):
         np.testing.assert_allclose(par_b, ser_b, atol=0)
         self.assertEqual(par_comp_a, ser_comp_a)
         self.assertEqual(par_comp_b, ser_comp_b)
+
+    def test_rigid_body_rotation_and_translation_invariance_for_query_and_reference(self):
+        # Verify deterministic principal-axis sign disambiguation keeps ROCS strictly invariant
+        # under arbitrary proper SO(3) rotations + translations of BOTH query and reference.
+        smiles_pair = (
+            "Cc1ccc(NC(=O)c2ccc(CN3CCN(C)CC3)cc2)cc1Nc1nccc(-c2cccnc2)n1",  # Imatinib (flexible)
+            EGCG,
+        )
+        mols = []
+        for idx, smi in enumerate(smiles_pair):
+            m = Chem.AddHs(Chem.MolFromSmiles(smi))
+            params = AllChem.ETKDGv3()
+            params.randomSeed = 101 + idx
+            params.numThreads = 1
+            AllChem.EmbedMolecule(m, params)
+            mols.append(m)
+
+        rng = np.random.default_rng(42)
+        for q_mol, r_mol in ((mols[0], mols[0]), (mols[0], mols[1]), (mols[1], mols[0])):
+            base = rocs.pair_scores(q_mol, r_mol, opt_param=0.5, color_ff="fdef")
+            for _ in range(4):
+                def _rand_tf() -> np.ndarray:
+                    q_mat, _ = np.linalg.qr(rng.normal(size=(3, 3)))
+                    if np.linalg.det(q_mat) < 0:
+                        q_mat[:, 0] *= -1
+                    tf = np.eye(4)
+                    tf[:3, :3] = q_mat
+                    tf[:3, 3] = rng.uniform(-30.0, 30.0, size=3)
+                    return tf
+
+                q_rot = Chem.Mol(q_mol)
+                r_rot = Chem.Mol(r_mol)
+                rdMolTransforms.TransformConformer(q_rot.GetConformer(), _rand_tf())
+                rdMolTransforms.TransformConformer(r_rot.GetConformer(), _rand_tf())
+                got = rocs.pair_scores(q_rot, r_rot, opt_param=0.5, color_ff="fdef")
+                np.testing.assert_allclose(got, base, atol=1e-6)
 
     def test_decoupled_tversky_and_weights_bound_to_unit_interval_and_match_serial(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -780,7 +871,7 @@ class PriorCacheTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             objectives.reward_scheme("PRTD", prtd_distance_metric="bogus")
-        self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 4)
+        self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 5)
         base_key = prior_cache.prior_cache_key(base)
         self.assertIsNotNone(base_key)
         self.assertTrue(str(base_key).startswith("etkdg_"))
@@ -808,6 +899,7 @@ class PriorCacheTests(unittest.TestCase):
         self.assertEqual(cfg.n_final, 10000)
         self.assertEqual(cfg.threshold_percentile, 90.0)
         self.assertEqual(cfg.qed_threshold, 0.5)
+        self.assertAlmostEqual(cfg.qed_reward_one, 0.80, places=12)
         self.assertEqual(cfg.threshold_from_reference, ("SA",))
         with tempfile.TemporaryDirectory() as directory:
             ref_path = Path(directory) / "ref.sdf"
@@ -830,7 +922,7 @@ class PriorCacheTests(unittest.TestCase):
             cuts = objectives.thresholds_from_scores(cfg, scorers, scores, keys)
             self.assertAlmostEqual(cuts[0], float(np.percentile(rocs_vals, 90.0)), places=12)
             self.assertAlmostEqual(cuts[1], 0.6301024548027128, places=4)
-            self.assertAlmostEqual(cuts[2], 0.5, places=12)
+            self.assertAlmostEqual(cuts[2], 0.5 / cfg.qed_reward_one, places=12)
 
     def test_roundtrip_projection_masks_invalid_sa_and_matches_live_scores(self):
         smiles = ["CCO", "c1ccccc1O", "not_a_smiles", "", "CCO.Cl"]
@@ -1444,6 +1536,7 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                 smiles,
                 diag,
                 stereo_diagnostics=s_diag,
+                qed_modified=cfg.qed_reward_one < 1.0,
             )
             written = pd.read_csv(arm_path, sep="\t")
             rocs_key = objectives.scorer_key(scorers[0])
@@ -1455,9 +1548,12 @@ class Phase2DissimilarityAndCache(unittest.TestCase):
                 written.loc[valid, rocs_key].to_numpy(dtype=float) * ROCS_PUBLISHED_MAX,
                 atol=1e-6,
             )
+            expected_qed_mod = np.clip(
+                written.loc[valid, "QED_raw"].to_numpy(dtype=float) / cfg.qed_reward_one, 0.0, 1.0
+            )
             np.testing.assert_allclose(
-                written.loc[valid, "QED_raw"].to_numpy(dtype=float),
                 written.loc[valid, "QED"].to_numpy(dtype=float),
+                expected_qed_mod,
                 atol=1e-6,
             )
             self.assertTrue((written.loc[valid, "SA_raw"] >= 1.0).all())
@@ -1759,6 +1855,301 @@ class TestPreFreezeAuditInvariants(unittest.TestCase):
                 runner._train_policy(cfg_cr, run_dir, agent, agent, env, crover=crover)
             self.assertIs(exp_cls.call_args.kwargs["crover"], crover)
             self.assertEqual(explorer_mock.fit.call_args.kwargs["reload_interval"], 25)
+
+    def test_query_profile_integrity_precedence_and_selection_invariants(self):
+        """High-signal invariants: SHA-256 guard, --set > --profile precedence, and K/C selection."""
+        _, canon_egcg, _ = query_profiles.canonicalize_query_smiles(EGCG)
+        good_hash = query_profiles.smiles_sha256(canon_egcg)
+
+        # 1. Corrupted SMILES hash fails fast
+        with self.assertRaises(ValueError):
+            query_profiles.QueryProfileRecord(
+                slug="egcg", name="EGCG", smiles=canon_egcg, smiles_sha256="0" * 64
+            )
+
+        rec_approved = query_profiles.QueryProfileRecord(
+            slug="egcg",
+            name="EGCG",
+            smiles=canon_egcg,
+            smiles_sha256=good_hash,
+            status="approved",
+            reference_conformers=4,
+            max_conformers=20,
+            max_isomers=4,
+            equalize_stereo_confs=False,
+        )
+        # 2. --set overrides always take precedence over --profile
+        cfg_prof = query_profiles.apply_profile_to_config(
+            rec_approved, ("max_conformers=10", "reference_conformers=3")
+        )
+        self.assertEqual(cfg_prof.reference_smiles, canon_egcg)
+        self.assertEqual(cfg_prof.reference_conformers, 3)
+        self.assertEqual(cfg_prof.max_conformers, 10)
+
+        # 3. preserve_approved keeps human-approved (K, C) when auto_calibrated refreshes evidence
+        with tempfile.TemporaryDirectory() as tmp:
+            reg_path = Path(tmp) / "registry.json"
+            query_profiles.save_profile(rec_approved, registry_path=reg_path, preserve_approved=False)
+            rec_auto = query_profiles.QueryProfileRecord(
+                slug="egcg",
+                name="EGCG",
+                smiles=canon_egcg,
+                smiles_sha256=good_hash,
+                status="auto_calibrated",
+                reference_conformers=4,
+                max_conformers=15,
+                evidence={"signal_to_decoy_margin": 1.049},
+            )
+            query_profiles.save_profile(rec_auto, registry_path=reg_path, preserve_approved=True)
+            reloaded = query_profiles.load_profile("egcg", registry_path=reg_path)
+            self.assertEqual(reloaded.status, "approved")
+            self.assertEqual(reloaded.max_conformers, 20)
+            self.assertEqual(reloaded.evidence["auto_recommended_c"], 15)
+
+            # Slug collision with a DIFFERENT molecule must refuse to clobber approved profile
+            _, other_smi, _ = query_profiles.canonicalize_query_smiles("CCO")
+            rec_collide = query_profiles.QueryProfileRecord(
+                slug="egcg",
+                name="Collision",
+                smiles=other_smi,
+                smiles_sha256=query_profiles.smiles_sha256(other_smi),
+                status="auto_calibrated",
+            )
+            with self.assertRaises(ValueError):
+                query_profiles.save_profile(rec_collide, registry_path=reg_path, preserve_approved=True)
+
+        # 4. Pure K & C selection math across rigid (K=1,C=5), EGCG (K=4,C=15), flexible (K=6,C=20)
+        k_rigid, _ = query_profiles.select_reference_k(
+            [{"K_requested": 1, "K_effective": 1, "pool_coverage_pct": 99.2, "holdout_p10_combo": 1.71, "holdout_p90_rmsd": 0.51}],
+            rmsd_pred=0.6,
+        )
+        k_egcg, _ = query_profiles.select_reference_k(
+            [
+                {"K_requested": 1, "K_effective": 1, "pool_coverage_pct": 30.8, "holdout_p10_combo": 0.683, "holdout_p90_rmsd": 2.00},
+                {"K_requested": 3, "K_effective": 3, "pool_coverage_pct": 75.2, "holdout_p10_combo": 0.870, "holdout_p90_rmsd": 1.26},
+                {"K_requested": 4, "K_effective": 4, "pool_coverage_pct": 86.0, "holdout_p10_combo": 1.331, "holdout_p90_rmsd": 0.63},
+                {"K_requested": 6, "K_effective": 6, "pool_coverage_pct": 96.0, "holdout_p10_combo": 1.436, "holdout_p90_rmsd": 0.56},
+            ],
+            rmsd_pred=0.6,
+        )
+        k_flex, _ = query_profiles.select_reference_k(
+            [
+                {"K_requested": 1, "K_effective": 1, "pool_coverage_pct": 20.8, "holdout_p10_combo": 0.745, "holdout_p90_rmsd": 2.60},
+                {"K_requested": 4, "K_effective": 4, "pool_coverage_pct": 50.4, "holdout_p10_combo": 0.876, "holdout_p90_rmsd": 2.04},
+                {"K_requested": 6, "K_effective": 6, "pool_coverage_pct": 60.4, "holdout_p10_combo": 0.930, "holdout_p90_rmsd": 2.04},
+                {"K_requested": 8, "K_effective": 8, "pool_coverage_pct": 66.4, "holdout_p10_combo": 0.951, "holdout_p90_rmsd": 1.74},
+            ],
+            rmsd_pred=1.0,
+        )
+        self.assertEqual((k_rigid, k_egcg, k_flex), (1, 4, 6))
+
+        c_rigid, _ = query_profiles.select_candidate_c(
+            [{"C": 1, "signal_to_decoy_margin": 0.68}, {"C": 5, "signal_to_decoy_margin": 0.715}, {"C": 20, "signal_to_decoy_margin": 0.715}]
+        )
+        c_flex, _ = query_profiles.select_candidate_c(
+            [{"C": 5, "signal_to_decoy_margin": 1.03}, {"C": 15, "signal_to_decoy_margin": 1.03}, {"C": 20, "signal_to_decoy_margin": 1.078}, {"C": 30, "signal_to_decoy_margin": 1.064}]
+        )
+        self.assertEqual((c_rigid, c_flex), (5, 20))
+
+    def test_build_reference_unassigned_stereo_and_cs_canonicalization(self):
+        # 1. Unassigned-stereo query (THQX4c) must succeed via stereo enumeration without crashing
+        thqx_smi = "Cc1ccc(C2CNc3cc(F)ccc3N2)cc1"
+        cfg = replace(
+            Config(),
+            reference_smiles=thqx_smi,
+            reference_conformers=2,
+            reference_attempts=12,
+            max_isomers=2,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bank = conformers.build_reference(cfg, Path(tmp) / "ref.sdf")
+            self.assertGreaterEqual(len(bank), 1)
+            for m in bank:
+                st = conformers.stereo_smiles(m)
+                self.assertIn("@", st)
+
+        # 2. C_s mirror-plane conformer (x=0 mirror plane, nonzero y & z odd moments) must be
+        # strictly SO(3)-invariant under _canonicalize_conformer_deterministic
+        mol = Chem.MolFromSmiles("CC(=O)C")
+        conf = Chem.Conformer(mol.GetNumAtoms())
+        coords = [(0.0, 1.25, -0.4), (0.0, 0.0, 0.2), (0.0, 0.0, 1.42), (0.0, -1.25, -0.4)]
+        # Break y symmetry slightly while keeping exact x=0 mirror plane
+        coords[0] = (0.0, 1.35, -0.35)
+        for idx, (x, y, z) in enumerate(coords):
+            conf.SetAtomPosition(idx, (x, y, z))
+        mol.AddConformer(conf, assignId=True)
+
+        base = Chem.Mol(mol)
+        rocs._canonicalize_conformer_deterministic(base, 0)
+        base_pos = np.asarray(base.GetConformer(0).GetPositions(), dtype=float)
+
+        rng = np.random.default_rng(12345)
+        for _ in range(12):
+            a = rng.normal(size=(3, 3))
+            q, r = np.linalg.qr(a)
+            q *= np.sign(np.diag(r))
+            if np.linalg.det(q) < 0:
+                q[:, 0] *= -1.0
+            rot_m = Chem.Mol(mol)
+            xform = np.eye(4, dtype=float)
+            xform[:3, :3] = q
+            Chem.rdMolTransforms.TransformConformer(rot_m.GetConformer(0), xform)
+            rocs._canonicalize_conformer_deterministic(rot_m, 0)
+            got_pos = np.asarray(rot_m.GetConformer(0).GetPositions(), dtype=float)
+            self.assertLess(float(np.max(np.abs(got_pos - base_pos))), 1e-6)
+
+
+class TestConforgeAndEtkdgSpInvariants(unittest.TestCase):
+    """High-signal parity, determinism, stereo, and cache-isolation tests for CONFORGE & ETKDG_SP."""
+
+    def test_conforge_reference_determinism_stereo_rmsd_and_rigid_cap(self):
+        cfg_egcg = replace(
+            Config(),
+            conformer_engine="CONFORGE",
+            reference_conformers=4,
+            max_conformers=10,
+        )
+        self.assertEqual(cfg_egcg.resolved_reference_selection(), "conforge_best_rmsd_pred")
+        cutoff = conformers.resolve_reference_rmsd(Chem.MolFromSmiles(cfg_egcg.reference_smiles), None)
+        expected_stereo = Chem.MolToSmiles(Chem.MolFromSmiles(cfg_egcg.reference_smiles))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bank_a = conformers.build_reference(cfg_egcg, Path(tmp) / "a.sdf")
+            bank_b = conformers.build_reference(cfg_egcg, Path(tmp) / "b.sdf")
+            self.assertEqual(len(bank_a), 4)
+            self.assertEqual(len(bank_b), 4)
+            for ma, mb in zip(bank_a, bank_b, strict=True):
+                self.assertEqual(conformers.stereo_smiles(ma), expected_stereo)
+                self.assertAlmostEqual(
+                    conformers._rmsd(Chem.RemoveHs(ma), Chem.RemoveHs(mb)),
+                    0.0,
+                    places=5,
+                )
+            probes = [Chem.RemoveHs(m) for m in bank_a]
+            for i in range(len(probes)):
+                for j in range(i + 1, len(probes)):
+                    self.assertGreaterEqual(
+                        conformers._rmsd(probes[i], probes[j]), cutoff - 1e-6
+                    )
+
+            # Rigid molecule (caffeine) must auto-shrink to K=1
+            cfg_caff = replace(
+                Config(),
+                conformer_engine="CONFORGE",
+                reference_smiles="Cn1cnc2c1c(=O)n(C)c(=O)n2C",
+                reference_conformers=4,
+            )
+            caff_bank = conformers.build_reference(cfg_caff, Path(tmp) / "caff.sdf")
+            self.assertEqual(len(caff_bank), 1)
+
+            # Unassigned chiral query (THQX4c) must succeed cleanly
+            cfg_thqx = replace(
+                Config(),
+                conformer_engine="CONFORGE",
+                reference_smiles="Cc1ccc(C2CNc3cc(F)ccc3N2)cc1",
+                reference_conformers=2,
+                max_isomers=2,
+            )
+            thqx_bank = conformers.build_reference(cfg_thqx, Path(tmp) / "thqx.sdf")
+            self.assertGreaterEqual(len(thqx_bank), 1)
+            for m in thqx_bank:
+                self.assertIn("@", conformers.stereo_smiles(m))
+
+    def test_conforge_batch_order_determinism_and_serial_parallel_parity(self):
+        """CONFORGE fused scoring must match serial==parallel and be invariant to batch order under FragmentConformerCache."""
+        cfg = replace(
+            Config(),
+            conformer_engine="CONFORGE",
+            reference_conformers=2,
+            max_conformers=5,
+            max_isomers=2,
+            n_jobs=1,
+        )
+        batch_a = [
+            cfg.reference_smiles,
+            "Cc1ccc(C(=O)Nc2ccccc2)cc1",
+            "COc1ccc(CC(=O)O)cc1",
+            "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+            "Cc1ccc(C2CNc3cc(F)ccc3N2)cc1",
+            "O=C(Nc1ccccc1)c1ccncc1",
+            "COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OC",
+            "c1ccc2c(c1)ccc1ccccc12",
+        ]
+        batch_b = list(reversed(batch_a))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            refs = conformers.build_reference(cfg, Path(tmp) / "ref.sdf")
+            scorer_ser = rocs.ComboROCSScorer(
+                conformer_generator=conformers.build_conformer_generator(cfg),
+                references=refs,
+                score_type="TanimotoCombo",
+                color_ff=cfg.color_ff,
+                n_jobs=1,
+                show_progress=False,
+            )
+            scorer_par_a = rocs.ComboROCSScorer(
+                conformer_generator=conformers.build_conformer_generator(replace(cfg, n_jobs=2)),
+                references=refs,
+                score_type="TanimotoCombo",
+                color_ff=cfg.color_ff,
+                n_jobs=2,
+                show_progress=False,
+            )
+            scorer_par_b = rocs.ComboROCSScorer(
+                conformer_generator=conformers.build_conformer_generator(replace(cfg, n_jobs=2)),
+                references=refs,
+                score_type="TanimotoCombo",
+                color_ff=cfg.color_ff,
+                n_jobs=2,
+                show_progress=False,
+            )
+            try:
+                s_ser = scorer_ser.getScores(batch_a)[:, 0]
+                s_par_a = scorer_par_a.getScores(batch_a)[:, 0]
+                s_par_b_rev = scorer_par_b.getScores(batch_b)[:, 0][::-1]
+                # Self-score on EGCG must hit exact 2.000
+                self.assertAlmostEqual(float(s_ser[0]), 2.0, places=4)
+                # Serial == parallel parity
+                np.testing.assert_allclose(s_ser, s_par_a, atol=1e-6)
+                # Batch-order invariance under FragmentConformerCache
+                np.testing.assert_allclose(s_par_a, s_par_b_rev, atol=1e-6)
+                self.assertGreater(scorer_par_a.conforge_stats["isomers_total"], 0)
+            finally:
+                scorer_ser.close()
+                scorer_par_a.close()
+                scorer_par_b.close()
+
+    def test_etkdg_sp_reference_and_prior_cache_key_isolation(self):
+        cfg_butina = replace(Config(), reference_conformers=2, reference_attempts=20)
+        cfg_sp = replace(
+            Config(),
+            conformer_engine="ETKDGv3",
+            reference_selection="sp_mmff94s_rmsd_pred",
+            reference_conformers=2,
+            reference_attempts=20,
+        )
+        cfg_cf = replace(Config(), conformer_engine="CONFORGE", reference_conformers=2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            b1 = conformers.build_reference(cfg_sp, Path(tmp) / "sp1.sdf")
+            b2 = conformers.build_reference(cfg_sp, Path(tmp) / "sp2.sdf")
+            self.assertEqual(len(b1), len(b2))
+            self.assertGreaterEqual(len(b1), 1)
+            for m1, m2 in zip(b1, b2, strict=True):
+                self.assertAlmostEqual(
+                    conformers._rmsd(Chem.RemoveHs(m1), Chem.RemoveHs(m2)),
+                    0.0,
+                    places=5,
+                )
+
+        k_but = prior_cache.prior_cache_key(cfg_butina)
+        k_sp = prior_cache.prior_cache_key(cfg_sp)
+        k_cf = prior_cache.prior_cache_key(cfg_cf)
+        if k_but is not None:
+            self.assertTrue(k_but.startswith("etkdg_r"))
+            self.assertTrue(k_sp is not None and k_sp.startswith("etkdg_sp_r"))
+            self.assertTrue(k_cf is not None and k_cf.startswith("conforge_r"))
+            self.assertEqual(len({k_but, k_sp, k_cf}), 3)
 
 
 if __name__ == "__main__":

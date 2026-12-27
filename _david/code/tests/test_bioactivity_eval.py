@@ -22,6 +22,7 @@ from _david.code.analysis.bioactivity_eval import (
     extract_experimental_mmps,
     extract_thq_rgroup_matrix,
     generate_property_matched_decoys,
+    ionization_class_ph74,
     roc_auc_score_exact,
     rule_of_cns,
     spacial_score,
@@ -327,6 +328,35 @@ class TestBioactivityInvariants(unittest.TestCase):
         self.assertAlmostEqual(auc_t, 0.5, places=6)
         self.assertAlmostEqual(lo_t, 0.5, places=6)
         self.assertAlmostEqual(hi_t, 0.5, places=6)
+
+    def test_embed_etkdg_stereo_enumeration_recovery_and_ph74_ionization(self) -> None:
+        """Regression guard for W-01 (stereo enumeration + winning stereo provenance) and W-06 (pH 7.4 class)."""
+        from _david.code.rl.scorers.conformers import stereo_smiles
+
+        # 2 unassigned stereocenters -> enumerate all 4 stereoisomers cleanly without 4x conf inflation
+        flat_diast = "CC(O)C(N)c1ccccc1"
+        m = embed_etkdg(flat_diast, n_confs=12, seed=19, enumerate_stereo=True, max_isomers=4)
+        assert m is not None
+        self.assertLessEqual(m.GetNumConformers(), 16)
+        recovered = set()
+        for c in m.GetConformers():
+            single = Chem.Mol(m, True)
+            single.AddConformer(Chem.Conformer(c), assignId=True)
+            recovered.add(stereo_smiles(single))
+        self.assertEqual(len(recovered), 4)
+
+        # Polyphenol-safe physiological pH 7.4 ionization classifier
+        egcg = Chem.MolFromSmiles(
+            "O=C(O[C@@H]1Cc2c(O)cc(O)cc2O[C@@H]1c1cc(O)c(O)c(O)c1)c1cc(O)c(O)c(O)c1"
+        )
+        amine = Chem.MolFromSmiles("CCN(CC)CCc1ccccc1")
+        acid = Chem.MolFromSmiles("O=C(O)CCc1ccccc1")
+        zwit = Chem.MolFromSmiles("NCC(=O)O")
+        assert egcg is not None and amine is not None and acid is not None and zwit is not None
+        self.assertEqual(ionization_class_ph74(egcg), "neutral")
+        self.assertEqual(ionization_class_ph74(amine), "basic_cation")
+        self.assertEqual(ionization_class_ph74(acid), "acid_anion")
+        self.assertEqual(ionization_class_ph74(zwit), "zwitterion")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,8 @@ from rdkit.Chem.Scaffolds import MurckoScaffold
 
 _MORGAN_FP_GEN = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
 #: Default ECFP4 Tanimoto similarity threshold for Taylor-Butina clustering (distance <= 0.60).
+#: [AUDIT FLAG 2026-12-25] [USED] cheminformatics convention on folded 2048-bit ECFP4
+#: (Butina 1999 introduced the algorithm, not 0.40 on 2048-bit Morgan fingerprints).
 BUTINA_SIM_DEFAULT = 0.40
 
 

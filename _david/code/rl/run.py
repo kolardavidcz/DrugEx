@@ -23,9 +23,8 @@ import torch
 from rdkit import Chem
 
 from _david.code.rl.config import (
-    CONFORMER_ENGINE,
+    CONFORGE_FORCE_FIELD,
     PROJECT_ROOT,
-    REFERENCE_SELECTION,
     ROCS_PUBLISHED_MAX,
     Config,
     parse_dataclass_overrides,
@@ -62,6 +61,11 @@ from _david.code.rl.infra.provenance import (
     describe,
     digest,
     stop_arm_complete,
+)
+from _david.code.rl.infra.query_profiles import (
+    QueryProfileRecord,
+    apply_profile_to_config,
+    load_profile,
 )
 from _david.code.rl.objectives import (
     build_environment,
@@ -728,12 +732,13 @@ def _pipeline(
             if ref_mol_for_rmsd is not None
             else (0.0 if cfg.reference_rmsd is None else float(cfg.reference_rmsd))
         )
+        resolved_sel = cfg.resolved_reference_selection()
         resolved.update(
-            conformer_engine=CONFORMER_ENGINE,
-            reference_selection=REFERENCE_SELECTION,
+            conformer_engine=cfg.conformer_engine,
+            reference_selection=resolved_sel,
             reference_rmsd_resolved=ref_rmsd_resolved,
             reference_conformers_actual=len(references),
-            force_field=None,
+            force_field=CONFORGE_FORCE_FIELD if cfg.conformer_engine == "CONFORGE" else None,
             minimize=False,
             reward_scheme=type(scheme).__name__,
             rocs_reward_scale=ROCS_PUBLISHED_MAX,
@@ -748,7 +753,7 @@ def _pipeline(
             threshold_source="fixed" if cfg.fixed_thresholds else f"p{cfg.threshold_percentile:g}",
             prior_cache=cache_status,
             reference_conformers=len(references),
-            reference_selection=REFERENCE_SELECTION,
+            reference_selection=resolved_sel,
             reference_rmsd_resolved=ref_rmsd_resolved,
             reference_sha256=digest(run_dir / "reference.sdf"),
         )
@@ -774,9 +779,23 @@ def _pipeline(
         stop_arms, stop_timing = _evaluate_stop_arm(cfg, run_dir, agent, env)
         arms.update(stop_arms)
         pipeline_timing.update(stop_timing)
+        conforge_telemetry = (
+            {
+                **dict(env.scorers[0].conforge_stats),
+                "score_cache_hits": int(getattr(env.scorers[0], "cache_hits", 0)),
+                "score_cache_misses": int(getattr(env.scorers[0], "cache_misses", 0)),
+            }
+            if cfg.conformer_engine == "CONFORGE"
+            and env.scorers
+            and hasattr(env.scorers[0], "conforge_stats")
+            else None
+        )
         abnormal = False
     finally:
         close_scorers(env, terminate=abnormal)
+
+    if conforge_telemetry is not None:
+        pipeline_timing["conforge_stats"] = conforge_telemetry
 
     resolved.update(summary=summary, arms=arms)
     atomic_write_text(run_dir / "config.json", json.dumps(resolved, indent=2) + "\n")
@@ -813,17 +832,31 @@ def _pipeline(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--profile",
+        default=None,
+        metavar="SLUG_OR_JSON",
+        help="load a calibrated query profile from _david/data/query_profiles/registry.json or JSON path",
+    )
+    parser.add_argument(
         "--set",
         dest="overrides",
         action="append",
         default=[],
         metavar="NAME=VALUE",
-        help="override one Config field (repeatable)",
+        help="override one Config field (repeatable; takes precedence over --profile)",
     )
     parser.add_argument("--tag", help="suffix for the run directory name")
     args = parser.parse_args(argv)
 
-    cfg = parse_dataclass_overrides(Config, args.overrides)
+    profile: QueryProfileRecord | None = None
+    if args.profile:
+        try:
+            profile = load_profile(args.profile)
+        except (KeyError, ValueError, FileNotFoundError) as exc:
+            raise SystemExit(f"failed to load --profile {args.profile!r}: {exc}") from exc
+        cfg = apply_profile_to_config(profile, args.overrides)
+    else:
+        cfg = parse_dataclass_overrides(Config, args.overrides)
     run_dir = _run_directory(cfg, args.tag)
     logging.basicConfig(
         level=logging.INFO,
@@ -838,8 +871,37 @@ def main(argv: list[str] | None = None) -> int:
     resolved: dict[str, Any] = {
         k: str(v) if isinstance(v, Path) else v for k, v in dataclasses.asdict(cfg).items()
     }
+    if profile is not None:
+        from _david.code.rl.infra.query_profiles import smiles_sha256
+
+        live_hash = smiles_sha256(cfg.reference_smiles)
+        smiles_overridden = live_hash != profile.smiles_sha256
+        resolved["query_profile"] = {
+            "slug": profile.slug,
+            "name": profile.name,
+            "status": profile.status,
+            "smiles_sha256": profile.smiles_sha256,
+            "live_smiles_sha256": live_hash,
+            "smiles_overridden": smiles_overridden,
+            "artifact_dir": profile.artifact_dir,
+        }
+        if smiles_overridden:
+            logger.warning(
+                f"query profile {profile.slug!r} SMILES was overridden via --set "
+                f"(profile={profile.smiles_sha256}, live={live_hash})"
+            )
+        logger.info(
+            f"loaded query profile {profile.slug!r} ({profile.status}): "
+            f"K={cfg.reference_conformers}, C={cfg.max_conformers}, I={cfg.max_isomers}, "
+            f"equalize={cfg.equalize_stereo_confs}"
+        )
+        for warning in profile.warnings:
+            logger.warning(f"[profile:{profile.slug}] {warning}")
     logger.info(f"run directory {run_dir} (device={DEFAULT_DEVICE}, gpus={DEFAULT_GPUS}, torch_threads={cpu_threads})")
 
+    manifest_extra: dict[str, Any] = {}
+    if profile is not None:
+        manifest_extra["query_profile"] = resolved["query_profile"]
     manifest = Manifest(
         run_dir / "manifest.json",
         run=run_dir.name,
@@ -851,6 +913,7 @@ def main(argv: list[str] | None = None) -> int:
         provenance=describe(PROJECT_ROOT),
         mp_context=check_pool(),
         config=resolved,
+        **manifest_extra,
     )
     source = manifest.data["provenance"]["source"]  # type: ignore[index]
     logger.info(f"source {source['revision']} (dirty={source['dirty']})")

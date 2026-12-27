@@ -425,7 +425,7 @@ def _conforge_generate_isomers(
         s.maxNumOutputConformers = int(max_confs)
         s.minRMSD = float(min_rmsd)
         s.energyWindow = float(energy_window)
-        s.sampleAngleToleranceRanges = bool(sample_tol)
+        s.sampleAngleTolRanges = bool(sample_tol)
         if timeout > 0:
             s.timeout = int(timeout) * 1000
 

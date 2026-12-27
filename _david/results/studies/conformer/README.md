@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `_david/results/studies/conformer/` — Conformer Generation & Reference-Bank Studies
 
 Live conformer protocol (`pure ETKDGv3`, greedy heavy-atom `RMSD > 0.5 Å` reference bank, `K = 4, C = 20`) is recorded in [`../../../BASE_FACTS.md`](../../../BASE_FACTS.md) and backed by [`20261218_nmnat2_neutral_audit/REPORT.md`](20261218_nmnat2_neutral_audit/REPORT.md). Earlier `MMFF94s` / Rule-A / Rule-B studies remain below for historical provenance (see [`../../../archive/HISTORICAL_NOTES.md`](../../../archive/HISTORICAL_NOTES.md)).

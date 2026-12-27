@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `20261117_2219_egcg_rule_b_self_similarity` — EGCG Self-Recovery (`Rule B`)
 
 **Status:** Complete **Rule B** rerun of EGCG self-similarity (matches live [`_david/code/rl/conformers.py`](../../../code/rl/conformers.py) Rule B bank builder).

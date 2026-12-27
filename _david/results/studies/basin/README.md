@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `_david/studies/basin/` — Conformer Basin Collapse Studies
 
 **Status:** Complete empirical investigation across 2 finished studies and 1 superseded pilot.

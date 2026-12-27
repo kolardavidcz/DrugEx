@@ -1,3 +1,8 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
+> [!WARNING] CITATION & METHODOLOGY AUDIT FLAGS (`2026-12-25`) — STALE PRE-CLEANUP SNAPSHOT
+> Generated before the `2026-12-20`/`2026-12-25` audits. Uses retired `consec_rotb ≤ 3`, hard `¬BRENK` (`~10%` false rejects on real `NMNAT2` actives), unbenchmarked `silly_walks ≤ 10%` (`Thomas 2022 [C-]`), superseded `#Circles`/`SEDiv@1k`, and retired `MMFF94s` / unlicensed `OE_Mills_Dean` runs. Do not cite verbatim; see [`../studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md`](../studies/literature_audit/AI_UNREVIEWED_CITATION_AND_CODE_WEAKSPOTS_AUDIT.md).
+
 # Tier-1 DrugEx Model Evaluation Scorecard (Upgraded with 3D HV, Pooled Pareto, Floppy & True-Hop Gates)
 
 Gate definition for **Clean Hit** & **`#Clean Series`** (`ECFP4 Tanimoto < 0.4` sphere-exclusion centroids):

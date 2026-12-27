@@ -52,6 +52,8 @@ _FIG_FAIL_RE = re.compile(r"figure (\d+) failed")
 #: Settings table order in ``report.md``.
 REPORT_SETTINGS = (
     "reference_smiles",
+    "conformer_engine",
+    "reference_selection",
     "minimize",
     "force_field",
     "reward_scheme",
@@ -61,6 +63,7 @@ REPORT_SETTINGS = (
     "fixed_thresholds",
     "sa_reward_zero",
     "sa_reward_one",
+    "qed_reward_one",
     "reference_rmsd",
     "max_iterations",
     "dielectric",
@@ -619,10 +622,12 @@ def analyse(run_dir: Path, *, with_3d: bool = False) -> Path:
     if with_3d and reference.is_file():
         try:
             from _david.code.rl.config import Config
-            from _david.code.rl.scorers.conformers import ETKDGConformerGenerator
+            from _david.code.rl.scorers.conformers import build_conformer_generator
 
             cfg_obj = Config.from_dict(config)
-            if config.get("minimize"):
+            if cfg_obj.conformer_engine == "CONFORGE":
+                generator = build_conformer_generator(cfg_obj)
+            elif config.get("minimize"):
                 from _david.archive.code.mmff94s import RelaxingConformerGenerator
 
                 generator = RelaxingConformerGenerator(
@@ -633,7 +638,7 @@ def analyse(run_dir: Path, *, with_3d: bool = False) -> Path:
                     max_iterations=int(config.get("max_iterations", 500)),
                 )
             else:
-                generator = ETKDGConformerGenerator(cfg_obj)
+                generator = build_conformer_generator(cfg_obj)
         except Exception:
             logger.exception("could not rebuild a conformer generator; skipping figure 08")
 

@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # Empirical Filter Calibration & Dual-Mode `#Circles` Audit (`NMNAT2`)
 
 **Generator:** [`_david/code/micro_studies/filter_proof_audit.py`](../../../code/micro_studies/filter_proof_audit.py)  

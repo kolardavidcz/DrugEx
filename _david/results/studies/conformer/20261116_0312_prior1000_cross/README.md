@@ -1,3 +1,5 @@
+> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.
+
 # `20261116_0312_prior1000_cross` — 50×1,000 Prior Cross-Study (`Rule A`)
 
 **Status:** Complete historical baseline (**Rule A** farthest-point bank). Superseded for live pipeline comparison by [`../20261117_2219_prior1000_cross_rule_b/AGENTS.md`](../20261117_2219_prior1000_cross_rule_b/AGENTS.md), which evaluates the identical `1,000` molecules and `50` references under **Rule B**.
