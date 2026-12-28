@@ -121,6 +121,7 @@ class Conformers(unittest.TestCase):
     def test_build_reference_is_deterministic_preserves_stereo_and_enforces_rmsd_diversity(self):
         cfg = replace(
             small(),
+            conformer_engine="ETKDGv3",
             reference_smiles="C[C@H](O)CC(=O)Nc1ccccc1",
             reference_attempts=24,
             reference_conformers=3,
@@ -167,6 +168,7 @@ class Conformers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             caff_cfg = replace(
                 small(),
+                conformer_engine="ETKDGv3",
                 reference_smiles="Cn1cnc2c1c(=O)n(C)c(=O)n2C",
                 reference_attempts=20,
                 reference_conformers=4,
@@ -178,6 +180,7 @@ class Conformers(unittest.TestCase):
             # Nesting invariant: top K=1 centroid must be bit-identical to first centroid of K=3.
             flex_cfg1 = replace(
                 small(),
+                conformer_engine="ETKDGv3",
                 reference_smiles="C[C@H](O)CC(=O)Nc1ccccc1",
                 reference_attempts=30,
                 reference_conformers=1,
@@ -874,7 +877,11 @@ class PriorCacheTests(unittest.TestCase):
         self.assertEqual(prior_cache.PRIOR_CACHE_SCHEMA_VERSION, 5)
         base_key = prior_cache.prior_cache_key(base)
         self.assertIsNotNone(base_key)
-        self.assertTrue(str(base_key).startswith("etkdg_"))
+        self.assertTrue(str(base_key).startswith("conforge_"))
+        # Legacy pre-CONFORGE config.json omitting conformer_engine must restore cleanly as ETKDGv3.
+        legacy_cfg = Config.from_dict({"reference_selection": "butina_rmsd_pred"})
+        self.assertEqual(legacy_cfg.conformer_engine, "ETKDGv3")
+        self.assertEqual(legacy_cfg.resolved_reference_selection(), "butina_rmsd_pred")
         for mutated in (
             replace(base, color_ff="fdef"),
             replace(base, max_conformers=4),
@@ -1956,6 +1963,7 @@ class TestPreFreezeAuditInvariants(unittest.TestCase):
         thqx_smi = "Cc1ccc(C2CNc3cc(F)ccc3N2)cc1"
         cfg = replace(
             Config(),
+            conformer_engine="ETKDGv3",
             reference_smiles=thqx_smi,
             reference_conformers=2,
             reference_attempts=12,
@@ -2120,7 +2128,9 @@ class TestConforgeAndEtkdgSpInvariants(unittest.TestCase):
                 scorer_par_b.close()
 
     def test_etkdg_sp_reference_and_prior_cache_key_isolation(self):
-        cfg_butina = replace(Config(), reference_conformers=2, reference_attempts=20)
+        cfg_butina = replace(
+            Config(), conformer_engine="ETKDGv3", reference_conformers=2, reference_attempts=20
+        )
         cfg_sp = replace(
             Config(),
             conformer_engine="ETKDGv3",

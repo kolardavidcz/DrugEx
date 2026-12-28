@@ -31,8 +31,9 @@ EGCG = "C1[C@H]([C@H](OC2=CC(=CC(=C21)O)O)C3=CC(=C(C(=C3)O)O)O)OC(=O)C4=CC(=C(C(
 PROTONATE = False
 #: Standardize tautomers via RDKit TautomerEnumerator (capped at 50 transforms in upstream DrugEx).
 CANONICALIZE_TAUTOMER = True
-#: Default conformer engine (selectable per run via ``Config.conformer_engine``).
-CONFORMER_ENGINE = "ETKDGv3"
+#: Default conformer engine (Round-6 unanimous lock-in + 40-epoch 6-gate closed-loop RL GO;
+#: override via ``--set conformer_engine=ETKDGv3`` for the ``ETKDG_SP_1.0xRP`` / ``Butina`` controls).
+CONFORMER_ENGINE = "CONFORGE"
 #: Supported conformer engines: pure RDKit ``ETKDGv3`` or CDPKit ``CONFORGE`` Systematic Best.
 CONFORMER_ENGINES = ("ETKDGv3", "CONFORGE")
 #: Default ETKDGv3 reference-bank selection (backward-compatible default).
@@ -435,7 +436,9 @@ class Config:
     def from_dict(cls, recorded: Mapping[str, Any]) -> Config:
         """Restore a :class:`Config` from ``config.json``, normalizing legacy sentinels."""
         cleaned = dict(recorded)
-        # Map legacy numeric/string sentinels from pre-refactor config.json files onto defaults.
+        # Map legacy pre-CONFORGE configs (omitting conformer_engine) & sentinels onto ETKDGv3 defaults.
+        if not cleaned.get("conformer_engine"):
+            cleaned["conformer_engine"] = "ETKDGv3"
         if cleaned.get("reference_rmsd") == 0.0:
             cleaned["reference_rmsd"] = None
         if cleaned.get("reference_selection") == "greedy_rmsd":

@@ -823,6 +823,10 @@ def _run_audit_phase_in_process(
     traj: list[dict[str, Any]] = []
     if not fit_df.empty:
         pick_idx = sorted({0, len(fit_df) // 2, len(fit_df) - 1})
+        butina_col = next(
+            (c for c in ("agent_butina_clusters_1k", "butina_clusters") if c in fit_df.columns),
+            None,
+        )
         for idx in pick_idx:
             row = fit_df.iloc[idx]
             traj.append(
@@ -830,8 +834,8 @@ def _run_audit_phase_in_process(
                     "epoch": int(row["Epoch"]) if "Epoch" in fit_df else idx + 1,
                     "valid_ratio": round(float(row.get("valid_ratio", float("nan"))), 4),
                     "desired_ratio": round(float(row.get("desired_ratio", float("nan"))), 4),
-                    "butina_clusters": int(row["butina_clusters"])
-                    if "butina_clusters" in fit_df and pd.notna(row.get("butina_clusters"))
+                    "butina_clusters": int(row[butina_col])
+                    if butina_col is not None and pd.notna(row.get(butina_col))
                     else None,
                 }
             )
@@ -906,6 +910,8 @@ def _run_audit_subprocess(
         str(cfg.audit_c_per_iso),
         "--seed",
         str(cfg.seed),
+        "--out-dir",
+        str(cfg.out_dir),
     ]
     subprocess.run(cmd, check=True, env=_safe_subprocess_env())
     return json.loads((cfg.out_dir / f"audit_{label}.json").read_text(encoding="utf-8"))
@@ -1125,6 +1131,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--monitor-sample-size", type=int, default=250)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--n-jobs", type=int, default=4)
+    parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    parser.add_argument(
+        "--engine",
+        choices=("conforge", "etkdg_sp", "both"),
+        default="conforge",
+        help="Run CONFORGE only, matched ETKDG_SP_1.0xRP control only, or both sequentially.",
+    )
+    parser.add_argument(
+        "--merge-audits",
+        type=Path,
+        nargs="+",
+        default=None,
+        help="Merge existing audit_*.json files from parallel VMs into one combined REPORT.md.",
+    )
     parser.add_argument("--audit-n-prior", type=int, default=120)
     parser.add_argument("--audit-n-rl-all", type=int, default=120)
     parser.add_argument("--audit-n-rl-top", type=int, default=100)
@@ -1144,7 +1164,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.speed_probe:
         return _run_speed_probe(args.n_jobs)
 
+    engine_mode = "both" if args.include_etkdg_control else str(args.engine)
     cfg = AuditConfig(
+        out_dir=Path(args.out_dir),
         epochs=args.epochs,
         min_epochs=args.epochs,
         patience=args.epochs,
@@ -1160,8 +1182,15 @@ def main(argv: list[str] | None = None) -> int:
         audit_n_rl_all=args.audit_n_rl_all,
         audit_n_rl_top=args.audit_n_rl_top,
         audit_c_per_iso=args.audit_c_per_iso,
-        include_etkdg_control=bool(args.include_etkdg_control),
+        include_etkdg_control=(engine_mode == "both"),
     )
+
+    if args.merge_audits:
+        cfg.out_dir.mkdir(parents=True, exist_ok=True)
+        merged = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.merge_audits]
+        _write_report(merged, cfg)
+        logger.info(f"Merged {len(merged)} audit JSONs -> {cfg.out_dir / 'REPORT.md'}")
+        return 0
 
     if args.audit_worker_mode:
         _run_audit_phase_in_process(
@@ -1179,26 +1208,27 @@ def main(argv: list[str] | None = None) -> int:
     results: list[dict[str, Any]] = []
 
     # Phase 1 + 2: CONFORGE RL + isolated geometry/clash/strain/3-ruler audit
-    cf_dir, cf_rss, cf_wall = _run_local_rl(
-        cfg,
-        label="conforge_best",
-        conformer_engine="CONFORGE",
-        reference_selection="conforge_best_rmsd_pred",
-    )
-    cf_audit = _run_audit_subprocess(
-        run_dir=cf_dir,
-        cfg=cfg,
-        label="conforge_best",
-        native_engine="CONFORGE",
-        rss_summary=cf_rss,
-        wall_s=cf_wall,
-    )
-    results.append(cf_audit)
-    _write_report(results, cfg)
-    logger.info(f"Phase 1+2 CONFORGE report written -> {cfg.out_dir / 'REPORT.md'}")
+    if engine_mode in ("conforge", "both"):
+        cf_dir, cf_rss, cf_wall = _run_local_rl(
+            cfg,
+            label="conforge_best",
+            conformer_engine="CONFORGE",
+            reference_selection="conforge_best_rmsd_pred",
+        )
+        cf_audit = _run_audit_subprocess(
+            run_dir=cf_dir,
+            cfg=cfg,
+            label="conforge_best",
+            native_engine="CONFORGE",
+            rss_summary=cf_rss,
+            wall_s=cf_wall,
+        )
+        results.append(cf_audit)
+        _write_report(results, cfg)
+        logger.info(f"CONFORGE report written -> {cfg.out_dir / 'REPORT.md'}")
 
-    # Optional Phase 3: Paired ETKDG_SP_1.0xRP control RL + head-to-head update
-    if cfg.include_etkdg_control:
+    # Paired ETKDG_SP_1.0xRP control RL + isolated audit (standalone VM or sequential Phase 3)
+    if engine_mode in ("etkdg_sp", "both"):
         etk_dir, etk_rss, etk_wall = _run_local_rl(
             cfg,
             label="etkdg_sp",
@@ -1215,7 +1245,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         results.append(etk_audit)
         _write_report(results, cfg)
-        logger.info(f"Phase 3 head-to-head report updated -> {cfg.out_dir / 'REPORT.md'}")
+        logger.info(f"ETKDG_SP report written -> {cfg.out_dir / 'REPORT.md'}")
 
     return 0
 

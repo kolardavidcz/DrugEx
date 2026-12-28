@@ -216,6 +216,8 @@ def make_physical_scorer(
 ) -> tuple[Callable[[list[str]], dict[str, tuple[float, float, float]]], Callable[[], None]]:
     """Build a reusable physical 3D scorer and its cleanup callback."""
     cfg = Config(
+        conformer_engine="ETKDGv3",
+        reference_selection="butina_rmsd_pred",
         reference_conformers=4,
         max_conformers=20,
         color_ff="fdef",

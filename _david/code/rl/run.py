@@ -779,15 +779,16 @@ def _pipeline(
         stop_arms, stop_timing = _evaluate_stop_arm(cfg, run_dir, agent, env)
         arms.update(stop_arms)
         pipeline_timing.update(stop_timing)
+        scorers_list = getattr(env, "scorers", None) or ()
         conforge_telemetry = (
             {
-                **dict(env.scorers[0].conforge_stats),
-                "score_cache_hits": int(getattr(env.scorers[0], "cache_hits", 0)),
-                "score_cache_misses": int(getattr(env.scorers[0], "cache_misses", 0)),
+                **dict(scorers_list[0].conforge_stats),
+                "score_cache_hits": int(getattr(scorers_list[0], "cache_hits", 0)),
+                "score_cache_misses": int(getattr(scorers_list[0], "cache_misses", 0)),
             }
             if cfg.conformer_engine == "CONFORGE"
-            and env.scorers
-            and hasattr(env.scorers[0], "conforge_stats")
+            and scorers_list
+            and hasattr(scorers_list[0], "conforge_stats")
             else None
         )
         abnormal = False

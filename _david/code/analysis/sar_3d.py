@@ -254,7 +254,11 @@ def load_egcg_bank() -> Chem.Mol:
         suppl = Chem.SDMolSupplier(str(EGCG_BANK_SDF), removeHs=True)
         mols = [m for m in suppl if m is not None]
     if not mols:
-        cfg = Config(reference_conformers=4)
+        cfg = Config(
+            conformer_engine="ETKDGv3",
+            reference_selection="butina_rmsd_pred",
+            reference_conformers=4,
+        )
         EGCG_BANK_SDF.parent.mkdir(parents=True, exist_ok=True)
         mols = build_reference(cfg, EGCG_BANK_SDF)
         mols = [Chem.RemoveHs(m) for m in mols if m is not None]

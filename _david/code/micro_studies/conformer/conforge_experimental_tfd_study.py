@@ -92,6 +92,14 @@ ETKDG_METHODS: tuple[str, ...] = (
     "ETKDG_SP_KMed_RMSD",
     "ETKDG_SP_KMed_TFD",
 )
+LOCKED_CONFORGE_METHODS: tuple[str, ...] = (
+    "CF_Def_1.0xRP",
+    "CF_Best_1.0xRP",
+)
+LOCKED_ETKDG_METHODS: tuple[str, ...] = (
+    "ETKDG_Butina_1.0xRP",
+    "ETKDG_SP_1.0xRP",
+)
 BUDGETS: tuple[int, ...] = (1, 2, 4)
 FLEX_BINS: tuple[tuple[str, int, int], ...] = (
     ("rigid_0_2", 0, 2),
@@ -121,6 +129,7 @@ class ExpStudyConfig:
     max_mat_confs: int = 60
     max_rocs_confs: int = 20
     skip_etkdg: bool = False
+    locked_only: bool = False
     n_jobs: int = -1
 
 
@@ -484,13 +493,14 @@ def _evaluate_one_molecule(args: tuple[int, str, str, ExpStudyConfig]) -> dict[s
         _W_CG_DEF, smi, expected_stereo, min_rmsd=rmsd_pred
     )
     if def_mols:
-        cap_d = min(len(def_mols), cfg.max_mat_confs)
-        _, def_rmat = _pairwise_rmsd_condensed(_build_heavy_stack(def_mols[:cap_d]))
-        smart_d = _smart_e5_order(def_rmat, def_e[:cap_d], 4)
         selected["CF_Def_1.0xRP"] = {k: def_mols[:k] for k in BUDGETS}
-        selected["CF_Def_SmartE5"] = {k: [def_mols[i] for i in smart_d[:k]] for k in BUDGETS}
+        if not cfg.locked_only:
+            cap_d = min(len(def_mols), cfg.max_mat_confs)
+            _, def_rmat = _pairwise_rmsd_condensed(_build_heavy_stack(def_mols[:cap_d]))
+            smart_d = _smart_e5_order(def_rmat, def_e[:cap_d], 4)
+            selected["CF_Def_SmartE5"] = {k: [def_mols[i] for i in smart_d[:k]] for k in BUDGETS}
     else:
-        for m_name in ("CF_Def_1.0xRP", "CF_Def_SmartE5"):
+        for m_name in (("CF_Def_1.0xRP",) if cfg.locked_only else ("CF_Def_1.0xRP", "CF_Def_SmartE5")):
             selected[m_name] = {k: [] for k in BUDGETS}
 
     # ------------------------------------------------------------------
@@ -504,64 +514,68 @@ def _evaluate_one_molecule(args: tuple[int, str, str, ExpStudyConfig]) -> dict[s
         sub_e = best_e[:cap_b]
         h_stack = _build_heavy_stack(sub_b)
         _, b_rmat = _pairwise_rmsd_condensed(h_stack)
-        b_tfd_mat = _pairwise_tfd_matrix(h_stack)
         b_order = list(range(cap_b))  # CONFORGE outputs sorted by ascending energy
 
-        # Scaled RMSD_pred & fixed target radii on fine Systematic Best pool
-        for m_name, radius in (
-            ("CF_Best_1.0xRP", 1.0 * rmsd_pred),
-            ("CF_Best_1.5xRP", 1.5 * rmsd_pred),
-            ("CF_Best_2.0xRP", 2.0 * rmsd_pred),
-            ("CF_Best_Fix_0.5", 0.5),
-            ("CF_Best_Fix_1.0", 1.0),
-            ("CF_Best_Fix_1.25", 1.25),
-            ("CF_Best_Fix_1.5", 1.5),
-        ):
-            idxs = _greedy_radius_order(b_rmat, b_order, radius, 4)
-            selected[m_name] = {k: [sub_b[i] for i in idxs[:k]] for k in BUDGETS}
+        if cfg.locked_only:
+            idxs = _greedy_radius_order(b_rmat, b_order, 1.0 * rmsd_pred, 4)
+            selected["CF_Best_1.0xRP"] = {k: [sub_b[i] for i in idxs[:k]] for k in BUDGETS}
+        else:
+            b_tfd_mat = _pairwise_tfd_matrix(h_stack)
+            # Scaled RMSD_pred & fixed target radii on fine Systematic Best pool
+            for m_name, radius in (
+                ("CF_Best_1.0xRP", 1.0 * rmsd_pred),
+                ("CF_Best_1.5xRP", 1.5 * rmsd_pred),
+                ("CF_Best_2.0xRP", 2.0 * rmsd_pred),
+                ("CF_Best_Fix_0.5", 0.5),
+                ("CF_Best_Fix_1.0", 1.0),
+                ("CF_Best_Fix_1.25", 1.25),
+                ("CF_Best_Fix_1.5", 1.5),
+            ):
+                idxs = _greedy_radius_order(b_rmat, b_order, radius, 4)
+                selected[m_name] = {k: [sub_b[i] for i in idxs[:k]] for k in BUDGETS}
 
-        smart_b = _smart_e5_order(b_rmat, sub_e, 4)
-        selected["CF_Best_SmartE5"] = {k: [sub_b[i] for i in smart_b[:k]] for k in BUDGETS}
+            smart_b = _smart_e5_order(b_rmat, sub_e, 4)
+            selected["CF_Best_SmartE5"] = {k: [sub_b[i] for i in smart_b[:k]] for k in BUDGETS}
 
-        rgyrs = [_heavy_rgyr(m) for m in sub_b]
-        smart_rg = _smart_e5_rgyr_order(b_rmat, sub_e, rgyrs, rmsd_pred, 4)
-        selected["CF_Best_SmartE5_Rgyr"] = {k: [sub_b[i] for i in smart_rg[:k]] for k in BUDGETS}
+            rgyrs = [_heavy_rgyr(m) for m in sub_b]
+            smart_rg = _smart_e5_rgyr_order(b_rmat, sub_e, rgyrs, rmsd_pred, 4)
+            selected["CF_Best_SmartE5_Rgyr"] = {k: [sub_b[i] for i in smart_rg[:k]] for k in BUDGETS}
 
-        # Cutoff-free Boltzmann-weighted exact PAM K-medoids (RMSD across kT=1/2/3 & TFD)
-        w_kt1 = _boltzmann_weights(sub_e, 1.0)
-        w_boltz = _boltzmann_weights(sub_e, cfg.boltz_kt_kcal)
-        w_kt3 = _boltzmann_weights(sub_e, 3.0)
-        selected["CF_Boltz_kT1_RMSD"] = {
-            k: [sub_b[i] for i in _weighted_pam_kmedoids(b_rmat, w_kt1, k)] for k in BUDGETS
-        }
-        selected["CF_Boltz_KMed_RMSD"] = {
-            k: [sub_b[i] for i in _weighted_pam_kmedoids(b_rmat, w_boltz, k)] for k in BUDGETS
-        }
-        selected["CF_Boltz_kT3_RMSD"] = {
-            k: [sub_b[i] for i in _weighted_pam_kmedoids(b_rmat, w_kt3, k)] for k in BUDGETS
-        }
-        selected["CF_Boltz_KMed_TFD"] = {
-            k: [sub_b[i] for i in _weighted_pam_kmedoids(b_tfd_mat, w_boltz, k)] for k in BUDGETS
-        }
+            # Cutoff-free Boltzmann-weighted exact PAM K-medoids (RMSD across kT=1/2/3 & TFD)
+            w_kt1 = _boltzmann_weights(sub_e, 1.0)
+            w_boltz = _boltzmann_weights(sub_e, cfg.boltz_kt_kcal)
+            w_kt3 = _boltzmann_weights(sub_e, 3.0)
+            selected["CF_Boltz_kT1_RMSD"] = {
+                k: [sub_b[i] for i in _weighted_pam_kmedoids(b_rmat, w_kt1, k)] for k in BUDGETS
+            }
+            selected["CF_Boltz_KMed_RMSD"] = {
+                k: [sub_b[i] for i in _weighted_pam_kmedoids(b_rmat, w_boltz, k)] for k in BUDGETS
+            }
+            selected["CF_Boltz_kT3_RMSD"] = {
+                k: [sub_b[i] for i in _weighted_pam_kmedoids(b_rmat, w_kt3, k)] for k in BUDGETS
+            }
+            selected["CF_Boltz_KMed_TFD"] = {
+                k: [sub_b[i] for i in _weighted_pam_kmedoids(b_tfd_mat, w_boltz, k)] for k in BUDGETS
+            }
 
-        # Cutoff-free Boltzmann-weighted PAM K-medoids in 3D ROCS ComboT_fdef space
-        # Pre-thin duplicates < 0.5 A inside dE <= 10 kcal/mol (up to max_rocs_confs) for speed
-        t_rm0 = time.perf_counter()
-        e0_b = min(sub_e)
-        win10_b = [i for i in range(cap_b) if sub_e[i] - e0_b <= 10.0] or [0]
-        rocs_idx = _greedy_radius_order(b_rmat, win10_b, 0.5, cfg.max_rocs_confs)
-        if not rocs_idx:
-            rocs_idx = [0]
-        rocs_mols = [sub_b[i] for i in rocs_idx]
-        rocs_w = _boltzmann_weights([sub_e[i] for i in rocs_idx], cfg.boltz_kt_kcal)
-        rocs_dmat = _build_rocs_distance_matrix(rocs_mols)
-        selected["CF_Boltz_KMed_ROCS"] = {
-            k: [rocs_mols[i] for i in _weighted_pam_kmedoids(rocs_dmat, rocs_w, k)]
-            for k in BUDGETS
-        }
-        t_rocs_mat = time.perf_counter() - t_rm0
+            # Cutoff-free Boltzmann-weighted PAM K-medoids in 3D ROCS ComboT_fdef space
+            # Pre-thin duplicates < 0.5 A inside dE <= 10 kcal/mol (up to max_rocs_confs) for speed
+            t_rm0 = time.perf_counter()
+            e0_b = min(sub_e)
+            win10_b = [i for i in range(cap_b) if sub_e[i] - e0_b <= 10.0] or [0]
+            rocs_idx = _greedy_radius_order(b_rmat, win10_b, 0.5, cfg.max_rocs_confs)
+            if not rocs_idx:
+                rocs_idx = [0]
+            rocs_mols = [sub_b[i] for i in rocs_idx]
+            rocs_w = _boltzmann_weights([sub_e[i] for i in rocs_idx], cfg.boltz_kt_kcal)
+            rocs_dmat = _build_rocs_distance_matrix(rocs_mols)
+            selected["CF_Boltz_KMed_ROCS"] = {
+                k: [rocs_mols[i] for i in _weighted_pam_kmedoids(rocs_dmat, rocs_w, k)]
+                for k in BUDGETS
+            }
+            t_rocs_mat = time.perf_counter() - t_rm0
     else:
-        for m_name in CONFORGE_METHODS[2:]:
+        for m_name in (("CF_Best_1.0xRP",) if cfg.locked_only else CONFORGE_METHODS[2:]):
             selected[m_name] = {k: [] for k in BUDGETS}
 
     # ------------------------------------------------------------------
@@ -616,27 +630,28 @@ def _evaluate_one_molecule(args: tuple[int, str, str, ExpStudyConfig]) -> dict[s
                 pos for pos in sp_order if stereo_smiles(etkdg_pool[pos]) == expected_stereo
             ] or sp_order
             sp_10 = _greedy_radius_order(e_rmat, valid_sp_order, 1.0 * rmsd_pred, 4)
-            sp_15 = _greedy_radius_order(e_rmat, valid_sp_order, 1.5 * rmsd_pred, 4)
             selected["ETKDG_SP_1.0xRP"] = {k: [etkdg_pool[i] for i in sp_10[:k]] for k in BUDGETS}
-            selected["ETKDG_SP_1.5xRP"] = {k: [etkdg_pool[i] for i in sp_15[:k]] for k in BUDGETS}
+            if not cfg.locked_only:
+                sp_15 = _greedy_radius_order(e_rmat, valid_sp_order, 1.5 * rmsd_pred, 4)
+                selected["ETKDG_SP_1.5xRP"] = {k: [etkdg_pool[i] for i in sp_15[:k]] for k in BUDGETS}
 
-            # Cutoff-free RMSD & TFD K-medoids on the lower-half steric-energy ETKDG tier
-            low_n = max(4, min(len(valid_sp_order), math.ceil(0.5 * len(valid_sp_order))))
-            low_idx = valid_sp_order[:low_n]
-            low_mols = [etkdg_pool[i] for i in low_idx]
-            low_rmat = e_rmat[np.ix_(low_idx, low_idx)]
-            low_tfd_mat = _pairwise_tfd_matrix(_build_heavy_stack(low_mols))
-            low_w = np.full(len(low_mols), 1.0 / len(low_mols), dtype=np.float64)
-            selected["ETKDG_SP_KMed_RMSD"] = {
-                k: [low_mols[i] for i in _weighted_pam_kmedoids(low_rmat, low_w, k)]
-                for k in BUDGETS
-            }
-            selected["ETKDG_SP_KMed_TFD"] = {
-                k: [low_mols[i] for i in _weighted_pam_kmedoids(low_tfd_mat, low_w, k)]
-                for k in BUDGETS
-            }
+                # Cutoff-free RMSD & TFD K-medoids on the lower-half steric-energy ETKDG tier
+                low_n = max(4, min(len(valid_sp_order), math.ceil(0.5 * len(valid_sp_order))))
+                low_idx = valid_sp_order[:low_n]
+                low_mols = [etkdg_pool[i] for i in low_idx]
+                low_rmat = e_rmat[np.ix_(low_idx, low_idx)]
+                low_tfd_mat = _pairwise_tfd_matrix(_build_heavy_stack(low_mols))
+                low_w = np.full(len(low_mols), 1.0 / len(low_mols), dtype=np.float64)
+                selected["ETKDG_SP_KMed_RMSD"] = {
+                    k: [low_mols[i] for i in _weighted_pam_kmedoids(low_rmat, low_w, k)]
+                    for k in BUDGETS
+                }
+                selected["ETKDG_SP_KMed_TFD"] = {
+                    k: [low_mols[i] for i in _weighted_pam_kmedoids(low_tfd_mat, low_w, k)]
+                    for k in BUDGETS
+                }
         else:
-            for m_name in ETKDG_METHODS:
+            for m_name in (LOCKED_ETKDG_METHODS if cfg.locked_only else ETKDG_METHODS):
                 selected[m_name] = {k: [] for k in BUDGETS}
 
     # ------------------------------------------------------------------
@@ -821,7 +836,9 @@ def run_study(cfg: ExpStudyConfig) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataF
         picks = sorted(int(i) for i in rng.choice(len(raw_items), size=cfg.limit, replace=False))
         raw_items = [raw_items[i] for i in picks]
 
-    methods = CONFORGE_METHODS if cfg.skip_etkdg else (CONFORGE_METHODS + ETKDG_METHODS)
+    cf_m = LOCKED_CONFORGE_METHODS if cfg.locked_only else CONFORGE_METHODS
+    etk_m = LOCKED_ETKDG_METHODS if cfg.locked_only else ETKDG_METHODS
+    methods = cf_m if cfg.skip_etkdg else (cf_m + etk_m)
     workers = resolve_workers(cfg.n_jobs)
     logger.info(
         f"Launching experimental TFD/RMSD/ROCS study on N={len(raw_items)} Platinum Diverse "
@@ -903,6 +920,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--m-pool", type=int, default=50)
     parser.add_argument("--boltz-kt", type=float, default=2.0)
     parser.add_argument("--skip-etkdg", action="store_true")
+    parser.add_argument(
+        "--locked-only",
+        action="store_true",
+        help="Evaluate only the 4 locked thesis contenders (CF_Def_1.0xRP, CF_Best_1.0xRP, ETKDG_Butina_1.0xRP, ETKDG_SP_1.0xRP).",
+    )
     parser.add_argument("--n-jobs", type=int, default=-1)
     args = parser.parse_args(argv)
 
@@ -913,6 +935,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         m_pool_etkdg=args.m_pool,
         boltz_kt_kcal=args.boltz_kt,
         skip_etkdg=args.skip_etkdg,
+        locked_only=args.locked_only,
         n_jobs=args.n_jobs,
     )
     _, overall_df, _ = run_study(cfg)
