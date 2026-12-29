@@ -301,12 +301,14 @@ def provenance_tag(config: dict[str, Any] | None, reference: Path | None = None)
                 n_refs = len(refs)
         except Exception:
             pass
+    eng = config.get("conformer_engine") or "ETKDGv3"
     minim = config.get("minimize", False)
-    ff_str = (
-        f"{config.get('force_field', 'MMFF94s')}(eps={config.get('dielectric', 78.4):g})"
-        if minim
-        else "ETKDGv3"
-    )
+    if eng == "CONFORGE":
+        ff_str = "CONFORGE(MMFF94S_RTOR_NO_ESTAT)"
+    elif minim:
+        ff_str = f"{config.get('force_field', 'MMFF94s')}(eps={config.get('dielectric', 78.4):g})"
+    else:
+        ff_str = "ETKDGv3"
     max_c = config.get("max_conformers", "?")
     max_iso = config.get("max_isomers", "?")
     scheme = config.get("reward_scheme") or config.get("scheme", "PRCD")

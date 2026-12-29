@@ -38,6 +38,7 @@ from rdkit.Chem import rdMolDescriptors
 from _david.code.rl.config import (
     CANONICALIZE_TAUTOMER,
     COLOR_FFS,
+    CONFORMER_ENGINES,
     PROJECT_ROOT,
     Config,
 )
@@ -100,9 +101,14 @@ def profile_cache_key(
     *,
     color_ff: str = "fdef",
     alignment_shape_weight: float = 0.5,
+    conformer_engine: str = "ETKDGv3",
 ) -> str:
     """Deterministic 8-char content key for a query calibration cache directory."""
-    payload = f"v{PROFILE_SCHEMA_VERSION}|{canonical_smiles}|{color_ff}|{alignment_shape_weight:.4f}"
+    eng_suffix = "" if conformer_engine == "ETKDGv3" else f"|{conformer_engine}"
+    payload = (
+        f"v{PROFILE_SCHEMA_VERSION}|{canonical_smiles}|{color_ff}"
+        f"|{alignment_shape_weight:.4f}{eng_suffix}"
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:8]
 
 
@@ -123,6 +129,7 @@ class QueryProfileRecord:
     equalize_stereo_confs: bool = False
     reference_rmsd: float | None = None
     reference_attempts: int = 250
+    conformer_engine: str = "ETKDGv3"
     evidence: dict[str, Any] = dataclasses.field(default_factory=dict)
     warnings: tuple[str, ...] = ()
     calibrated_at: str = ""
@@ -136,6 +143,10 @@ class QueryProfileRecord:
             raise ValueError(f"status must be in {sorted(_VALID_STATUSES)}, got {self.status!r}")
         if self.color_ff not in COLOR_FFS:
             raise ValueError(f"color_ff must be in {COLOR_FFS}, got {self.color_ff!r}")
+        if self.conformer_engine not in CONFORMER_ENGINES:
+            raise ValueError(
+                f"conformer_engine must be in {CONFORMER_ENGINES}, got {self.conformer_engine!r}"
+            )
         if not 0.0 <= self.alignment_shape_weight <= 1.0:
             raise ValueError("alignment_shape_weight must be in [0, 1]")
         if self.reference_conformers < 1 or self.max_conformers < 1 or self.max_isomers < 1:
@@ -160,6 +171,7 @@ class QueryProfileRecord:
         """Return ``Config`` keyword overrides encoded by this query profile."""
         return {
             "reference_smiles": self.smiles,
+            "conformer_engine": self.conformer_engine,
             "color_ff": self.color_ff,
             "alignment_shape_weight": self.alignment_shape_weight,
             "reference_conformers": self.reference_conformers,
@@ -187,6 +199,7 @@ class QueryProfileRecord:
             "equalize_stereo_confs": self.equalize_stereo_confs,
             "reference_rmsd": self.reference_rmsd,
             "reference_attempts": self.reference_attempts,
+            "conformer_engine": self.conformer_engine,
             "evidence": dict(self.evidence),
             "warnings": list(self.warnings),
             "calibrated_at": self.calibrated_at,
@@ -213,6 +226,7 @@ class QueryProfileRecord:
                 None if data.get("reference_rmsd") is None else float(data["reference_rmsd"])
             ),
             reference_attempts=int(data.get("reference_attempts", 250)),
+            conformer_engine=str(data.get("conformer_engine") or "ETKDGv3"),
             evidence=dict(data.get("evidence", {})),
             warnings=tuple(str(w) for w in data.get("warnings", ())),
             calibrated_at=str(data.get("calibrated_at", "")),

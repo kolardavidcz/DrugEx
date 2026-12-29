@@ -35,7 +35,7 @@ if command -v uv >/dev/null 2>&1; then
     --extra-index-url https://pypi.org/simple \
     torch
   uv pip install --python "$VENV_DIR/bin/python" \
-    rdkit cdpkit scipy pandas numpy scikit-learn tqdm matplotlib gitpython networkx requests ruff setuptools setuptools-scm wheel
+    "rdkit>=2026.09" cdpkit scipy pandas numpy scikit-learn tqdm matplotlib gitpython networkx requests ruff setuptools setuptools-scm wheel
   uv pip install --python "$VENV_DIR/bin/python" --no-build-isolation --no-deps -e "$REPO_ROOT"
 else
   "$VENV_DIR/bin/python" -m pip install --upgrade pip setuptools setuptools-scm wheel
@@ -44,7 +44,7 @@ else
     --extra-index-url https://pypi.org/simple \
     torch
   "$VENV_DIR/bin/python" -m pip install \
-    rdkit cdpkit scipy pandas numpy scikit-learn tqdm matplotlib gitpython networkx requests ruff
+    "rdkit>=2026.09" cdpkit scipy pandas numpy scikit-learn tqdm matplotlib gitpython networkx requests ruff
   "$VENV_DIR/bin/python" -m pip install --no-deps --no-build-isolation -e "$REPO_ROOT"
 fi
 

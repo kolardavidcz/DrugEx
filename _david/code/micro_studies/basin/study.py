@@ -521,6 +521,8 @@ def evaluate_molecules(
 
     cfg = Config(
         color_ff=color_ff,
+        conformer_engine="ETKDGv3",
+        reference_selection="butina_rmsd_pred",
         reference_conformers=4,
         max_conformers=30,
         max_isomers=4,

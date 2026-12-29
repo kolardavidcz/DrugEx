@@ -1320,6 +1320,8 @@ def _build_d5_pool_and_scaling_chart(flagship_df: pd.DataFrame) -> dict[str, Any
 
         # 2. NEW persistent LPT pool (production parallel_embed + ComboROCSScorer)
         cfg_par = Config(
+            conformer_engine="ETKDGv3",
+            reference_selection="butina_rmsd_pred",
             max_conformers=max_confs,
             reference_conformers=4,
             color_ff="fdef",
@@ -1327,6 +1329,8 @@ def _build_d5_pool_and_scaling_chart(flagship_df: pd.DataFrame) -> dict[str, Any
             seed=42,
         )
         cfg_ser = Config(
+            conformer_engine="ETKDGv3",
+            reference_selection="butina_rmsd_pred",
             max_conformers=max_confs,
             reference_conformers=4,
             color_ff="fdef",

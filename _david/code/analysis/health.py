@@ -91,13 +91,24 @@ def _health_sources(run_dir: Path) -> dict[str, Any]:
 
 def _config_deltas(config: dict[str, Any]) -> list[str]:
     """Minimal ``name=value`` overrides reconstructing ``config`` relative to ``Config()``."""
+    if not config:
+        return []
     defaults = Config()
-    deltas: list[str] = []
     skip = {"output_root", "n_jobs"}
+    try:
+        norm_map: dict[str, Any] = dataclasses.asdict(Config.from_dict(config))
+        compare_keys = (set(config.keys()) | {"conformer_engine"}) - skip
+    except (ValueError, TypeError):
+        norm_map = dict(config)
+        if not norm_map.get("conformer_engine"):
+            norm_map["conformer_engine"] = "ETKDGv3"
+        compare_keys = (set(config.keys()) | {"conformer_engine"}) - skip
+
+    deltas: list[str] = []
     for field in dataclasses.fields(Config):
-        if field.name in skip or field.name not in config:
+        if field.name not in compare_keys or field.name not in norm_map:
             continue
-        raw = config[field.name]
+        raw = norm_map[field.name]
         default = getattr(defaults, field.name)
         raw_cmp: Any = tuple(raw) if isinstance(default, tuple) and isinstance(raw, list) else raw
         if raw_cmp == default or raw is None:

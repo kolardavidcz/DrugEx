@@ -849,10 +849,25 @@ def _run_audit_phase_in_process(
                 "sa_med": round(float(vdf["SA_raw"].median()), 3) if "SA_raw" in vdf else float("nan"),
                 "qed_med": round(float(vdf["QED_raw"].median()), 3) if "QED_raw" in vdf else float("nan"),
             }
+    run_cfg_path = run_dir / "config.json"
+    run_cfg = (
+        json.loads(run_cfg_path.read_text(encoding="utf-8"))
+        if run_cfg_path.is_file()
+        else manifest.get("config", {})
+    )
     res = {
         "label": label,
         "native_engine": native_engine,
         "run_dir": str(run_dir),
+        "run_config": run_cfg,
+        "audit_config": {
+            "audit_n_prior": cfg.audit_n_prior,
+            "audit_n_rl_all": cfg.audit_n_rl_all,
+            "audit_n_rl_top": cfg.audit_n_rl_top,
+            "audit_c_per_iso": cfg.audit_c_per_iso,
+            "seed": cfg.seed,
+            "n_jobs": cfg.n_jobs,
+        },
         "rl_wall_min": round(wall_s / 60.0, 2),
         "audit_wall_min": round(audit_s / 60.0, 2),
         "state": manifest.get("state"),
@@ -868,7 +883,9 @@ def _run_audit_phase_in_process(
         "cohorts": cohort_stats,
         "tests_vs_prior": tests,
     }
-    (out_dir / f"audit_{label}.json").write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
+    (out_dir / f"audit_{label}.json").write_text(
+        json.dumps(_sanitize_json(res), indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
 
 
 def _run_audit_subprocess(
@@ -918,7 +935,7 @@ def _run_audit_subprocess(
 
 
 def _gate_scorecard_lines(r: dict[str, Any]) -> list[str]:
-    """Compute automated PASS / WARN / FAIL risk gates for one completed CONFORGE RL audit."""
+    """Compute automated PASS / WARN / FAIL risk gates for one completed RL audit."""
     out = [f"### Automated Risk-Gate Scorecard (`{r['label']}`)", "", "| Gate | Criterion | Observed | Status |", "|:---|:---|:---|:---|"]
     rss = r.get("rss", {})
     drift = float(rss.get("worker_drift_mb", 0.0))
@@ -926,12 +943,18 @@ def _gate_scorecard_lines(r: dict[str, Any]) -> list[str]:
     g1 = "PASS" if abs(drift) < 150.0 and peak_pss < 12000.0 else ("WARN" if abs(drift) < 300.0 else "FAIL")
     out.append(f"| **1. Worker RAM / Cache Stability** | `|drift| < 150 MB` & `PSS < 12 GB` | `drift = {drift:+.1f} MB`, `peak PSS = {peak_pss:.0f} MB` | **{g1}** |")
 
-    cf_st = r.get("timing", {}).get("conforge_stats") or {}
-    tot_iso = max(1, int(cf_st.get("isomers_total", 0)))
-    zf_pct = 100.0 * int(cf_st.get("zero_conf_fails", 0)) / tot_iso
-    to_pct = 100.0 * int(cf_st.get("timeouts", 0)) / tot_iso
-    g2 = "PASS" if zf_pct < 2.0 and to_pct < 2.0 else ("WARN" if zf_pct < 5.0 and to_pct < 5.0 else "FAIL")
-    out.append(f"| **2. CDPKit Reliability** | `zero_conf < 2%` & `timeouts < 2%` | `zero_conf = {zf_pct:.2f}%`, `timeouts = {to_pct:.2f}%` | **{g2}** |")
+    native_eng = str(r.get("native_engine") or "CONFORGE")
+    if native_eng != "CONFORGE":
+        out.append(
+            f"| **2. CDPKit Reliability** | `zero_conf < 2%` & `timeouts < 2%` | `N/A ({native_eng})` | **N/A** |"
+        )
+    else:
+        cf_st = r.get("timing", {}).get("conforge_stats") or {}
+        tot_iso = max(1, int(cf_st.get("isomers_total", 0)))
+        zf_pct = 100.0 * int(cf_st.get("zero_conf_fails", 0)) / tot_iso
+        to_pct = 100.0 * int(cf_st.get("timeouts", 0)) / tot_iso
+        g2 = "PASS" if zf_pct < 2.0 and to_pct < 2.0 else ("WARN" if zf_pct < 5.0 and to_pct < 5.0 else "FAIL")
+        out.append(f"| **2. CDPKit Reliability** | `zero_conf < 2%` & `timeouts < 2%` | `zero_conf = {zf_pct:.2f}%`, `timeouts = {to_pct:.2f}%` | **{g2}** |")
 
     p_c = r.get("cohorts", {}).get("Prior", {})
     top_c = r.get("cohorts", {}).get("RL_Desired_Top", {})
@@ -948,12 +971,16 @@ def _gate_scorecard_lines(r: dict[str, Any]) -> list[str]:
         g4 = "PASS" if rl_str <= 5.0 else ("WARN" if rl_str <= 8.0 else "FAIL")
         out.append(f"| **4. No Strain Hacking (`MMFF94s D=78.4`)** | `RL_Top med same-iso strain <= 5.0` | `Prior = {p_str:.2f}` -> `RL_Top = {rl_str:.2f} kcal/mol` (`>8: {top_c['pct_strain_gt8']:.1f}%`) | **{g4}** |")
 
-        d_etk = float(top_c["rocs_etkdg_sp_mean"]) - float(p_c["rocs_etkdg_sp_mean"])
+        if native_eng == "ETKDGv3":
+            r1_lbl, r1_key, p1_key = "ΔCONFORGE", "rocs_conforge_mean", "p_mwu_conforge_ruler"
+        else:
+            r1_lbl, r1_key, p1_key = "ΔETKDG", "rocs_etkdg_sp_mean", "p_mwu_etkdg_ruler"
+        d1 = float(top_c[r1_key]) - float(p_c[r1_key])
         d_mmff = float(top_c["rocs_mmff94s_mean"]) - float(p_c["rocs_mmff94s_mean"])
-        p_etk = float(t_top.get("p_mwu_etkdg_ruler", 1.0))
+        p1 = float(t_top.get(p1_key, 1.0))
         p_mmff = float(t_top.get("p_mwu_mmff94s_ruler", 1.0))
-        g5 = "PASS" if (d_etk > 0.05 and d_mmff > 0.05 and p_etk < 1e-4 and p_mmff < 1e-4) else ("WARN" if (d_etk > 0.0 and d_mmff > 0.0) else "FAIL")
-        out.append(f"| **5. Independent 3-Ruler Transfer** | `ΔETKDG > +0.05` & `ΔMMFF94s > +0.05` (`p < 1e-4`) | `ΔETKDG = {d_etk:+.4f}` (`p={p_etk:.1e}`), `ΔMMFF94s = {d_mmff:+.4f}` (`p={p_mmff:.1e}`) | **{g5}** |")
+        g5 = "PASS" if (d1 > 0.05 and d_mmff > 0.05 and p1 < 1e-4 and p_mmff < 1e-4) else ("WARN" if (d1 > 0.0 and d_mmff > 0.0) else "FAIL")
+        out.append(f"| **5. Independent 3-Ruler Transfer** | `{r1_lbl} > +0.05` & `ΔMMFF94s > +0.05` (`p < 1e-4`) | `{r1_lbl} = {d1:+.4f}` (`p={p1:.1e}`), `ΔMMFF94s = {d_mmff:+.4f}` (`p={p_mmff:.1e}`) | **{g5}** |")
 
         p_iso = float(p_c.get("mean_n_isos", float("nan")))
         rl_iso = float(top_c.get("mean_n_isos", float("nan")))
@@ -963,17 +990,140 @@ def _gate_scorecard_lines(r: dict[str, Any]) -> list[str]:
     return out
 
 
-def _write_report(results: list[dict[str, Any]], cfg: AuditConfig) -> None:
+def _sanitize_json(obj: Any) -> Any:
+    """Recursively convert non-finite floats (``NaN``/``inf``) to ``None`` for strict JSON."""
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_sanitize_json(v) for v in obj]
+    return obj
+
+
+def _backfill_legacy_run_config(audit_path: Path, r: dict[str, Any]) -> dict[str, Any]:
+    """Recover ``run_config`` for legacy audit JSONs from sibling ``run_meta/config.json`` or ``run_dir``."""
+    if r.get("run_config"):
+        return r
+    candidates = [audit_path.parent / "run_meta" / "config.json"]
+    if r.get("run_dir"):
+        candidates.append(Path(str(r["run_dir"])) / "config.json")
+    for cfg_path in candidates:
+        if cfg_path.exists():
+            try:
+                raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+                out = dict(r)
+                out["run_config"] = {
+                    k: raw[k]
+                    for k in (
+                        "epochs",
+                        "n_prior",
+                        "n_samples",
+                        "n_final",
+                        "batch_size",
+                        "max_conformers",
+                        "reference_conformers",
+                        "color_ff",
+                        "qed_reward_one",
+                        "scheme",
+                        "seed",
+                        "conformer_engine",
+                        "reference_selection",
+                    )
+                    if k in raw
+                }
+                return out
+            except Exception:
+                continue
+    return r
+
+
+def _extract_run_schedule(
+    r: dict[str, Any], cfg: AuditConfig, *, is_merge: bool = False
+) -> tuple[str, str]:
+    """Extract RL and post-RL audit schedule descriptions from one audit JSON."""
+    rc = r.get("run_config") or {}
+    ac = r.get("audit_config") or {}
+    traj = r.get("trajectory") or []
+    arms = r.get("arms") or {}
+    timing = r.get("timing") or {}
+    cohorts = r.get("cohorts") or {}
+
+    epochs = rc.get("epochs") or (traj[-1].get("epoch") if traj else None) or (None if is_merge else cfg.epochs)
+    n_prior = rc.get("n_prior") or (arms.get("prior") or {}).get("n") or (None if is_merge else cfg.n_prior)
+    n_final = rc.get("n_final") or (arms.get("desired_ratio_at_stop") or {}).get("n") or (None if is_merge else cfg.n_final)
+    n_samples = rc.get("n_samples")
+    batch_size = rc.get("batch_size")
+    max_conf = rc.get("max_conformers")
+    seed = rc.get("seed") if "seed" in rc else (arms.get("prior") or {}).get("seed", cfg.seed)
+    n_jobs = timing.get("n_workers") or ac.get("n_jobs") or cfg.n_jobs
+    color_ff = rc.get("color_ff", "fdef")
+    qed_one = float(rc.get("qed_reward_one", 0.80))
+    scheme = rc.get("scheme", "PRCD")
+    k_refs = rc.get("reference_conformers", 4)
+
+    def _fmt(name: str, val: Any, cli_val: Any, suffix: str = "") -> str:
+        if val is not None:
+            return f"`{name}={val}{suffix}`"
+        return f"`{name}=unrecorded`" if is_merge else f"`{name}={cli_val}{suffix} (cli)`"
+
+    ep_str = f"`{epochs}`" if epochs is not None else "`unrecorded`"
+    np_str = f"`n_prior={n_prior}`" if n_prior is not None else "`n_prior=unrecorded`"
+    nf_str = f"`n_final={n_final}`" if n_final is not None else "`n_final=unrecorded`"
+    ns_str = _fmt("n_samples", n_samples, cfg.n_samples)
+    bs_str = _fmt("batch_size", batch_size, cfg.batch_size)
+    c_str = _fmt("C", max_conf, cfg.max_conformers, "/iso")
+    rl_line = (
+        f"{ep_str} epochs, {np_str}, {ns_str}, {nf_str}, {bs_str}, "
+        f"{c_str}, `K={k_refs}`, `color_ff={color_ff}`, `qed_reward_one={qed_one:.2f}`, "
+        f"`{scheme}`, `seed={seed}`, `n_jobs={n_jobs}` (`forkserver`, `OMP/OPENBLAS=1`)."
+    )
+    a_prior = ac.get("audit_n_prior") or (cohorts.get("Prior") or {}).get("n") or cfg.audit_n_prior
+    a_rl = ac.get("audit_n_rl_all") or (cohorts.get("RL_All") or {}).get("n") or cfg.audit_n_rl_all
+    a_top = ac.get("audit_n_rl_top") or (cohorts.get("RL_Desired_Top") or {}).get("n") or cfg.audit_n_rl_top
+    a_c = ac.get("audit_c_per_iso") or cfg.audit_c_per_iso
+    audit_line = (
+        f"Sections 2–3 evaluate up to `{a_prior}` Prior, `{a_rl}` RL_All, and `{a_top}` RL_Desired_Top "
+        f"molecules at `C={a_c}/iso` across ALL enumerated stereoisomers with exact RL prep parity "
+        f"(`max_heavy_atoms=45`, `max_rotatable_bonds=15`, `CANONICALIZE_TAUTOMER=True`). "
+        f"Strain is strictly same-stereoisomer."
+    )
+    return rl_line, audit_line
+
+
+def _write_report(
+    results: list[dict[str, Any]], cfg: AuditConfig, *, is_merge: bool = False
+) -> None:
     """Write human-readable pedagogical Markdown report answering all pre-MetaCentrum risk gates."""
+    engines = {str(r.get("native_engine") or "CONFORGE") for r in results}
+    if engines == {"CONFORGE"}:
+        title = "# Closed-Loop RL Risk-Verification Report: `CONFORGE` (`CF_Best × CF_Best`)"
+    elif engines == {"ETKDGv3"}:
+        title = "# Closed-Loop RL Risk-Verification Report: `ETKDGv3` (`ETKDG_SP_1.0xRP`)"
+    else:
+        title = "# Closed-Loop RL Risk-Verification Report: `CONFORGE` (`CF_Best`) vs. `ETKDGv3` (`ETKDG_SP`)"
+
+    schedules = [(_extract_run_schedule(r, cfg, is_merge=is_merge), r["label"]) for r in results]
+    uniq_rl = {s[0][0] for s in schedules}
+    uniq_audit = {s[0][1] for s in schedules}
     lines = [
         "> [!CAUTION] AI-UNREVIEWED NOTES — NOT YET VERIFIED BY HUMAN.",
         "",
-        "# Closed-Loop RL Risk-Verification Report: `CONFORGE` (`CF_Best × CF_Best`)",
-        "",
-        f"- **Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')} · **RL Schedule:** `{cfg.epochs}` epochs, `n_prior={cfg.n_prior}`, `n_samples={cfg.n_samples}`, `n_final={cfg.n_final}`, `batch_size={cfg.batch_size}`, `C={cfg.max_conformers}/iso`, `K=4`, `color_ff=fdef`, `qed_reward_one=0.80`, `PRCD`, `seed={cfg.seed}`, `n_jobs={cfg.n_jobs}` (`forkserver`, `OMP/OPENBLAS=1`).",
-        f"- **Post-RL Audit Settings:** Sections 2–3 evaluate up to `{cfg.audit_n_prior}` Prior, `{cfg.audit_n_rl_all}` RL_All, and `{cfg.audit_n_rl_top}` RL_Desired_Top molecules at `C={cfg.audit_c_per_iso}/iso` across ALL enumerated stereoisomers with exact RL prep parity (`max_heavy_atoms=45`, `max_rotatable_bonds=15`, `CANONICALIZE_TAUTOMER=True`). Strain is strictly same-stereoisomer.",
+        title,
         "",
     ]
+    if len(uniq_rl) == 1 and schedules:
+        lines.append(f"- **Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')} · **RL Schedule:** {schedules[0][0][0]}")
+    else:
+        lines.append(f"- **Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+        for (rl_line, _), lbl in schedules:
+            lines.append(f"- **RL Schedule (`{lbl}`):** {rl_line}")
+    if len(uniq_audit) == 1 and schedules:
+        lines.append(f"- **Post-RL Audit Settings:** {schedules[0][0][1]}")
+    else:
+        for (_, audit_line), lbl in schedules:
+            lines.append(f"- **Post-RL Audit Settings (`{lbl}`):** {audit_line}")
+    lines.append("")
     for r in results:
         lines.extend(_gate_scorecard_lines(r))
     lines += [
@@ -988,18 +1138,22 @@ def _write_report(results: list[dict[str, Any]], cfg: AuditConfig) -> None:
         s_arm = arms.get("desired_ratio_at_stop", {})
         rss = r.get("rss", {})
         cf_st = r.get("timing", {}).get("conforge_stats")
-        if cf_st:
-            tot_iso = max(1, int(cf_st.get("isomers_total", 0)))
-            cf_str = (
-                f"{cf_st.get('zero_conf_fails', 0)}/{tot_iso} "
-                f"({100.0 * cf_st.get('zero_conf_fails', 0) / tot_iso:.2f}%) / "
-                f"{cf_st.get('timeouts', 0)} TO "
-                f"(hits={cf_st.get('score_cache_hits', 0)}, misses={cf_st.get('score_cache_misses', 0)})"
-            )
+        native_eng = str(r.get("native_engine") or ("CONFORGE" if cf_st else "ETKDGv3"))
+        if native_eng == "CONFORGE":
+            if cf_st:
+                tot_iso = max(1, int(cf_st.get("isomers_total", 0)))
+                cf_str = (
+                    f"{cf_st.get('zero_conf_fails', 0)}/{tot_iso} "
+                    f"({100.0 * cf_st.get('zero_conf_fails', 0) / tot_iso:.2f}%) / "
+                    f"{cf_st.get('timeouts', 0)} TO "
+                    f"(hits={cf_st.get('score_cache_hits', 0)}, misses={cf_st.get('score_cache_misses', 0)})"
+                )
+            else:
+                cf_str = "not recorded"
             eng = "CONFORGE (`CF_Best`)"
         else:
-            cf_str = "N/A (`ETKDGv3`)"
-            eng = "ETKDGv3 (`ETKDG_SP`)"
+            cf_str = f"N/A (`{native_eng}`)"
+            eng = f"{native_eng} (`ETKDG_SP`)"
         lines.append(
             f"| `{r['label']}` | {eng} | `{r['rl_wall_min']:.1f}` | "
             f"`{100.0 * float(p_arm.get('desired_ratio', 0.0)):.2f}%` | "
@@ -1187,8 +1341,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.merge_audits:
         cfg.out_dir.mkdir(parents=True, exist_ok=True)
-        merged = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.merge_audits]
-        _write_report(merged, cfg)
+        merged = [
+            _backfill_legacy_run_config(Path(p), json.loads(Path(p).read_text(encoding="utf-8")))
+            for p in args.merge_audits
+        ]
+        _write_report(merged, cfg, is_merge=True)
         logger.info(f"Merged {len(merged)} audit JSONs -> {cfg.out_dir / 'REPORT.md'}")
         return 0
 
