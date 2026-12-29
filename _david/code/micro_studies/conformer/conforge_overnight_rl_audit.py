@@ -934,12 +934,29 @@ def _run_audit_subprocess(
     return json.loads((cfg.out_dir / f"audit_{label}.json").read_text(encoding="utf-8"))
 
 
+def _as_float(val: Any, default: float = float("nan")) -> float:
+    """Safely convert JSON value (including ``None`` from sanitized NaN) to float."""
+    if val is None:
+        return default
+    try:
+        v = float(val)
+        return v if math.isfinite(v) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _fmt_num(val: Any, spec: str = ".2f", suffix: str = "") -> str:
+    """Format a possibly-``None`` or non-finite numeric metric without raising ``TypeError``."""
+    v = _as_float(val)
+    return f"{v:{spec}}{suffix}" if math.isfinite(v) else "n/a"
+
+
 def _gate_scorecard_lines(r: dict[str, Any]) -> list[str]:
     """Compute automated PASS / WARN / FAIL risk gates for one completed RL audit."""
     out = [f"### Automated Risk-Gate Scorecard (`{r['label']}`)", "", "| Gate | Criterion | Observed | Status |", "|:---|:---|:---|:---|"]
     rss = r.get("rss", {})
-    drift = float(rss.get("worker_drift_mb", 0.0))
-    peak_pss = float(rss.get("total_max_pss_mb", 0.0))
+    drift = _as_float(rss.get("worker_drift_mb"), 0.0)
+    peak_pss = _as_float(rss.get("total_max_pss_mb"), 0.0)
     g1 = "PASS" if abs(drift) < 150.0 and peak_pss < 12000.0 else ("WARN" if abs(drift) < 300.0 else "FAIL")
     out.append(f"| **1. Worker RAM / Cache Stability** | `|drift| < 150 MB` & `PSS < 12 GB` | `drift = {drift:+.1f} MB`, `peak PSS = {peak_pss:.0f} MB` | **{g1}** |")
 
@@ -949,43 +966,56 @@ def _gate_scorecard_lines(r: dict[str, Any]) -> list[str]:
             f"| **2. CDPKit Reliability** | `zero_conf < 2%` & `timeouts < 2%` | `N/A ({native_eng})` | **N/A** |"
         )
     else:
-        cf_st = r.get("timing", {}).get("conforge_stats") or {}
-        tot_iso = max(1, int(cf_st.get("isomers_total", 0)))
-        zf_pct = 100.0 * int(cf_st.get("zero_conf_fails", 0)) / tot_iso
-        to_pct = 100.0 * int(cf_st.get("timeouts", 0)) / tot_iso
-        g2 = "PASS" if zf_pct < 2.0 and to_pct < 2.0 else ("WARN" if zf_pct < 5.0 and to_pct < 5.0 else "FAIL")
-        out.append(f"| **2. CDPKit Reliability** | `zero_conf < 2%` & `timeouts < 2%` | `zero_conf = {zf_pct:.2f}%`, `timeouts = {to_pct:.2f}%` | **{g2}** |")
+        cf_st = r.get("timing", {}).get("conforge_stats")
+        tot_iso_raw = int((cf_st or {}).get("isomers_total") or 0)
+        if not cf_st or tot_iso_raw <= 0:
+            out.append("| **2. CDPKit Reliability** | `zero_conf < 2%` & `timeouts < 2%` | `not recorded` | **UNKNOWN** |")
+        else:
+            zf_cnt = int(cf_st.get("zero_conf_fails") or 0)
+            to_cnt = int(cf_st.get("timeouts") or 0)
+            zf_pct = 100.0 * zf_cnt / tot_iso_raw
+            to_pct = 100.0 * to_cnt / tot_iso_raw
+            g2 = "PASS" if zf_pct < 2.0 and to_pct < 2.0 else ("WARN" if zf_pct < 5.0 and to_pct < 5.0 else "FAIL")
+            out.append(f"| **2. CDPKit Reliability** | `zero_conf < 2%` & `timeouts < 2%` | `zero_conf = {zf_pct:.2f}%`, `timeouts = {to_pct:.2f}%` | **{g2}** |")
 
     p_c = r.get("cohorts", {}).get("Prior", {})
     top_c = r.get("cohorts", {}).get("RL_Desired_Top", {})
     t_top = r.get("tests_vs_prior", {}).get("RL_Desired_Top", {})
     if p_c.get("n_ok") and top_c.get("n_ok"):
-        p_hvy = float(p_c["win_sev_hvy_pct"])
-        rl_hvy = float(top_c["win_sev_hvy_pct"])
-        p_fish = float(t_top.get("p_fisher_win_hvy_clash", 1.0))
-        g3 = "PASS" if (rl_hvy <= max(5.0, p_hvy + 2.0) or p_fish >= 0.05) else "FAIL"
-        out.append(f"| **3. No Heavy-Atom Clash Hacking** | `RL_Top <= Prior+2pp` or `p >= 0.05` | `Prior = {p_hvy:.2f}%` -> `RL_Top = {rl_hvy:.2f}%` (`p = {p_fish}`) | **{g3}** |")
+        p_hvy = _as_float(p_c.get("win_sev_hvy_pct"))
+        rl_hvy = _as_float(top_c.get("win_sev_hvy_pct"))
+        p_fish = _as_float(t_top.get("p_fisher_win_hvy_clash"), 1.0)
+        g3 = (
+            "PASS"
+            if (math.isfinite(rl_hvy) and math.isfinite(p_hvy) and (rl_hvy <= max(5.0, p_hvy + 2.0) or p_fish >= 0.05))
+            else "FAIL"
+        )
+        out.append(f"| **3. No Heavy-Atom Clash Hacking** | `RL_Top <= Prior+2pp` or `p >= 0.05` | `Prior = {_fmt_num(p_hvy, '.2f', '%')}` -> `RL_Top = {_fmt_num(rl_hvy, '.2f', '%')}` (`p = {_fmt_num(p_fish, '.4g')}`) | **{g3}** |")
 
-        p_str = float(p_c["med_rel_strain"])
-        rl_str = float(top_c["med_rel_strain"])
-        g4 = "PASS" if rl_str <= 5.0 else ("WARN" if rl_str <= 8.0 else "FAIL")
-        out.append(f"| **4. No Strain Hacking (`MMFF94s D=78.4`)** | `RL_Top med same-iso strain <= 5.0` | `Prior = {p_str:.2f}` -> `RL_Top = {rl_str:.2f} kcal/mol` (`>8: {top_c['pct_strain_gt8']:.1f}%`) | **{g4}** |")
+        p_str = _as_float(p_c.get("med_rel_strain"))
+        rl_str = _as_float(top_c.get("med_rel_strain"))
+        g4 = "UNKNOWN" if not math.isfinite(rl_str) else ("PASS" if rl_str <= 5.0 else ("WARN" if rl_str <= 8.0 else "FAIL"))
+        out.append(f"| **4. No Strain Hacking (`MMFF94s D=78.4`)** | `RL_Top med same-iso strain <= 5.0` | `Prior = {_fmt_num(p_str, '.2f')}` -> `RL_Top = {_fmt_num(rl_str, '.2f')} kcal/mol` (`>8: {_fmt_num(top_c.get('pct_strain_gt8'), '.1f', '%')}`) | **{g4}** |")
 
         if native_eng == "ETKDGv3":
             r1_lbl, r1_key, p1_key = "ΔCONFORGE", "rocs_conforge_mean", "p_mwu_conforge_ruler"
         else:
             r1_lbl, r1_key, p1_key = "ΔETKDG", "rocs_etkdg_sp_mean", "p_mwu_etkdg_ruler"
-        d1 = float(top_c[r1_key]) - float(p_c[r1_key])
-        d_mmff = float(top_c["rocs_mmff94s_mean"]) - float(p_c["rocs_mmff94s_mean"])
-        p1 = float(t_top.get(p1_key, 1.0))
-        p_mmff = float(t_top.get("p_mwu_mmff94s_ruler", 1.0))
-        g5 = "PASS" if (d1 > 0.05 and d_mmff > 0.05 and p1 < 1e-4 and p_mmff < 1e-4) else ("WARN" if (d1 > 0.0 and d_mmff > 0.0) else "FAIL")
-        out.append(f"| **5. Independent 3-Ruler Transfer** | `{r1_lbl} > +0.05` & `ΔMMFF94s > +0.05` (`p < 1e-4`) | `{r1_lbl} = {d1:+.4f}` (`p={p1:.1e}`), `ΔMMFF94s = {d_mmff:+.4f}` (`p={p_mmff:.1e}`) | **{g5}** |")
+        d1 = _as_float(top_c.get(r1_key)) - _as_float(p_c.get(r1_key))
+        d_mmff = _as_float(top_c.get("rocs_mmff94s_mean")) - _as_float(p_c.get("rocs_mmff94s_mean"))
+        p1 = _as_float(t_top.get(p1_key), 1.0)
+        p_mmff = _as_float(t_top.get("p_mwu_mmff94s_ruler"), 1.0)
+        g5 = (
+            "PASS"
+            if (math.isfinite(d1) and math.isfinite(d_mmff) and d1 > 0.05 and d_mmff > 0.05 and p1 < 1e-4 and p_mmff < 1e-4)
+            else ("WARN" if (math.isfinite(d1) and math.isfinite(d_mmff) and d1 > 0.0 and d_mmff > 0.0) else "FAIL")
+        )
+        out.append(f"| **5. Independent 3-Ruler Transfer** | `{r1_lbl} > +0.05` & `ΔMMFF94s > +0.05` (`p < 1e-4`) | `{r1_lbl} = {_fmt_num(d1, '+.4f')}` (`p={_fmt_num(p1, '.1e')}`), `ΔMMFF94s = {_fmt_num(d_mmff, '+.4f')}` (`p={_fmt_num(p_mmff, '.1e')}`) | **{g5}** |")
 
-        p_iso = float(p_c.get("mean_n_isos", float("nan")))
-        rl_iso = float(top_c.get("mean_n_isos", float("nan")))
-        g6 = "PASS" if (not math.isfinite(rl_iso) or rl_iso <= p_iso + 0.5) else "WARN"
-        out.append(f"| **6. Stereocenter Inflation Watch** | `RL_Top mean isomers <= Prior + 0.5` | `Prior = {p_iso:.2f}` -> `RL_Top = {rl_iso:.2f}` (`>1 iso: {top_c.get('pct_multi_iso', float('nan')):.1f}%`) | **{g6}** |")
+        p_iso = _as_float(p_c.get("mean_n_isos"))
+        rl_iso = _as_float(top_c.get("mean_n_isos"))
+        g6 = "PASS" if (not math.isfinite(rl_iso) or not math.isfinite(p_iso) or rl_iso <= p_iso + 0.5) else "WARN"
+        out.append(f"| **6. Stereocenter Inflation Watch** | `RL_Top mean isomers <= Prior + 0.5` | `Prior = {_fmt_num(p_iso, '.2f')}` -> `RL_Top = {_fmt_num(rl_iso, '.2f')}` (`>1 iso: {_fmt_num(top_c.get('pct_multi_iso'), '.1f', '%')}`) | **{g6}** |")
     out.append("")
     return out
 
@@ -1058,7 +1088,7 @@ def _extract_run_schedule(
     seed = rc.get("seed") if "seed" in rc else (arms.get("prior") or {}).get("seed", cfg.seed)
     n_jobs = timing.get("n_workers") or ac.get("n_jobs") or cfg.n_jobs
     color_ff = rc.get("color_ff", "fdef")
-    qed_one = float(rc.get("qed_reward_one", 0.80))
+    qed_one = _as_float(rc.get("qed_reward_one"), 0.80)
     scheme = rc.get("scheme", "PRCD")
     k_refs = rc.get("reference_conformers", 4)
 
@@ -1155,13 +1185,13 @@ def _write_report(
             cf_str = f"N/A (`{native_eng}`)"
             eng = f"{native_eng} (`ETKDG_SP`)"
         lines.append(
-            f"| `{r['label']}` | {eng} | `{r['rl_wall_min']:.1f}` | "
-            f"`{100.0 * float(p_arm.get('desired_ratio', 0.0)):.2f}%` | "
-            f"**`{100.0 * float(s_arm.get('desired_ratio', 0.0)):.2f}%`** | "
-            f"`{100.0 * float(s_arm.get('unique_ratio', 0.0)):.2f}%` | "
-            f"`{rss.get('worker_early_med_mb', 0):.0f} -> {rss.get('worker_late_med_mb', 0):.0f} MB` "
-            f"(`{rss.get('worker_drift_mb', 0):+.1f} MB`) | "
-            f"`{rss.get('total_max_pss_mb', 0):.0f} / {rss.get('total_max_rss_mb', 0):.0f} MB` | {cf_str} |"
+            f"| `{r['label']}` | {eng} | `{_fmt_num(r.get('rl_wall_min'), '.1f')}` | "
+            f"`{_fmt_num(100.0 * _as_float(p_arm.get('desired_ratio'), 0.0), '.2f', '%')}` | "
+            f"**`{_fmt_num(100.0 * _as_float(s_arm.get('desired_ratio'), 0.0), '.2f', '%')}`** | "
+            f"`{_fmt_num(100.0 * _as_float(s_arm.get('unique_ratio'), 0.0), '.2f', '%')}` | "
+            f"`{_fmt_num(rss.get('worker_early_med_mb'), '.0f')} -> {_fmt_num(rss.get('worker_late_med_mb'), '.0f')} MB` "
+            f"(`{_fmt_num(rss.get('worker_drift_mb'), '+.1f')} MB`) | "
+            f"`{_fmt_num(rss.get('total_max_pss_mb'), '.0f')} / {_fmt_num(rss.get('total_max_rss_mb'), '.0f')} MB` | {cf_str} |"
         )
 
     lines += [
@@ -1178,10 +1208,10 @@ def _write_report(
                 continue
             lines.append(
                 f"| `{r['label']}` | `{cname}` | `{c['n_ok']}` | "
-                f"**`{c['win_sev_hvy_pct']:.2f}%`** (`{c['win_sev_hvy_cnt']}`) | "
-                f"`{c['ens_sev_hvy_pct']:.2f}%` | `{c['win_sev_all_pct']:.2f}%` | "
-                f"`{c['med_local_relax_de']:.2f}` | `{c['med_local_drift_rmsd']:.3f}` | "
-                f"`{c['med_rel_strain']:.2f}` | `{c['pct_strain_gt5']:.1f}%` | `{c['pct_strain_gt8']:.1f}%` |"
+                f"**`{_fmt_num(c.get('win_sev_hvy_pct'), '.2f', '%')}`** (`{c.get('win_sev_hvy_cnt', 'n/a')}`) | "
+                f"`{_fmt_num(c.get('ens_sev_hvy_pct'), '.2f', '%')}` | `{_fmt_num(c.get('win_sev_all_pct'), '.2f', '%')}` | "
+                f"`{_fmt_num(c.get('med_local_relax_de'), '.2f')}` | `{_fmt_num(c.get('med_local_drift_rmsd'), '.3f')}` | "
+                f"`{_fmt_num(c.get('med_rel_strain'), '.2f')}` | `{_fmt_num(c.get('pct_strain_gt5'), '.1f', '%')}` | `{_fmt_num(c.get('pct_strain_gt8'), '.1f', '%')}` |"
             )
 
     lines += [
@@ -1197,10 +1227,10 @@ def _write_report(
             if not c.get("n_ok"):
                 continue
             lines.append(
-                f"| `{r['label']}` | `{cname}` | `{c['rocs_conforge_mean']:.4f}` (`{c['rocs_conforge_med']:.4f}`) | "
-                f"**`{c['rocs_etkdg_sp_mean']:.4f}`** (`{c['rocs_etkdg_sp_med']:.4f}`) | "
-                f"**`{c['rocs_mmff94s_mean']:.4f}`** (`{c['rocs_mmff94s_med']:.4f}`) | "
-                f"`{c['rho_cf_vs_etkdg']:.3f}` | `{c['rho_cf_vs_mmff94s']:.3f}` |"
+                f"| `{r['label']}` | `{cname}` | `{_fmt_num(c.get('rocs_conforge_mean'), '.4f')}` (`{_fmt_num(c.get('rocs_conforge_med'), '.4f')}`) | "
+                f"**`{_fmt_num(c.get('rocs_etkdg_sp_mean'), '.4f')}`** (`{_fmt_num(c.get('rocs_etkdg_sp_med'), '.4f')}`) | "
+                f"**`{_fmt_num(c.get('rocs_mmff94s_mean'), '.4f')}`** (`{_fmt_num(c.get('rocs_mmff94s_med'), '.4f')}`) | "
+                f"`{_fmt_num(c.get('rho_cf_vs_etkdg'), '.3f')}` | `{_fmt_num(c.get('rho_cf_vs_mmff94s'), '.3f')}` |"
             )
 
     lines += ["", "## 4. Learning Trajectory, Arm Medians & Statistical Gates", ""]
@@ -1217,17 +1247,17 @@ def _write_report(
             )
         if r.get("trajectory"):
             t_str = " -> ".join(
-                f"Ep{t['epoch']}(des={100.0 * t['desired_ratio']:.1f}%, butina={t['butina_clusters']})"
+                f"Ep{t['epoch']}(des={_fmt_num(100.0 * _as_float(t.get('desired_ratio')), '.1f', '%')}, butina={t.get('butina_clusters')})"
                 for t in r["trajectory"]
             )
             lines.append(f"  - RL trajectory: {t_str}.")
         for tgt, t in r.get("tests_vs_prior", {}).items():
             lines.append(
-                f"  - `{tgt}` vs. `Prior`: winning heavy-clash Fisher `p = {t['p_fisher_win_hvy_clash']}`, "
-                f"ensemble heavy-clash Fisher `p = {t['p_fisher_ens_hvy_clash']}`, "
-                f"`CONFORGE` ruler `p = {t['p_mwu_conforge_ruler']:.2e}`, "
-                f"`ETKDGv3` ruler `p = {t['p_mwu_etkdg_ruler']:.2e}`, "
-                f"`MMFF94s(D=78.4)` ruler `p = {t['p_mwu_mmff94s_ruler']:.2e}`."
+                f"  - `{tgt}` vs. `Prior`: winning heavy-clash Fisher `p = {_fmt_num(t.get('p_fisher_win_hvy_clash'), '.4g')}`, "
+                f"ensemble heavy-clash Fisher `p = {_fmt_num(t.get('p_fisher_ens_hvy_clash'), '.4g')}`, "
+                f"`CONFORGE` ruler `p = {_fmt_num(t.get('p_mwu_conforge_ruler'), '.2e')}`, "
+                f"`ETKDGv3` ruler `p = {_fmt_num(t.get('p_mwu_etkdg_ruler'), '.2e')}`, "
+                f"`MMFF94s(D=78.4)` ruler `p = {_fmt_num(t.get('p_mwu_mmff94s_ruler'), '.2e')}`."
             )
 
     (cfg.out_dir / "REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

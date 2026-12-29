@@ -1505,6 +1505,7 @@ def persist_bundle(
         record.smiles,
         color_ff=record.color_ff,
         alignment_shape_weight=record.alignment_shape_weight,
+        conformer_engine=record.conformer_engine,
     )
     bundle_dir = cache_root / f"{record.slug}_{cache_key}"
     bundle_dir.mkdir(parents=True, exist_ok=True)
