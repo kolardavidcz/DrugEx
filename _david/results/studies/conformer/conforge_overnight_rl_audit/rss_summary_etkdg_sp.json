@@ -1,0 +1,10 @@
+{
+  "samples": 4251,
+  "parent_max_rss_mb": 3816.0,
+  "worker_max_rss_mb": 782.3,
+  "total_max_pss_mb": 5265.5,
+  "total_max_rss_mb": 6876.0,
+  "worker_early_med_mb": 782.1,
+  "worker_late_med_mb": 574.8,
+  "worker_drift_mb": -207.3
+}
