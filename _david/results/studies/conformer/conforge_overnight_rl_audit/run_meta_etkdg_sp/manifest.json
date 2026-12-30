@@ -1,0 +1,293 @@
+{
+  "state": "complete",
+  "run": "20261229_0153_overnight_etkdg_sp",
+  "query": "C1[C@H]([C@H](OC2=CC(=CC(=C21)O)O)C3=CC(=C(C(=C3)O)O)O)OC(=O)C4=CC(=C(C(=C4)O)O)O",
+  "started": "2026-12-29T01:53:53",
+  "command": "/home/antigravity/kolardavidcz/DrugEx/_david/code/rl/__main__.py --tag overnight_etkdg_sp --set conformer_engine=ETKDGv3 --set reference_selection=sp_mmff94s_rmsd_pred --set epochs=40 --set min_epochs=40 --set patience=40 --set n_prior=1000 --set n_samples=600 --set n_final=1000 --set batch_size=128 --set max_conformers=20 --set max_isomers=4 --set monitor_sample_size=300 --set seed=42 --set n_jobs=4 --set output_root=/home/antigravity/kolardavidcz/DrugEx/_david/results/studies/conformer/conforge_overnight_rl_audit/runs_etkdg_sp",
+  "device": "cpu",
+  "gpus": [
+    0
+  ],
+  "provenance": {
+    "host": "devbox",
+    "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "cpu_count": 4,
+    "versions": {
+      "python": "3.12.16",
+      "rdkit": "2026.09.3",
+      "torch": "2.16.0+cu132",
+      "numpy": "2.6.0",
+      "pandas": "3.1.2"
+    },
+    "source": {
+      "revision": "783058964e1fd4b28373d14f421c6398f99099fd",
+      "source": "git",
+      "dirty": false
+    },
+    "kernel_sha256": {
+      "drugex/training/scorers/rocs_rdkit.py": "4657b4350f689382bce1c83e45bfc510098302d0b500fa4338311916c729af58",
+      "drugex/training/scorers/conformer_generators.py": "87367059ee774fd8350489221c86534da5bd321613ab40611e4b07bf7f45fb95",
+      "drugex/training/scorers/properties.py": "6f040848c016b3c4301e2dd2b20dae8be18262206add37e5854cc1ba38cccb96",
+      "drugex/training/rewards.py": "e7bed6b0034abacb1f81bb9382a54052cdfae586fbfc11ab5644dbc522eea3dd"
+    },
+    "drugex_imported_from": "/home/antigravity/kolardavidcz/DrugEx/drugex",
+    "kernel_hashed_from": "/home/antigravity/kolardavidcz/DrugEx",
+    "source_sha256": {
+      "__init__.py": "25d295360bbe8f439d9a4fb1d3302bffd1e9b267acedb8709672de13cb2ea4b9",
+      "__main__.py": "7be9c00989bda96eb024ed8cb4919e7c0c168f7294732d9abdc4c73d825ddbac",
+      "config.py": "47d5fce0c8b1eec1d487ccced9c03cdbeb55b85e0442500dd9a0538ccc7f38a8",
+      "infra/__init__.py": "aa6ef996616509639637523409fd84277df41f0da187112e92f1fa8e343f1ba7",
+      "infra/butina.py": "4812e96fadcaf137fafd0ecc18011e3e951eb04e63c86b73b78a100f03b377af",
+      "infra/parallel.py": "1a909be87c92f5ccebc222f3b5ffdb25b042319ee33a227667f549e70277e025",
+      "infra/prior_cache.py": "88ec2616fd0af4658a68cec8d7caae55af63e0370552867214edf1fc81a746ec",
+      "infra/provenance.py": "ea9066c4c57f265ed724d8d15cccee9df4630279ecca326c7bf183f68af15c82",
+      "infra/query_profiles.py": "970614213d32cbb702da653fa8a8c4ec66a7311da65eeab5113eefc9640d3c99",
+      "objectives.py": "402f39f16056facc639d83f01e3da913e399a937413f69b43abdba56e85ccf75",
+      "run.py": "8975fc729fd912e5981e984641078167e2841ce75becd4cb655ee182cac132ad",
+      "scorers/__init__.py": "93d042f745579f22c5a93bf611e1c64ee6a8bb48d9f90b9723a59390533fae6c",
+      "scorers/conformers.py": "a972b4810c3ba701c6008b8b297bad3a64272bf82780459e22addb49158f6822",
+      "scorers/dissimilarity.py": "e193aaa2ccaeffe1eb65d16d623bd7b0a691b6ead794768c1a3796fd1a0ff0e2",
+      "scorers/rocs.py": "f7a288200490c64ad996414cabe25d3536213d25381094ec6781085efe066faf"
+    },
+    "determinism": "Seeded RNGs; deterministic GPU kernels are not enforced",
+    "environment": {
+      "DRUGEX_MP_CONTEXT": "forkserver",
+      "DRUGEX_SCORE_NJOBS": null,
+      "DRUGEX_SCORE_MOL_TIMEOUT": "600",
+      "DRUGEX_PRIOR_CACHE": "off",
+      "DRUGEX_SOURCE_REVISION": null,
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "PBS_JOBID": null,
+      "SCRATCHDIR": null
+    }
+  },
+  "mp_context": "forkserver",
+  "config": {
+    "reference_smiles": "C1[C@H]([C@H](OC2=CC(=CC(=C21)O)O)C3=CC(=C(C(=C3)O)O)O)OC(=O)C4=CC(=C(C(=C4)O)O)O",
+    "scheme": "PRCD",
+    "prtd_distance_metric": "",
+    "epsilon": 0.1,
+    "include_qed": true,
+    "color_ff": "fdef",
+    "alignment_shape_weight": 0.5,
+    "rocs_shape_weight": 1.0,
+    "rocs_color_weight": 1.0,
+    "rocs_shape_alpha": 1.0,
+    "rocs_shape_beta": 1.0,
+    "rocs_color_alpha": 1.0,
+    "rocs_color_beta": 1.0,
+    "reference_conformers": 4,
+    "max_conformers": 20,
+    "dissim_fp": "",
+    "dissim_reward_one": null,
+    "dissim_reward_zero": null,
+    "dissim_threshold": 0.5,
+    "dissim_alpha": 1.0,
+    "dissim_beta": 1.0,
+    "epochs": 40,
+    "patience": 40,
+    "min_epochs": 40,
+    "n_samples": 600,
+    "batch_size": 128,
+    "beta": 0.0,
+    "use_crover": false,
+    "reload_interval": 0,
+    "n_prior": 1000,
+    "n_final": 1000,
+    "sa_reward_zero": 5.0,
+    "sa_reward_one": 3.0,
+    "qed_reward_one": 0.8,
+    "fixed_thresholds": [],
+    "threshold_percentile": 90.0,
+    "qed_threshold": 0.5,
+    "threshold_from_reference": [
+      "SA"
+    ],
+    "monitor_sample_size": 300,
+    "conformer_engine": "ETKDGv3",
+    "reference_selection": "sp_mmff94s_rmsd_pred",
+    "max_isomers": 4,
+    "equalize_stereo_confs": false,
+    "max_heavy_atoms": 45,
+    "max_rotatable_bonds": 15,
+    "timeout": 20,
+    "reference_attempts": 250,
+    "reference_rmsd": null,
+    "seed": 42,
+    "n_jobs": 4,
+    "output_root": "/home/antigravity/kolardavidcz/DrugEx/_david/results/studies/conformer/conforge_overnight_rl_audit/runs_etkdg_sp",
+    "reference_rmsd_resolved": 0.6,
+    "reference_conformers_actual": 4,
+    "force_field": null,
+    "minimize": false,
+    "reward_scheme": "ParetoCrowdingDistance",
+    "rocs_reward_scale": 2.0,
+    "objectives": [
+      "RDKit_Aggregate_4refs_TanimotoCombo_fdef",
+      "SA",
+      "QED"
+    ],
+    "thresholds": [
+      0.4015773707325407,
+      0.6301024548027128,
+      0.625
+    ],
+    "summary": {
+      "epochs_run": 40,
+      "best_desired_ratio": 0.367,
+      "best_desired_ratio_epoch": 40,
+      "desired_ratio_frozen": false,
+      "desired_ratio_freeze_epoch": 40,
+      "desired_ratio_at_stop": 0.367
+    },
+    "arms": {
+      "prior": {
+        "n": 1000,
+        "valid_ratio": 0.957,
+        "unique_ratio": 0.956,
+        "desired_ratio": 0.055,
+        "origin": "prior",
+        "seed": 42,
+        "sampled": false
+      },
+      "desired_ratio_at_stop": {
+        "n": 1000,
+        "valid_ratio": 0.952,
+        "unique_ratio": 0.942,
+        "desired_ratio": 0.324,
+        "origin": "run",
+        "seed": 42,
+        "sampled": true,
+        "diversity": {
+          "n_unique_valid": 942,
+          "n_unique_desired": 324,
+          "n_unique_scaffolds": 830,
+          "n_unique_csk": 627,
+          "n_unique_desired_scaffolds": 293,
+          "n_unique_desired_csk": 225,
+          "sed_murcko": 0.8811,
+          "sed_csk": 0.6656,
+          "sed_murcko_desired": 0.9043,
+          "sed_csk_desired": 0.6944,
+          "butina_sim": 0.4,
+          "butina_clusters_all": 621,
+          "butina_series_all": 88,
+          "butina_ratio_all": 0.6592,
+          "butina_singleton_frac_all": 0.8583,
+          "butina_top1_share_all": 0.0318,
+          "butina_clusters_desired": 184,
+          "butina_series_desired": 36,
+          "butina_top1_share_desired": 0.0463,
+          "scaffold_butina_clusters_desired": 122,
+          "scaffold_butina_series_desired": 34,
+          "elapsed_s": 1.219
+        }
+      }
+    }
+  },
+  "objectives": [
+    "RDKit_Aggregate_4refs_TanimotoCombo_fdef",
+    "SA",
+    "QED"
+  ],
+  "thresholds": {
+    "RDKit_Aggregate_4refs_TanimotoCombo_fdef": 0.4015773707325407,
+    "SA": 0.6301024548027128,
+    "QED": 0.625
+  },
+  "threshold_source": "p90",
+  "prior_cache": "bypassed",
+  "reference_conformers": 4,
+  "reference_selection": "sp_mmff94s_rmsd_pred",
+  "reference_rmsd_resolved": 0.6,
+  "reference_sha256": "b0dab856ae691109d033899adc516ecd3bfac90f1cca6b59f50bca03c42ea698",
+  "summary": {
+    "epochs_run": 40,
+    "best_desired_ratio": 0.367,
+    "best_desired_ratio_epoch": 40,
+    "desired_ratio_frozen": false,
+    "desired_ratio_freeze_epoch": 40,
+    "desired_ratio_at_stop": 0.367
+  },
+  "arms": {
+    "prior": {
+      "n": 1000,
+      "valid_ratio": 0.957,
+      "unique_ratio": 0.956,
+      "desired_ratio": 0.055,
+      "origin": "prior",
+      "seed": 42,
+      "sampled": false
+    },
+    "desired_ratio_at_stop": {
+      "n": 1000,
+      "valid_ratio": 0.952,
+      "unique_ratio": 0.942,
+      "desired_ratio": 0.324,
+      "origin": "run",
+      "seed": 42,
+      "sampled": true,
+      "diversity": {
+        "n_unique_valid": 942,
+        "n_unique_desired": 324,
+        "n_unique_scaffolds": 830,
+        "n_unique_csk": 627,
+        "n_unique_desired_scaffolds": 293,
+        "n_unique_desired_csk": 225,
+        "sed_murcko": 0.8811,
+        "sed_csk": 0.6656,
+        "sed_murcko_desired": 0.9043,
+        "sed_csk_desired": 0.6944,
+        "butina_sim": 0.4,
+        "butina_clusters_all": 621,
+        "butina_series_all": 88,
+        "butina_ratio_all": 0.6592,
+        "butina_singleton_frac_all": 0.8583,
+        "butina_top1_share_all": 0.0318,
+        "butina_clusters_desired": 184,
+        "butina_series_desired": 36,
+        "butina_top1_share_desired": 0.0463,
+        "scaffold_butina_clusters_desired": 122,
+        "scaffold_butina_series_desired": 34,
+        "elapsed_s": 1.219
+      }
+    }
+  },
+  "timing": {
+    "n_workers": 4,
+    "model_load_s": 9.087,
+    "prior_sample_s": 4.565,
+    "env_prepare_s": 1453.898,
+    "train_total_s": 40825.623,
+    "final_sample_s": 5.145,
+    "final_score_s": 1456.488,
+    "final_diversity_s": 1.219
+  },
+  "checkpoints": {
+    "desired_ratio_at_stop": {
+      "file": "models/desired_ratio_at_stop.pkg",
+      "sha256": "4bc544c40902fb93a89515242e5b271738ba77c09660eb59906f6ae43d0042a3"
+    },
+    "best_desired_ratio": {
+      "file": "models/best_desired_ratio.pkg",
+      "sha256": "b890ddae3a8d84455ae1fc1e5746e283d1b275ef1b04668a95927d15460c4a8a"
+    }
+  },
+  "artifacts": {
+    "prior.tsv": "Scored pre-training baseline",
+    "final_desired_ratio_at_stop.tsv": "Samples from the policy at the epoch training stopped",
+    "rl_fit.tsv": "Per-epoch training diagnostics",
+    "rl_smiles.tsv": "Scored held-out evaluation samples by epoch",
+    "rl_train_smiles.tsv": "Every molecule generated and scored during training epochs (FAIR)",
+    "eval_probes": "Per-epoch pure-agent eval probe SMILES (Taylor-Butina diversity)",
+    "reference.sdf": "Reference conformer bank",
+    "config.json": "Resolved configuration and final summary",
+    "models/desired_ratio_at_stop.pkg": "Policy checkpoint saved at stop",
+    "models/best_desired_ratio.pkg": "Peak-desired_ratio policy checkpoint (recovery safeguard)"
+  },
+  "finished": "2026-12-29T17:07:33",
+  "elapsed_seconds": 43762.1,
+  "error": null
+}
